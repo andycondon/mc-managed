@@ -4,7 +4,7 @@ Use this to set up a new host so that it runs the game from the infra repo. To r
 `mcsctl` on another Mac, for a server that already works, see
 [Set up a Mac](setup-mac.md) instead.
 
-You need restic, `sops`, `age` and Docker on your Mac.
+You need restic, `sops` and `age` on your Mac, and Docker for the infra repo's check.
 
 The placeholders:
 
@@ -121,15 +121,18 @@ commit.
    `RCON_PASSWORD` and `DOCO_CD_API_KEY`, each a long random value such as
    `openssl rand -hex 32` gives. After saving, the file should show their names
    and none of their values.
-4. From this repository, build the image and push it:
+4. Get the image. GitHub builds it when a version tag is pushed. To make one, tag
+   `main` in this repository:
 
    ```sh
-   make image IMAGE=<registry>/mcs-guard:<version>
-   docker push <registry>/mcs-guard:<version>
+   git fetch origin
+   git tag <version> origin/main
+   git push origin <version>
    ```
 
-   The push ends by showing a `sha256:` digest. Set the jobs' `image` in
-   `<compose-file>` to `<registry>/mcs-guard:<version>@sha256:<digest>`.
+   The version starts with a `v`, such as `v0.1.0`. When the `ci` run for the tag is
+   done, its summary on GitHub shows the `image:` line, with the digest in it. Put
+   that in `<compose-file>` for the jobs.
 
 5. Let the host download the image. GitHub's registry makes a new image private, so
    open the package's settings there and change its visibility to public. It holds only

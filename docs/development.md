@@ -56,6 +56,10 @@ A test that runs another program, a container, a server or the network is slow. 
 - A change to `mcsctl` alone touches neither.
 - **The checks** are `.golangci.yml`, `tools/` and the Makefile. Their tests are in `test/`, so a change to them runs `go test -tags slow -run 'Lint|Check' ./test`.
 
+## What GitHub runs
+
+`.github/workflows/ci.yml` runs `make check` and `make test-slow` on every pull request. For a version tag, such as `v0.1.0`, it runs them again, then builds the `mcs-guard` image and pushes it to GitHub's registry. The tag has to be on `main`. The run's summary shows the image's line for the infra repo.
+
 ## Commands
 
 - `make build` puts both programs in `dist/`.
