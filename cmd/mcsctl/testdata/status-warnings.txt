@@ -1,0 +1,11 @@
+How Block Party is, at Dec 22, 2026 16:30:
+  game                down
+  world               unknown
+  last backup         none
+  last offsite copy   none
+  free disk           0.0 GB
+
+Needs attention:
+  - the game is down, and its last stop was cut short, as after a crash
+  - the newest backup is too old
+  - there is no offsite copy

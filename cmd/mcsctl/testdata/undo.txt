@@ -1,0 +1,5 @@
+This undo takes Block Party back from the release 1.21.11-20261201-1200 to the release 1.21.10-20261101-1200.
+The world goes back to the backup made at Dec 1, 2026 12:30. Everything played since then is lost.
+
+Go ahead, and lose what was played since then? The game stops for it. [y/N] Holding the game. It warns the players and stops, so this can take a while.
+The undo is done: the release 1.21.10-20261101-1200 is back with its world, and the game is up.

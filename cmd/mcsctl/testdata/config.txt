@@ -1,0 +1,15 @@
+ssh-name           block
+display-name       Block Party
+stack              minecraft
+exchange-folder    /srv/minecraft/exchange
+api-port           8080
+infra-clone        /home/sam/infra
+compose-file       hosts/block/minecraft/compose.yaml
+allowed-licences   MIT,LGPL-3.0-only
+offsite-store      /home/sam/away/store
+offsite-store-id   4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210
+copy-interval      36h
+pack               light
+game-address       play.example.com
+game-memory        6G
+play-only          false

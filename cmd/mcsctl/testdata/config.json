@@ -1,0 +1,16 @@
+{
+  "allowed-licences": "MIT,LGPL-3.0-only",
+  "api-port": "8080",
+  "compose-file": "hosts/block/minecraft/compose.yaml",
+  "copy-interval": "36h",
+  "display-name": "Block Party",
+  "exchange-folder": "/srv/minecraft/exchange",
+  "game-address": "play.example.com",
+  "game-memory": "6G",
+  "infra-clone": "/home/sam/infra",
+  "offsite-store": "/home/sam/away/store",
+  "offsite-store-id": "4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210",
+  "pack": "light",
+  "ssh-name": "block",
+  "stack": "minecraft"
+}

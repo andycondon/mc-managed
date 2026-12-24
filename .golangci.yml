@@ -1,0 +1,109 @@
+# The rules a linter can hold. `make lint` checks them, and so does `make check`.
+version: "2"
+
+run:
+  # The lint's own tests run it while someone may be running it too.
+  allow-parallel-runners: true
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - forbidigo
+    - nolintlint
+  settings:
+    depguard:
+      # Paths start at ${base-path}, the folder holding this file.
+      rules:
+        # The two programs meet only in the messages of internal/wire and the
+        # other packages directly under internal/.
+        guard-without-mcsctl:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/mcs-guard/**"
+            - "${base-path}/internal/guard/**"
+          deny:
+            - pkg: "github.com/andycondon/mc-managed/internal/mcsctl$"
+              desc: &apart "mcs-guard and mcsctl don't use each other's code: put what both need in a package directly under internal/, as internal/wire is"
+            - pkg: "github.com/andycondon/mc-managed/internal/mcsctl/"
+              desc: *apart
+        mcsctl-without-guard:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/mcsctl/**"
+            - "${base-path}/internal/mcsctl/**"
+          deny:
+            - pkg: "github.com/andycondon/mc-managed/internal/guard$"
+              desc: *apart
+            - pkg: "github.com/andycondon/mc-managed/internal/guard/"
+              desc: *apart
+        # Or one program would reach the other's code through a shared package.
+        shared-without-programs:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/**"
+            - "!${base-path}/internal/guard/**"
+            - "!${base-path}/internal/mcsctl/**"
+          deny:
+            - pkg: "github.com/andycondon/mc-managed/internal/guard$"
+              desc: &shared "a package that both programs may use can't use the code of either"
+            - pkg: "github.com/andycondon/mc-managed/internal/guard/"
+              desc: *shared
+            - pkg: "github.com/andycondon/mc-managed/internal/mcsctl$"
+              desc: *shared
+            - pkg: "github.com/andycondon/mc-managed/internal/mcsctl/"
+              desc: *shared
+        # internal/cli knows nothing about the programs that use it.
+        cli-std-and-suggest-only:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/cli/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/andycondon/mc-managed/internal/suggest$"
+          deny:
+            - pkg: "github.com/andycondon/mc-managed/"
+              desc: "internal/cli imports only the standard library and internal/suggest: take what it needs as a value or a func"
+        # Everything else takes a run.Runner, so a fast test can't run a program
+        # through the code it calls either. Depguard can't see build tags, so this
+        # goes by the file's name, and tools/slowtag.sh keeps the name and the tag
+        # together.
+        only-run-starts-programs:
+          list-mode: lax
+          files:
+            - "${base-path}/**"
+            - "!${base-path}/internal/run/run.go"
+            - "!${base-path}/internal/slowtest/**"
+            - "!${base-path}/**/*_slow_test.go"
+          deny:
+            - pkg: "os/exec"
+              desc: "only internal/run starts other programs, so take a run.Runner; a test that runs another program goes in a *_slow_test.go file with //go:build slow, so make test never builds it"
+    forbidigo:
+      # With analyze-types, an aliased import is caught too.
+      analyze-types: true
+      forbid:
+        # run.Exec runs a real program, so it is os/exec by another name.
+        - pattern: '^run\.Exec$'
+          pkg: '^github\.com/andycondon/mc-managed/internal/run$'
+          msg: &starts "only main makes a run.Exec, so take a run.Runner; a test that runs another program goes in a *_slow_test.go file with //go:build slow, so make test never builds it"
+        # So are the calls that os/exec is built on.
+        - pattern: '^os\.StartProcess$'
+          msg: *starts
+        - pattern: '^syscall\.(ForkExec|StartProcess|Exec)$'
+          msg: *starts
+    nolintlint:
+      require-explanation: true
+  exclusions:
+    generated: disable
+    rules:
+      # forbidigo has no paths of its own. Its rule leaves out the files that
+      # only-run-starts-programs leaves out, and each program's main.go, which
+      # makes the run.Exec that the rest is given.
+      - linters: [forbidigo]
+        path: (_slow_test\.go$|^internal/slowtest/|^internal/run/run\.go$|^cmd/[^/]+/main\.go$)
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

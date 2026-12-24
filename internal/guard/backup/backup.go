@@ -1,0 +1,282 @@
+// Package backup is how mcs-guard backs up the world: what has to be true first,
+// the backup itself, and what is done for the store after it. It is also how
+// mcs-guard undoes, putting a protected backup in the world's place, and how a backup
+// is restored beside the world, to be brought back by hand.
+package backup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/andycondon/mc-managed/internal/guard/settings"
+	"github.com/andycondon/mc-managed/internal/wire"
+)
+
+// What a World or a Store says in an error, for errors.Is.
+var (
+	ErrRunning = errors.New("the game is still running")
+	ErrNoWorld = errors.New("there is no world")
+	ErrNoStore = errors.New("the store is missing")
+	ErrDamaged = errors.New("the store is damaged")
+)
+
+// ErrUndoFailed is in the error of an undo that started and couldn't finish.
+var ErrUndoFailed = errors.New("the undo couldn't finish; running it again does")
+
+// World is the world the game plays, as a job asks about it.
+type World interface {
+	// Lock takes the world's own lock, which the game holds while it runs, and
+	// returns what lets it go. While the game has it, it returns an ErrRunning.
+	Lock() (unlock func(), err error)
+	// LastStop returns how the game's last stop ended, or "" when the game never
+	// ran.
+	LastStop() (wire.StopKind, error)
+	// Version returns the Minecraft version that saved the world, or an ErrNoWorld when
+	// there is none.
+	Version() (wire.GameVersion, error)
+}
+
+// Store is the backup store. It is never made here: one that isn't there is an
+// ErrNoStore.
+//
+// Any of its calls may come upon damage, and returns an ErrDamaged when it can tell.
+type Store interface {
+	ID(ctx context.Context) (string, error)
+	// Growth returns how many bytes a backup would add to the store.
+	Growth(ctx context.Context, b Backup) (int64, error)
+	// Save makes a backup. When the world hasn't changed since the newest one, it
+	// makes none and returns that one.
+	Save(ctx context.Context, b Backup) (Saved, error)
+	// Snapshots returns every backup, the oldest first.
+	Snapshots(ctx context.Context) ([]wire.Snapshot, error)
+	// Protect gives the backup b.ID exactly b's Version, Release and ProtectedOn and
+	// makes it protected. That changes the backup's ID, as in restic, and Protect
+	// returns the new one.
+	Protect(ctx context.Context, b wire.Snapshot) (id string, err error)
+	// Unprotect makes protected backups ordinary ones. That changes their IDs too, as
+	// in restic.
+	Unprotect(ctx context.Context, backups ...wire.Snapshot) error
+	// Size returns how many bytes the backup with this ID takes once restored.
+	Size(ctx context.Context, id string) (int64, error)
+	// Restore puts all of the backup with this ID in folder, which is a new one or an
+	// empty one. When it fails, part of the backup may be there.
+	//
+	// Size and Restore can also fail from damage without saying so, and Check then may
+	// tell.
+	Restore(ctx context.Context, id, folder string) error
+	// Trim removes the backups that keep's counts don't keep, and no protected one.
+	Trim(ctx context.Context, keep settings.Retention) error
+	// Check looks for damage, and returns an ErrDamaged when it finds any. It doesn't
+	// read the data of the backups, so it can miss damage there.
+	Check(ctx context.Context) error
+}
+
+// Backup is a backup to make.
+type Backup struct {
+	Folder  string           // the world's folder
+	Skip    []string         // the paths to leave out, each from the root of the disk
+	Version wire.GameVersion // the Minecraft that saved the world
+	Release string           // the release it was last played on, or "" before the first one
+}
+
+// Saved is the backup that now holds the world.
+type Saved struct {
+	ID  string
+	New bool // false when an earlier backup already held all of it
+}
+
+// Problem is why a job refused. It has changed nothing.
+type Problem struct {
+	Failure wire.Failure // empty for a refusal that only a restore has, as it keeps no record
+	Err     error
+}
+
+func (p *Problem) Error() string { return p.Err.Error() }
+func (p *Problem) Unwrap() error { return p.Err }
+
+// refuse returns a Problem.
+func refuse(why wire.Failure, format string, args ...any) error {
+	return &Problem{Failure: why, Err: fmt.Errorf(format, args...)}
+}
+
+// Ended is the record of a job that started at a time and ended with err, or well
+// when err is nil. saved is the backup it made or used, if it came to that. An error
+// that is no Problem, ErrDamaged or ErrUndoFailed is a failure with no name. A damaged
+// store is named before an undo that couldn't finish.
+func Ended(at time.Time, saved Saved, err error) wire.Run {
+	run := wire.Run{At: at, Outcome: wire.OutcomeDone, Backup: saved.ID}
+	var problem *Problem
+	switch {
+	case errors.As(err, &problem):
+		run.Outcome, run.Failure = wire.OutcomeRefused, problem.Failure
+	case errors.Is(err, ErrDamaged):
+		run.Outcome, run.Failure = wire.OutcomeFailed, wire.FailureDamaged
+	case errors.Is(err, ErrUndoFailed):
+		run.Outcome, run.Failure = wire.OutcomeFailed, wire.FailureUndoFailed
+	case err != nil:
+		run.Outcome, run.Failure = wire.OutcomeFailed, wire.FailureOther
+	}
+	return run
+}
+
+// Maker makes the backups of one world in one store.
+type Maker struct {
+	World       World
+	Store       Store
+	FreeDisk    func() (int64, error) // the room left on the store's disk, in bytes
+	StoreID     string                // the ID the store must have
+	Folder      string                // the world's folder
+	Skip        []string              // the paths to leave out, each from the root of the disk
+	Release     string                // the release the world was last played on, or ""
+	MinFreeDisk int64                 // the room a backup must leave, in bytes
+}
+
+// CheckStore checks that the store is there and has the ID want. It returns a Problem
+// when it isn't or hasn't, and any other error when that can't be told.
+func CheckStore(ctx context.Context, store Store, want string) error {
+	id, err := store.ID(ctx)
+	switch {
+	case errors.Is(err, ErrNoStore):
+		return refuse(wire.FailureNoStore, "%w", err)
+	case err != nil:
+		return err
+	case id != want:
+		return refuse(wire.FailureWrongStore, "the store isn't the expected one: its ID is %s, and MCS_STORE_ID is %s", id, want)
+	}
+	return nil
+}
+
+// Ready checks that the store is the expected one, that the game is stopped and that
+// its last stop saved the world. It holds the world's lock until unlock is called.
+func (m Maker) Ready(ctx context.Context) (unlock func(), err error) {
+	unlock, stop, err := m.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if stop != wire.StopClean {
+		unlock()
+		return nil, cutShort()
+	}
+	return unlock, nil
+}
+
+// open takes the world's lock as lockWorld does and reads how the last stop ended. It
+// holds the lock until unlock is called.
+func (m Maker) open(ctx context.Context) (unlock func(), stop wire.StopKind, err error) {
+	unlock, err = lockWorld(ctx, m.Store, m.StoreID, m.World)
+	if err != nil {
+		return nil, "", err
+	}
+	stop, err = m.World.LastStop()
+	if err != nil {
+		unlock()
+		return nil, "", err
+	}
+	return unlock, stop, nil
+}
+
+// lockWorld checks that the store is the expected one and that the game is stopped,
+// and holds the world's lock until unlock is called.
+func lockWorld(ctx context.Context, store Store, storeID string, world World) (unlock func(), err error) {
+	if err := CheckStore(ctx, store, storeID); err != nil {
+		return nil, err
+	}
+	unlock, err = world.Lock()
+	switch {
+	case errors.Is(err, ErrRunning):
+		return nil, refuse(wire.FailureRunning, "%w", err)
+	case err != nil:
+		return nil, err
+	}
+	return unlock, nil
+}
+
+// cutShort refuses a job because the last stop didn't save the world.
+func cutShort() error {
+	return refuse(wire.FailureCutShort, "the last stop was cut short: the game's log doesn't show the world saved after the stop began, so the world may be only half saved")
+}
+
+// version returns the Minecraft that saved the world, and refuses when that can't be
+// told. errors.Is finds an ErrNoWorld in the refusal.
+func (m Maker) version() (wire.GameVersion, error) {
+	version, err := m.World.Version()
+	if err != nil {
+		return wire.GameVersion{}, refuse(wire.FailureUnknown, "it can't tell which Minecraft saved the world: %w", err)
+	}
+	return version, nil
+}
+
+// Make backs up the world. The caller holds the world's lock and has found the last
+// stop clean, as Ready does: Make checks neither. It refuses when it can't tell the
+// world's version, or when there isn't room.
+func (m Maker) Make(ctx context.Context) (Saved, error) {
+	version, err := m.version()
+	if err != nil {
+		return Saved{}, err
+	}
+	b := Backup{Folder: m.Folder, Skip: m.Skip, Version: version, Release: m.Release}
+	free, err := m.FreeDisk()
+	if err != nil {
+		return Saved{}, err
+	}
+	growth, err := m.Store.Growth(ctx, b)
+	if err != nil {
+		return Saved{}, err
+	}
+	if err := checkRoom(free, growth, m.MinFreeDisk); err != nil {
+		return Saved{}, err
+	}
+	return m.Store.Save(ctx, b)
+}
+
+// checkRoom refuses when a disk with free bytes can't take needs more and still have
+// keep left.
+func checkRoom(free, needs, keep int64) error {
+	if free-needs < keep {
+		return refuse(wire.FailureOutOfRoom, "there isn't enough room: the disk has %s free, the backup needs %s, and MCS_MIN_FREE_DISK keeps %s", size(free), size(needs), size(keep))
+	}
+	return nil
+}
+
+// size writes bytes as the settings do.
+func size(bytes int64) string { return fmt.Sprintf("%.1fG", float64(bytes)/(1<<30)) }
+
+// Routine is the backup job.
+type Routine struct {
+	Maker     Maker
+	Retention settings.Retention
+	Today     time.Time // the day that protection is counted to
+}
+
+// Run backs up the world, ends the protection of the backups that have had their
+// time, trims the store and checks it. The backup it returns is there even when
+// what came after it failed.
+func (r Routine) Run(ctx context.Context) (Saved, error) {
+	unlock, err := r.Maker.Ready(ctx)
+	if err != nil {
+		return Saved{}, err
+	}
+	defer unlock()
+	saved, err := r.Maker.Make(ctx)
+	if err == nil {
+		var all []wire.Snapshot
+		if all, err = r.Maker.Store.Snapshots(ctx); err == nil {
+			err = r.Maker.Store.Unprotect(ctx, lapsed(all, r.Retention, r.Today)...)
+		}
+	}
+	if err == nil {
+		err = r.Maker.Store.Trim(ctx, r.Retention)
+	}
+	var refused *Problem
+	if errors.As(err, &refused) {
+		return saved, err
+	}
+	// Damage can also be why the backup or the trim failed, so this comes after a
+	// failure too.
+	if checked := r.Maker.Store.Check(ctx); err == nil || errors.Is(checked, ErrDamaged) {
+		return saved, checked
+	}
+	return saved, err
+}

@@ -1,0 +1,18 @@
+mcs-guard protects the Minecraft world on the host. It does one job per run.
+
+Usage:
+  mcs-guard <command> [arguments]
+
+Commands:
+  backup        back up the world, trim and check the store, and write the join message
+  protect       check the world against the next release, then take a protected backup
+  undo          put a release's protected backup in the world's place, keeping the current world beside it
+  status        report how the game, the world and the backups are
+  record-copy   update the offsite copy's date in the join message
+  restore       restore a backup into a new folder beside the world
+
+Run `mcs-guard <command> --help` for a command's arguments and flags.
+
+Flags:
+  --version   print the version and exit
+  --help      show this help

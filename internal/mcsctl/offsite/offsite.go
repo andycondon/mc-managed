@@ -1,0 +1,294 @@
+// Package offsite is the offsite copy: every backup in the host's store, brought over to
+// a store that is left when the host is lost.
+package offsite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/andycondon/mc-managed/internal/wire"
+)
+
+// What a Store says in an error, for errors.Is.
+var (
+	ErrNoStore = errors.New("the store is missing")
+	ErrInUse   = errors.New("the store is in use")
+)
+
+// Backup is one backup in a store.
+type Backup struct {
+	ID         string    // its ID in this store, which changes when its tags do
+	Origin     string    // the ID it had when it was made, which its copies keep
+	Time       time.Time // when it was made
+	Protection []string  // the tags that say it is protected and since when, or none
+}
+
+// Store is a backup store, as a copy asks about it. It is never made here: one that
+// isn't there is an ErrNoStore.
+type Store interface {
+	ID(ctx context.Context) (string, error)
+	// InUse says whether another program has the store locked. A lock that a killed
+	// program left behind doesn't count, once that can be told.
+	InUse(ctx context.Context) (bool, error)
+	Backups(ctx context.Context) ([]Backup, error)
+	// Size returns how many bytes the backups with those IDs take up in the store
+	// together. What they share counts once.
+	Size(ctx context.Context, ids []string) (int64, error)
+}
+
+// Offsite is the store that a copy goes to.
+type Offsite interface {
+	Store
+	// Copy brings over the backups with those IDs in the host's store, tags included.
+	// When either store is locked it copies nothing, and returns an ErrInUse.
+	Copy(ctx context.Context, ids []string) error
+	// Protect adds and removes tags of one backup's Protection.
+	Protect(ctx context.Context, id string, add, remove []string) error
+	// Trim removes the backups that keep's counts don't keep, and no protected one.
+	Trim(ctx context.Context, keep Retention) error
+	// Check looks for damage. It is an error when there is any.
+	Check(ctx context.Context) error
+}
+
+// Retention is how many backups a trim keeps.
+type Retention struct{ Daily, Weekly, Monthly int }
+
+// HostStore is what the host's own jobs are told of its store.
+type HostStore struct {
+	Folder string // where it is on the host, a full path
+	ID     string // the ID it must have
+	Keep   Retention
+}
+
+// Stores are the two stores of a copy.
+type Stores struct {
+	Host     Store
+	Offsite  Offsite
+	FreeDisk func() (int64, error) // the room left on the offsite store's disk, in bytes; nil when it isn't a folder on this machine
+}
+
+// Copier makes the offsite copies.
+type Copier struct {
+	Stores
+	From      HostStore
+	OffsiteID string // the ID the offsite store must have
+}
+
+// Made is a copy that was made.
+type Made struct {
+	Added  int       // how many backups it brought over
+	Newest time.Time // when the newest backup in the offsite store was made
+}
+
+// Waiting is the error when nothing was copied now, for a reason that may be gone at the
+// next run.
+type Waiting struct{ Why string }
+
+func (w *Waiting) Error() string { return w.Why }
+
+// Copy brings over every backup that the offsite store lacks, makes the same ones
+// protected there as on the host, then trims the store and checks it. It refuses, and
+// copies nothing, when a store is missing or isn't the expected one.
+func (c Copier) Copy(ctx context.Context) (Made, error) {
+	here, there, err := c.look(ctx)
+	if err != nil {
+		return Made{}, err
+	}
+	have := map[string]bool{}
+	for _, b := range there {
+		have[b.Origin] = true
+	}
+	var shared, lacking []string // IDs in the host's store
+	for _, b := range here {
+		if have[b.Origin] {
+			shared = append(shared, b.ID)
+		} else {
+			lacking = append(lacking, b.ID)
+		}
+	}
+	if len(lacking) > 0 {
+		err := c.room(ctx, shared, lacking)
+		if err == nil {
+			err = c.Offsite.Copy(ctx, lacking)
+		}
+		if errors.Is(err, ErrInUse) {
+			return Made{}, &Waiting{"one of the two stores is in use"}
+		}
+		if err != nil {
+			return Made{}, err
+		}
+	}
+	if err := c.tidy(ctx, here, there); err != nil {
+		return Made{}, fmt.Errorf("the offsite store has every backup, but it isn't trimmed and checked: %w", err)
+	}
+	return Made{Added: len(lacking), Newest: newestOf(slices.Concat(here, there))}, nil
+}
+
+// Due says whether a copy is due at now: the offsite store has no backup, or its newest
+// was made more than interval ago. newest is when that one was made, or zero when there
+// is none. It asks the host's store nothing and takes no lock. It refuses, as Copy does,
+// when the offsite store is missing or isn't the expected one.
+func (c Copier) Due(ctx context.Context, now time.Time, interval time.Duration) (due bool, newest time.Time, err error) {
+	away := c.wantOffsite()
+	if err := away.check(ctx); err != nil {
+		return false, time.Time{}, err
+	}
+	there, err := away.Backups(ctx)
+	if err != nil {
+		return false, time.Time{}, away.unreadable(err)
+	}
+	newest = newestOf(there)
+	return len(there) == 0 || now.Sub(newest) > interval, newest, nil
+}
+
+// newestOf returns when the newest of the backups was made, or zero when there are none.
+func newestOf(backups []Backup) time.Time {
+	var newest time.Time
+	for _, b := range backups {
+		if b.Time.After(newest) {
+			newest = b.Time
+		}
+	}
+	return newest
+}
+
+// wanted is a store of a copy, with what it takes to know it is the expected one.
+type wanted struct {
+	Store
+	name, id  string
+	where, is string // the settings that say where it is and what its ID is
+}
+
+func (c Copier) wantOffsite() wanted {
+	return wanted{c.Offsite, "the offsite store", c.OffsiteID, "the offsite-store setting", "offsite-store-id"}
+}
+
+// check is an error when the store is missing, can't be read or isn't the expected one.
+func (w wanted) check(ctx context.Context) error {
+	id, err := w.ID(ctx)
+	switch {
+	case errors.Is(err, ErrNoStore):
+		return fmt.Errorf("%s is missing: check %s", w.name, w.where)
+	case err != nil:
+		return w.unreadable(err)
+	case id != w.id:
+		return fmt.Errorf("%s isn't the expected one: its ID is %s, and %s is %s", w.name, id, w.is, w.id)
+	}
+	return nil
+}
+
+func (w wanted) unreadable(err error) error {
+	return fmt.Errorf("%s can't be read: %w", w.name, err)
+}
+
+// look returns the backups in the host's store and in the offsite one, once each is
+// known to be the expected store and not in use.
+func (c Copier) look(ctx context.Context) (here, there []Backup, err error) {
+	stores := []wanted{
+		c.wantOffsite(),
+		{c.Host, "the host's store", c.From.ID, "where the backup job mounts it from in the infra repo", "MCS_STORE_ID in the infra repo"},
+	}
+	for _, s := range stores {
+		if err := s.check(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	found := make([][]Backup, len(stores))
+	for i, s := range stores {
+		inUse, err := s.InUse(ctx)
+		if err == nil && inUse {
+			return nil, nil, &Waiting{s.name + " is in use"}
+		}
+		if err == nil {
+			found[i], err = s.Backups(ctx)
+		}
+		if err != nil {
+			return nil, nil, s.unreadable(err)
+		}
+	}
+	// Otherwise the protected backups offsite would lose their protection.
+	if len(found[1]) == 0 {
+		return nil, nil, errors.New("the host's store has no backup to copy")
+	}
+	return found[1], found[0], nil
+}
+
+// room is a Waiting error when the offsite store's disk has less room than the copy
+// needs: what the lacking backups take up on the host, less what they share with those
+// that the offsite store has.
+func (c Copier) room(ctx context.Context, shared, lacking []string) error {
+	if c.FreeDisk == nil {
+		return nil
+	}
+	need, err := c.Host.Size(ctx, slices.Concat(shared, lacking))
+	if err != nil {
+		return err
+	}
+	if len(shared) > 0 {
+		already, err := c.Host.Size(ctx, shared)
+		if err != nil {
+			return err
+		}
+		need -= already
+	}
+	free, err := c.FreeDisk()
+	if err != nil {
+		return err
+	}
+	if free < need {
+		return &Waiting{fmt.Sprintf("the offsite store's disk has %.1f GB free, and the copy needs %.1f GB", float64(free)/1e9, float64(need)/1e9)}
+	}
+	return nil
+}
+
+// tidy gives each backup that was there before the copy the protection it has on the
+// host now, then trims the offsite store and checks it. One that is gone from the host
+// has none. The host's store can have a backup twice, when a change of its tags was cut
+// off: it is then protected if either is.
+func (c Copier) tidy(ctx context.Context, here, there []Backup) error {
+	protection := map[string][]string{}
+	for _, b := range here {
+		protection[b.Origin] = append(protection[b.Origin], without(b.Protection, protection[b.Origin])...)
+	}
+	for _, b := range there {
+		want := protection[b.Origin]
+		add, remove := without(want, b.Protection), without(b.Protection, want)
+		if len(add)+len(remove) == 0 {
+			continue
+		}
+		if err := c.Offsite.Protect(ctx, b.ID, add, remove); err != nil {
+			return err
+		}
+	}
+	if err := c.Offsite.Trim(ctx, c.From.Keep); err != nil {
+		return err
+	}
+	return c.Offsite.Check(ctx)
+}
+
+// without returns the tags that aren't among others.
+func without(tags, others []string) []string {
+	var left []string
+	for _, tag := range tags {
+		if !slices.Contains(others, tag) {
+			left = append(left, tag)
+		}
+	}
+	return left
+}
+
+// Host is the machine the game runs on, as a copy tells it.
+type Host interface {
+	// RecordCopy leaves the newest copy's date on the host, then has the players' join
+	// message updated. A NotTold error means that the host has the date all the same.
+	RecordCopy(ctx context.Context, copied wire.Copied) error
+}
+
+// NotTold is a Host's error when it has the copy's date, but its job that updates the
+// join message didn't run or failed.
+type NotTold struct{ Why string }
+
+func (n *NotTold) Error() string { return n.Why }

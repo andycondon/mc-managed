@@ -1,0 +1,236 @@
+// Package offsitetest has what tests need in place of real stores and a real host: a
+// fake of each, and the contracts that a fake and the real one both keep.
+package offsitetest
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/wire"
+)
+
+// Store is a fake offsite.Offsite. As the host's store, it is used only as an
+// offsite.Store.
+type Store struct {
+	StoreID string // "" when the store is missing
+	Busy    bool   // another program has it locked
+	All     []offsite.Backup
+	Each    int64  // how many bytes each backup takes up
+	From    *Store // the store that Copy copies from
+	CopyErr error  // what Copy fails with, or nil
+	Damage  error  // what Check finds, or nil
+
+	Trims   []offsite.Retention // what each trim was to keep
+	Checked int                 // how often it was checked
+}
+
+// ID is offsite.Store's.
+func (s *Store) ID(context.Context) (string, error) {
+	if s.StoreID == "" {
+		return "", offsite.ErrNoStore
+	}
+	return s.StoreID, nil
+}
+
+// InUse is offsite.Store's.
+func (s *Store) InUse(context.Context) (bool, error) { return s.Busy, nil }
+
+// Backups is offsite.Store's.
+func (s *Store) Backups(context.Context) ([]offsite.Backup, error) { return slices.Clone(s.All), nil }
+
+// Size is offsite.Store's.
+func (s *Store) Size(_ context.Context, ids []string) (int64, error) {
+	return s.Each * int64(len(ids)), nil
+}
+
+// Copy is offsite.Offsite's. A copy gets an ID of its own.
+func (s *Store) Copy(_ context.Context, ids []string) error {
+	if s.CopyErr != nil {
+		return s.CopyErr
+	}
+	for _, b := range s.From.All {
+		if slices.Contains(ids, b.ID) {
+			b.ID = "copy-of-" + b.ID
+			s.All = append(s.All, b)
+		}
+	}
+	return nil
+}
+
+// Protect is offsite.Offsite's.
+func (s *Store) Protect(_ context.Context, id string, add, remove []string) error {
+	for i, b := range s.All {
+		if b.ID == id {
+			kept := slices.DeleteFunc(slices.Clone(b.Protection), func(tag string) bool { return slices.Contains(remove, tag) })
+			s.All[i].ID, s.All[i].Protection = id+"-changed", append(kept, add...)
+			return nil
+		}
+	}
+	return errors.New("there is no such backup")
+}
+
+// Trim is offsite.Offsite's. It removes nothing.
+func (s *Store) Trim(_ context.Context, keep offsite.Retention) error {
+	s.Trims = append(s.Trims, keep)
+	return nil
+}
+
+// Check is offsite.Offsite's.
+func (s *Store) Check(context.Context) error {
+	s.Checked++
+	return s.Damage
+}
+
+// Protection is the Protection of a backup that was protected on a day, as in
+// 2026-12-22.
+func Protection(day string) []string { return []string{"protected", "protected-on=" + day} }
+
+// Night is when the backup of that day of December was made.
+func Night(day int) time.Time { return time.Date(2026, 12, day, 4, 0, 0, 0, time.UTC) }
+
+// Backups returns what the host's store has in the tests: four backups, the oldest first,
+// with the first two protected. The second got another ID when it was.
+func Backups() []offsite.Backup {
+	return []offsite.Backup{
+		{ID: "a", Origin: "a", Time: Night(1), Protection: Protection("2026-12-01")},
+		{ID: "b2", Origin: "b", Time: Night(20), Protection: Protection("2026-12-20")},
+		{ID: "c", Origin: "c", Time: Night(21)},
+		{ID: "d", Origin: "d", Time: Night(22)},
+	}
+}
+
+// TestStores checks that the two stores of a copy keep their contracts. in returns the
+// host's store, with those Backups, and an empty offsite store with its ID. Each is
+// missing or in use as the fake is.
+func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.Store, offsite.Offsite, string)) {
+	stores := func(t *testing.T, change func(host, away *Store)) (offsite.Store, offsite.Offsite, string) {
+		host := &Store{StoreID: "1f0c", All: Backups(), Each: 1}
+		away := &Store{StoreID: "4f1c", From: host}
+		change(host, away)
+		return in(t, host, away)
+	}
+	// oldest returns the store's backups, the oldest first.
+	oldest := func(t *testing.T, s offsite.Store, want int) []offsite.Backup {
+		t.Helper()
+		all, err := s.Backups(t.Context())
+		if err != nil || len(all) != want {
+			t.Fatalf("got the backups %+v, %v, want %d", all, err, want)
+		}
+		slices.SortFunc(all, func(a, b offsite.Backup) int { return a.Time.Compare(b.Time) })
+		return all
+	}
+	t.Run("the offsite store is missing", func(t *testing.T) {
+		t.Parallel()
+		_, away, _ := stores(t, func(_, away *Store) { away.StoreID = "" })
+		for range 2 { // the second time shows that the first made no store
+			if id, err := away.ID(t.Context()); !errors.Is(err, offsite.ErrNoStore) {
+				t.Errorf("got the ID %q, %v, want ErrNoStore", id, err)
+			}
+		}
+	})
+	t.Run("a store is in use", func(t *testing.T) {
+		t.Parallel()
+		host, away, _ := stores(t, func(host, _ *Store) { host.Busy = true })
+		if inUse, err := host.InUse(t.Context()); err != nil || !inUse {
+			t.Errorf("the host's store: got %v, %v, want it in use", inUse, err)
+		}
+		if inUse, err := away.InUse(t.Context()); err != nil || inUse {
+			t.Errorf("the offsite store: got %v, %v, want it not in use", inUse, err)
+		}
+	})
+	t.Run("all is well", func(t *testing.T) {
+		t.Parallel()
+		host, away, id := stores(t, func(_, _ *Store) {})
+		if got, err := away.ID(t.Context()); err != nil || got != id {
+			t.Errorf("got the ID %q, %v, want %q", got, err, id)
+		}
+		here := oldest(t, host, 4)
+		for i, want := range Backups() {
+			if b := here[i]; !b.Time.Equal(want.Time) || !slices.Equal(b.Protection, want.Protection) {
+				t.Errorf("backup %d is %+v, want it made at %s, with the protection %q", i, b, want.Time, want.Protection)
+			}
+		}
+		ids := []string{here[0].ID, here[2].ID}
+		one, err := host.Size(t.Context(), ids[:1])
+		if err != nil || one <= 0 {
+			t.Errorf("one backup takes up %d, %v", one, err)
+		}
+		if both, err := host.Size(t.Context(), ids); err != nil || both <= one {
+			t.Errorf("two take up %d, %v, want more than %d", both, err, one)
+		}
+		if err := away.Copy(t.Context(), ids); err != nil {
+			t.Fatalf("copying two: %v", err)
+		}
+		// copied checks that the offsite store has the two, the first with that
+		// protection, and returns the first one's ID there.
+		copied := func(protection []string) string {
+			t.Helper()
+			there := oldest(t, away, 2)
+			for i, from := range []offsite.Backup{here[0], here[2]} {
+				if there[i].Origin != from.Origin || !there[i].Time.Equal(from.Time) {
+					t.Errorf("got %+v offsite, want the copy of %+v", there[i], from)
+				}
+			}
+			if !slices.Equal(there[0].Protection, protection) || len(there[1].Protection) != 0 {
+				t.Errorf("got %+v, want only the first one protected, by %q", there, protection)
+			}
+			return there[0].ID
+		}
+		first := copied(here[0].Protection)
+		if err := away.Protect(t.Context(), first, nil, here[0].Protection); err != nil {
+			t.Errorf("taking the protection off: %v", err)
+		}
+		first = copied(nil)
+		if err := away.Protect(t.Context(), first, Protection("2026-12-22"), nil); err != nil {
+			t.Errorf("protecting it: %v", err)
+		}
+		copied(Protection("2026-12-22"))
+		if err := away.Trim(t.Context(), offsite.Retention{Daily: 7}); err != nil {
+			t.Errorf("trimming it: %v", err)
+		}
+		if err := away.Check(t.Context()); err != nil {
+			t.Errorf("checking it: %v", err)
+		}
+	})
+}
+
+// Host is a fake offsite.Host.
+type Host struct {
+	Err      error         // what RecordCopy fails with, or nil; with a NotTold it has the date all the same
+	Recorded []wire.Copied // the copies it was told of
+}
+
+// RecordCopy is offsite.Host's.
+func (h *Host) RecordCopy(_ context.Context, copied wire.Copied) error {
+	var notTold *offsite.NotTold
+	if h.Err == nil || errors.As(h.Err, &notTold) {
+		h.Recorded = append(h.Recorded, copied)
+	}
+	return h.Err
+}
+
+// TestHost checks that an offsite.Host keeps its contract. in returns the Host to check,
+// which fails as the fake does.
+func TestHost(t *testing.T, in func(t *testing.T, is Host) offsite.Host) {
+	copied := wire.Copied{At: time.Date(2026, 12, 22, 21, 45, 0, 0, time.UTC), BackupAt: time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)}
+	for name, tt := range map[string]struct {
+		err     error
+		notTold bool
+	}{
+		"players are told":          {nil, false},
+		"the job can't run":         {&offsite.NotTold{Why: "there is no such job"}, true},
+		"the host can't be reached": {errors.New("it is off"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := in(t, Host{Err: tt.err}).RecordCopy(t.Context(), copied)
+			var notTold *offsite.NotTold
+			if (err == nil) != (tt.err == nil) || errors.As(err, &notTold) != tt.notTold {
+				t.Errorf("got %v, want an error like %v", err, tt.err)
+			}
+		})
+	}
+}

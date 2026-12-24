@@ -1,0 +1,22 @@
+Usage:
+  mcsctl install [flags]
+
+write the first config, and set up the hourly watch
+
+Flags:
+  --allowed-licences <licences>   the licences a mod may have, separated by commas
+  --api-port <port>               the port Doco-CD's API has on the host itself
+  --compose-file <file>           the game's compose file, as a path inside the clone
+  --copy-interval <age>           the age of the newest offsite copy at which another is due (1d when not given)
+  --display-name <name>           the name messages call the host by (the server when not given)
+  --exchange-folder <folder>      the folder on the host that mcs-guard leaves its report in
+  --game-address <address>        the server's game address, as a player types it in Minecraft; only launch needs it
+  --game-memory <amount>          the amount of memory the game may use, like 6G or 6144M; only launch needs it, and without it Prism Launcher's own setting counts
+  --infra-clone <folder>          the folder with this machine's clone of the infra repo
+  --offsite-store <location>      the location of the offsite store, as restic takes it; it is shown in full, so leave out any password
+  --offsite-store-id <ID>         the ID the offsite store must have
+  --pack <pack>                   the pack that launch starts when none is named; only launch needs it
+  --play-only                     set this machine up only to play: no hourly job, and only what launch needs has to be set
+  --ssh-name <name>               the name ssh reaches the host by
+  --stack <name>                  the name of the game's stack on the host, as in Doco-CD
+  --help                          show this help

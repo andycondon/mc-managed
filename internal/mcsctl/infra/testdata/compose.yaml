@@ -1,0 +1,120 @@
+# A sample of the game's compose project. mcsctl changes only the release's pins,
+# the second line of the game's description, the game's replicas, and the settings
+# of protect and undo that start out empty. Everything else, these comments
+# included, is the owner's.
+
+# What the game and all five jobs share.
+x-shared: &shared
+  MCS_RELEASE: "1.21.11-20261201-1200"
+  VERSION: "1.21.11"
+  MCS_DATA_VERSION: "4671"
+  LEVEL: world # the world's folder
+
+x-job: &job
+  image: ghcr.io/sam/mcs-guard:1.0.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  restart: "no"
+  # The host's journal, since Doco-CD deletes a job's container when it ends.
+  # To read it, on the host: journalctl -t mcs-guard
+  logging: {driver: journald, options: {tag: mcs-guard}}
+  labels: &on-request
+    cd.doco.job.enabled: "true"
+    cd.doco.job.execution_mode: one_off
+    cd.doco.job.schedule: "@every 87600h" # never: mcsctl starts it
+
+x-job-settings: &job-settings
+  <<: *shared
+  MCS_STORE_ID: 4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210
+  MCS_SKIP_PATHS: "logs,cache"
+  MCS_MIN_FREE_DISK: 20G
+  MCS_WARN_IF_NO_BACKUP_FOR: 36h
+  MCS_WARN_IF_NO_COPY_FOR: 72h
+
+services:
+  minecraft:
+    image: itzg/minecraft-server:2026.12.0-java21@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    restart: unless-stopped
+    stop_grace_period: 20m
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+    ports:
+      - "25565:25565" # players; the console's port isn't published
+    deploy:
+      replicas: 1 # 0 holds the game
+    environment:
+      <<: *shared
+      EULA: "TRUE"
+      TYPE: FABRIC
+      FABRIC_LOADER_VERSION: 0.18.4
+      FABRIC_LAUNCHER_VERSION: 1.1.0
+      # Each mod as project:version, on one line. To add one, write its project
+      # alone, commit it, and run a release.
+      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stOld001"
+      MODRINTH_DOWNLOAD_DEPENDENCIES: none
+      # The server's description. The first line is yours, to the \n. mcsctl writes
+      # the second, with the versions of the release.
+      MOTD: "Welcome to our world\nmcs1:0.18.4:dhOld001.stOld001"
+      MEMORY: 6G # half of the host's
+      STOP_SERVER_ANNOUNCE_DELAY: "300"
+      STOP_DURATION: "600"
+      PAUSE_WHEN_EMPTY_SECONDS: "0"
+      RCON_CMDS_ON_CONNECT: function mcs:join
+      RCON_PASSWORD: ${RCON_PASSWORD}
+    healthcheck:
+      start_period: 10m
+    volumes:
+      - &world /srv/minecraft/world:/data
+
+  backup:
+    <<: *job
+    command: [backup]
+    labels:
+      <<: *on-request
+      cd.doco.job.schedule: "CRON_TZ=Europe/Paris 0 4 * * *" # nightly at 4 a.m.
+      cd.doco.job.stop_services: minecraft
+    environment:
+      <<: *job-settings
+      TZ: Europe/Paris # for the dates in the join message
+      MCS_KEEP_DAILY: "7"
+      MCS_KEEP_WEEKLY: "4"
+      MCS_KEEP_MONTHLY: "6"
+      MCS_KEEP_RELEASES: "3"
+      MCS_PROTECT_FOR: 30d
+    volumes:
+      - *world
+      - &store {type: bind, source: /srv/minecraft/backups, target: /backups, bind: {create_host_path: false}}
+      - &exchange /srv/minecraft/exchange:/exchange
+
+  protect:
+    <<: *job
+    command: [protect]
+    environment:
+      <<: *job-settings
+      MCS_NEXT_RELEASE: ""
+      MCS_NEXT_VERSION: ""
+      MCS_NEXT_DATA_VERSION: ""
+      MCS_ACCEPT_CUT_STOP: ""
+    volumes: [*world, *store]
+
+  undo:
+    <<: *job
+    command: [undo]
+    environment:
+      <<: *job-settings
+      MCS_UNDO_ID: ""
+      MCS_UNDO_TO: ""
+    volumes: [*world, *store]
+
+  status:
+    <<: *job
+    command: [status]
+    environment: *job-settings
+    volumes: [*world, *exchange, "/srv/minecraft:/host:ro"]
+
+  record-copy:
+    <<: *job
+    command: [record-copy]
+    environment:
+      <<: *job-settings
+      RCON_PASSWORD: ${RCON_PASSWORD}
+    volumes: [*world, *exchange]

@@ -1,0 +1,5 @@
+Trying the set of shaders for Minecraft 1.21.12, from try.json.
+It leaves out:
+  - made-up-menu: it isn't out for Minecraft 1.21.12 yet
+The game of shaders in Prism Launcher has Minecraft 1.21.12 and Fabric 0.19.0.
+The game of shaders has started. It doesn't join the server, which runs Minecraft 1.21.11, and the set is for Minecraft 1.21.12: try the set in a single-player world.

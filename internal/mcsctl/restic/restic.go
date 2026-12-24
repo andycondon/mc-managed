@@ -1,0 +1,188 @@
+// Package restic reads the host's backup store and keeps the offsite one, with the
+// restic on this machine. Its stores are an offsite.Store and an offsite.Offsite.
+//
+// Neither store has a password, and nothing here makes one. The slow tests prove it on
+// real restic. The fast ones answer for restic only where a test can't easily bring the
+// real one to it.
+package restic
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/resticcli"
+	"github.com/andycondon/mc-managed/internal/run"
+)
+
+// The longest that one call of restic may take. A first copy brings over the whole world.
+const (
+	copyLimit = 12 * time.Hour
+	callLimit = time.Hour
+)
+
+// lockWait is how long the steps after a copy wait for the offsite store's lock. The
+// copy itself doesn't wait: the next run makes it.
+const lockWait = "5m"
+
+// sshOptions keep restic from waiting for a password that nobody types, or for a host
+// that is off. A store that isn't reached over ssh has no use for them.
+const sshOptions = "--option=sftp.args=-o BatchMode=yes -o ConnectTimeout=10"
+
+// Store is a restic store that this machine can reach.
+type Store struct {
+	Runner   run.Runner
+	Location string // where it is, as restic takes it
+	Name     string // what errors call it in place of Location, or "" when they may show that
+}
+
+// OnHost returns the store in a folder on the host, which is read over ssh. Its errors
+// never have the host's ssh name.
+func OnHost(runner run.Runner, sshName, folder string) Store {
+	return Store{Runner: runner, Location: "sftp:" + sshName + ":" + folder, Name: "the host's store"}
+}
+
+// Offsite is the store that a copy goes to.
+type Offsite struct {
+	Store
+	From Store // the host's store
+}
+
+// ID is offsite.Store's. It takes no lock.
+func (s Store) ID(ctx context.Context) (string, error) {
+	got, err := s.restic(ctx, "cat", "config", "--no-lock")
+	if err != nil {
+		return "", err
+	}
+	return resticcli.ID(got)
+}
+
+// InUse is offsite.Store's. It first clears the locks of killed runs: restic removes only
+// a lock that is over 30 minutes old, or whose process has ended on this machine. One
+// that this login may not remove still counts.
+func (s Store) InUse(ctx context.Context) (bool, error) {
+	_, unlockErr := s.restic(ctx, "unlock")
+	locks, err := s.restic(ctx, "list", "locks", "--no-lock")
+	if err != nil {
+		return false, errors.Join(unlockErr, err)
+	}
+	return len(bytes.TrimSpace(locks)) > 0, nil
+}
+
+// Backups is offsite.Store's. It takes no lock.
+func (s Store) Backups(ctx context.Context) ([]offsite.Backup, error) {
+	got, err := s.restic(ctx, "snapshots", "--no-lock")
+	if err != nil {
+		return nil, err
+	}
+	var listed []struct {
+		ID       string    `json:"id"`
+		Original string    `json:"original"` // "" for one that was never copied and whose tags never changed
+		Time     time.Time `json:"time"`
+		Tags     []string  `json:"tags"`
+	}
+	if err := json.Unmarshal(got, &listed); err != nil {
+		return nil, errors.New("the backups that restic snapshots lists can't be read")
+	}
+	var all []offsite.Backup
+	for _, one := range listed {
+		b := offsite.Backup{ID: one.ID, Origin: one.Original, Time: one.Time}
+		if b.Origin == "" {
+			b.Origin = one.ID
+		}
+		for _, tag := range one.Tags {
+			if tag == resticcli.Protected || strings.HasPrefix(tag, resticcli.ProtectedOn) {
+				b.Protection = append(b.Protection, tag)
+			}
+		}
+		all = append(all, b)
+	}
+	return all, nil
+}
+
+// Size is offsite.Store's.
+func (s Store) Size(ctx context.Context, ids []string) (int64, error) {
+	got, err := s.restic(ctx, append([]string{"stats", "--mode=raw-data"}, ids...)...)
+	if err != nil {
+		return 0, err
+	}
+	var stats struct {
+		Size *int64 `json:"total_size"`
+	}
+	if err := json.Unmarshal(got, &stats); err != nil || stats.Size == nil {
+		return 0, errors.New("restic stats doesn't say how much room the backups take up")
+	}
+	return *stats.Size, nil
+}
+
+// Copy is offsite.Offsite's. It names each backup, since restic would copy one again
+// whose tags have changed since it was last copied.
+func (s Offsite) Copy(ctx context.Context, ids []string) error {
+	args := []string{"copy", "--quiet", "--from-repo=" + s.From.Location, "--from-insecure-no-password"}
+	_, err := s.call(ctx, copyLimit, append(args, ids...), s.Store, s.From)
+	return err
+}
+
+// Protect is offsite.Offsite's.
+func (s Offsite) Protect(ctx context.Context, id string, add, remove []string) error {
+	args := []string{"tag", "--retry-lock=" + lockWait}
+	for _, tag := range add {
+		args = append(args, "--add="+tag)
+	}
+	for _, tag := range remove {
+		args = append(args, "--remove="+tag)
+	}
+	_, err := s.restic(ctx, append(args, id)...)
+	return err
+}
+
+// Trim is offsite.Offsite's. It trims as mcs-guard trims the host's store.
+func (s Offsite) Trim(ctx context.Context, keep offsite.Retention) error {
+	_, err := s.restic(ctx, append([]string{"forget", "--quiet", "--retry-lock=" + lockWait}, resticcli.Trim(keep.Daily, keep.Weekly, keep.Monthly)...)...)
+	return err
+}
+
+// Check is offsite.Offsite's.
+func (s Offsite) Check(ctx context.Context) error {
+	_, err := s.restic(ctx, "check", "--retry-lock="+lockWait)
+	return err
+}
+
+// restic runs a restic command on this store, and returns what it printed.
+func (s Store) restic(ctx context.Context, args ...string) ([]byte, error) {
+	return s.call(ctx, callLimit, args, s)
+}
+
+// call runs a restic command on this store, and returns what it printed. Its error calls
+// each store in named by its Name.
+func (s Store) call(ctx context.Context, limit time.Duration, args []string, named ...Store) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	got, err := s.Runner.Run(ctx, run.Command{
+		Name: "restic",
+		Args: append([]string{"--repo=" + s.Location, "--insecure-no-password", "--json", sshOptions}, args...),
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch got.ExitCode {
+	case 0:
+		return got.Stdout, nil
+	case resticcli.ExitNoStore:
+		return nil, offsite.ErrNoStore
+	case resticcli.ExitInUse:
+		return nil, offsite.ErrInUse
+	}
+	why := resticcli.Said(got.Stderr)
+	for _, store := range named {
+		if store.Name != "" {
+			why = strings.ReplaceAll(why, store.Location, store.Name)
+		}
+	}
+	return nil, fmt.Errorf("restic %s failed with exit code %d: %s", args[0], got.ExitCode, why)
+}

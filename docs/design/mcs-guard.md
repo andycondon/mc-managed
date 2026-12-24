@@ -1,0 +1,248 @@
+[↑ Summary](README.md) · [← The host](host.md) · [Diagram key](README.md#diagram-key)
+
+# mcs-guard
+
+`mcs-guard` protects the world on the host. It does one job per run, in its own short-lived container:
+
+| Command | What it does |
+|---|---|
+| `mcs-guard backup` | backs up the world, trims the store, checks it, and writes the join message |
+| `mcs-guard protect` | checks the world against the next release, then takes a protected backup |
+| `mcs-guard undo` | restores a release's protected backup beside the world, then swaps the two |
+| `mcs-guard status` | looks at the game, the world and the store, and writes `Status` |
+| `mcs-guard record-copy` | updates the offsite copy's date in the join message |
+| `mcs-guard restore <backup>` | restores a backup into a new folder beside the world |
+
+All but `restore`, which is run by hand, are Doco-CD jobs. When each runs is on [the host's page](host.md#services), and so are the [settings](host.md#settings).
+
+It exits non-zero when it refuses or fails, so Doco-CD reports the run as failed. `backup`, `protect` and `undo` first take the world's `session.lock`, which the game holds while it runs, so none of them can run beside the game. The lock works across containers.
+
+## Before a release
+
+```mermaid
+classDiagram
+    class Protection {
+        Maker: Maker
+        NextRelease: string
+        Next: GameVersion
+        AcceptCutStop: bool
+        Today: Time
+    }
+    class Maker {
+        World: World
+        Store: Store
+        FreeDisk: func
+        StoreID: string
+        Folder: string
+        Skip: string[]
+        Release: string
+        MinFreeDisk: int64
+    }
+    Protection --> Maker
+```
+
+- `Maker.Release` is the release the world was last played on. `NextRelease` is the one asked for.
+- The world's version comes from `level.dat`, and versions are compared by their `DataVersion`. There is no world when its folder is missing, or holds nothing but datapacks and the lock.
+- The last stop is `clean` when the line saying all dimensions are saved comes anywhere after the last stop began, and `cut` otherwise. It is empty when the game has never run.
+- A run's `For` is the release a protect was for.
+
+`protect`:
+
+1. With no release asked for, it refuses with `not-asked`.
+2. It refuses with `no-store` or `wrong-store` when the store is missing or isn't the expected one, and with `running` when the game holds the lock.
+3. A missing world is `done` with no backup, whatever the last stop.
+4. Then a stop that isn't clean refuses with `cut-short`, unless `AcceptCutStop` is set.
+5. Then a version that can't be read refuses with `unknown`, and a world newer than `Next` refuses with `newer`.
+6. A cut stop that was accepted gets the version check, and then no backup.
+7. Otherwise it takes a backup and protects it.
+
+Every other release takes a protected backup. That includes one that only changes mods, because removing a mod can drop its blocks from the world.
+
+Every backup goes through `Maker`, which leaves out the paths in `Skip` and the join message's datapack, and refuses with `out-of-room` rather than leave less than `MinFreeDisk` free. An unchanged world adds nothing: the backup that holds it already is used, and keeps the release it has. A restic call that takes the store's lock waits up to 5 minutes for it; a call made with `--no-lock` never waits.
+
+A **protected backup** is a snapshot with restic's `protected` tag, its release, and the day it was protected. Each release has at most one, its newest. Trims never remove one. Before each trim, `backup` takes the tag off all but the last `KeepReleases`, and off any protected for longer than `ProtectFor`, but never off the newest. A snapshot that loses the tag becomes an ordinary backup: `undo` can't use it, but it can be restored by hand while it lasts.
+
+`LastRun` keeps the last result of each kind of run: `backup`, `protect` and `undo`.
+
+| Outcome | Meaning |
+|---|---|
+| `done` | it finished |
+| `refused` | it refused, and changed nothing |
+| `failed` | it went wrong part way |
+
+| Failure | Meaning |
+|---|---|
+| `not-asked` | no release or undo is set for the job: the hold isn't applied yet |
+| `no-store` | the store is missing |
+| `wrong-store` | the store's ID isn't the expected one |
+| `running` | the game still holds the world's lock |
+| `cut-short` | the game's last stop didn't end in a clean save, and the owner hasn't accepted that |
+| `unknown` | the world's version can't be read or isn't known |
+| `newer` | the world was saved by a newer Minecraft than the next release's |
+| `nothing-to-undo` | the release to go back to has no protected backup in the store |
+| `out-of-room` | the backup or the undo would leave less than `MinFreeDisk` free |
+| `damaged` | a restic call found damage in the store |
+| `undo-failed` | an undo couldn't finish; running it again does |
+| `other` | anything else |
+
+## Undo
+
+An undo puts back the world as it was when an earlier release was last played, whether or not the Minecraft version changed. The hold commit gives the job that release and an ID for this undo.
+
+```mermaid
+classDiagram
+    class Undo {
+        World: World
+        Store: Store
+        StoreID: string
+        FreeDisk: func
+        MinFreeDisk: int64
+        Swap: Swap
+        ID: string
+        To: string
+        Last: Run
+    }
+```
+
+The job:
+
+1. Refuses with `not-asked` when no undo is asked for.
+2. Is `done` again, changing nothing, when the last run had finished this same undo.
+3. Finishes a swap that was cut off.
+4. Checks the store and the lock. A cut stop doesn't matter here.
+5. Chooses the newest protected backup of the release. It refuses with `nothing-to-undo` when there is none.
+6. Throws away an unfinished copy from an earlier try, so that it doesn't count against the room, then refuses with `out-of-room` when the restored copy would not fit.
+7. Restores into `<LEVEL>-for-<undo ID>`, a new folder beside the world.
+8. Renames the world to `<LEVEL>-before-<undo ID>`, then renames the restored copy to take its place.
+
+The current world stays whole and in place until the restore has finished, so a backup taken after an undo was cut short saves a good world. The set-aside world is never deleted.
+
+## Backup routine
+
+```mermaid
+classDiagram
+    class Routine {
+        Maker: Maker
+        Retention: Retention
+        Today: Time
+    }
+    class Retention {
+        Daily: int
+        Weekly: int
+        Monthly: int
+        KeepReleases: int
+        ProtectFor: Duration
+    }
+    Routine --> Retention
+```
+
+1. It checks the store, the lock and the last stop. After a stop that isn't clean it refuses with `cut-short`, and nothing is backed up or trimmed. When there is no world, it refuses with `cut-short` if the game never ran or its last stop was `cut`, and with `unknown` after a `clean` stop.
+2. It backs up the world.
+3. It trims the store by `Retention`, keeping the protected backups. Lowering a count deletes the extra backups at the next trim; the commit that lowered it is the approval.
+4. It checks the store with `restic check`.
+
+Whatever the result, it then writes the [join message](#join-message).
+
+## Restore
+
+`mcs-guard restore <backup>` restores a snapshot into a new folder beside the world and changes nothing else, so it can run with the game up. It takes the start of a backup's ID, and names the folder `<LEVEL>-restored-<first 8 of the backup's ID>`. It refuses when that folder is already there, or when the copy would leave less than `MinFreeDisk` free. Swapping the folder in is done by hand during a hold, or by pointing `LEVEL` at it in a commit.
+
+```mermaid
+classDiagram
+    class Restore {
+        Store: Store
+        StoreID: string
+        FreeDisk: func
+        MinFreeDisk: int64
+        Beside: Beside
+        Backup: string
+    }
+```
+
+## Status
+
+`mcs-guard status` changes nothing in the world or the store. It writes `Status` to the [exchange folder](host.md#the-exchange-folder), as a new file renamed into place, so `mcsctl` never reads half an answer. The place it writes to is a replaceable part.
+
+```mermaid
+classDiagram
+    class Status {
+        At: Time
+        Game: GameState
+        World: World
+        Snapshots: Snapshot[]
+        LastRun: map~RunKind, Run~
+        FreeDisk: int64
+        OffsiteCopy: Copied
+        Warnings: Warning[]
+    }
+    class World {
+        Version: GameVersion
+        LastStop: StopKind
+    }
+    class Snapshot {
+        ID: string
+        Time: Time
+        Version: GameVersion
+        Release: string
+        Protected: bool
+        ProtectedOn: Time
+    }
+    class Run {
+        For: string
+        At: Time
+        Outcome: Outcome
+        Failure: Failure
+        Backup: string
+    }
+    class Copied {
+        At: Time
+        BackupAt: Time
+    }
+    class Warning {
+        ID: WarningID
+        Text: string
+    }
+    Status --> World
+    Status o-- Snapshot
+    Status o-- Run
+    Status --> Copied
+    Status o-- Warning
+```
+
+The last stop is left out of `Status` while the game has its world open.
+
+| GameState | Meaning |
+|---|---|
+| `down` | nothing holds the world's lock |
+| `up` | the lock is held, and the game answers a server-list ping |
+| `silent` | the lock is held, and the game doesn't answer: still starting, or stuck |
+
+It only asks whether the lock is held (`F_GETLK`). Taking it, even for a moment, could stop the game from starting.
+
+Warnings are worked out each time from the same facts, never stored:
+
+| Warning | When |
+|---|---|
+| `backup-failed` | the last backup, protect or undo refused or failed; the text names the failure. `not-asked` and `running` from a protect or undo only mean it ran too early, and don't count |
+| `store-missing` | the host's store is missing, has the wrong ID, or can't be read |
+| `backup-old` | there is no backup, or the newest is too old |
+| `copy-old` | there is no offsite copy, or the newest is too old |
+
+## Join message
+
+Players see one line when they join, such as `Last backup: Dec 22. Offsite copy: Dec 21.` It gives the date of the last good backup, the date of the newest offsite copy, and any warnings. This is the only notification there is. It gives dates, not ages, because an age goes stale while the game runs. What each message means is in [troubleshooting](../runbooks/troubleshooting.md).
+
+It is the `mcs:join` function in a small datapack in the world, which the game runs whenever a player joins. Two jobs keep it current:
+
+- `backup` writes the whole message while the game is stopped, and the game loads it at its next start. If the backup failed or refused, the old date stays and the message says so.
+- `record-copy` updates the copy's date: in the datapack for the next start, and, if the game is `up`, in the running game through its console. The date sits in command storage, which is read each time, so nothing restarts or reloads. If the job can't run, the date catches up at the next backup. With no join message in the world yet, it leaves the date to the next backup.
+
+The message can't show a problem that keeps the game down, or a missing backup store, since the backup job can't start without one. `mcsctl status` shows both.
+
+## Kept on disk
+
+`mcs-guard` keeps one small JSON file in `/data/mcs/`, with a format number: `runs`, which holds `LastRun`. It is the file's only writer. Everything else is read fresh each run.
+
+---
+
+Next: [mcsctl →](mcsctl.md)

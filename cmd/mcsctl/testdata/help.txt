@@ -1,0 +1,21 @@
+mcsctl looks after the Minecraft server from its owner's machine, and starts the game on a Mac that only plays.
+
+Usage:
+  mcsctl <command> [arguments]
+
+Commands:
+  release   move the server to a new release, after a protected backup
+  undo      go back one release, or to the named one, with the world as it was then
+  backup    back up the world now
+  status    show how the server is, and what needs attention
+  watch     make the offsite copy if it's due; run about hourly
+  launch    start a pack's game, in line with the server, and join it
+  add-set   add a set's file to a pack on this Mac
+  config    show the settings, or change one with `config set <key> <value>`
+  install   write the first config, and set up the hourly watch
+
+Run `mcsctl <command> --help` for a command's arguments and flags.
+
+Flags:
+  --version   print the version and exit
+  --help      show this help

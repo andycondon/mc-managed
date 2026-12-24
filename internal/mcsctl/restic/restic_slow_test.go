@@ -1,0 +1,212 @@
+//go:build slow
+
+package restic_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite/offsitetest"
+	"github.com/andycondon/mc-managed/internal/mcsctl/restic"
+	"github.com/andycondon/mc-managed/internal/run"
+	"github.com/andycondon/mc-managed/internal/slowtest"
+)
+
+// The stores that each test gets a copy of, since restic takes seconds to make them: the
+// host's, with offsitetest's backups, and an empty one.
+var hostMade, awayMade string
+
+func TestMain(m *testing.M) {
+	folder, err := os.MkdirTemp("", "stores")
+	if err != nil {
+		log.Fatal(err)
+	}
+	hostMade, awayMade = filepath.Join(folder, "backups"), filepath.Join(folder, "away")
+	if err := slowtest.ResticOnPath(); err != nil {
+		log.Fatal(err)
+	}
+	away := make(chan error, 1)
+	go func() { away <- runRestic(awayMade, "init") }()
+	if err := errors.Join(makeHost(folder), <-away); err != nil {
+		log.Fatal(err)
+	}
+	m.Run()
+	os.RemoveAll(folder)
+}
+
+// makeHost makes the host's store. Each backup is of a file of its own.
+func makeHost(folder string) error {
+	if err := runRestic(hostMade, "init"); err != nil {
+		return err
+	}
+	for _, b := range offsitetest.Backups() {
+		file := filepath.Join(folder, b.ID)
+		if err := os.WriteFile(file, []byte("the world on "+b.Time.String()), 0o600); err != nil {
+			return err
+		}
+		args := []string{"backup", "--quiet", "--group-by=", "--time=" + b.Time.Local().Format(time.DateTime), "--tag=release=1.21.11-20261201-1200"}
+		for _, tag := range b.Protection {
+			args = append(args, "--tag="+tag)
+		}
+		if err := runRestic(hostMade, append(args, file)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runRestic runs restic on the store in folder.
+func runRestic(folder string, args ...string) error {
+	out, err := exec.Command("restic", append([]string{"--repo=" + folder, "--insecure-no-password", "--no-cache"}, args...)...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("restic %s: %w\n%s", args[0], err, out)
+	}
+	return nil
+}
+
+// lock has another restic keep the store in folder locked until the test ends.
+func lock(t *testing.T, folder string) {
+	t.Helper()
+	pipe := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// restic runs cat once it has the lock, and cat reads until the pipe is closed.
+	backup := exec.CommandContext(t.Context(), "restic", "--repo="+folder, "--insecure-no-password", "--no-cache", "backup", "--stdin-from-command", "--", "cat", pipe)
+	if err := backup.Start(); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(pipe, os.O_WRONLY, 0) // waits until cat opens it
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		held.Close()
+		backup.Wait() // fails when the test's end stopped it first
+	})
+}
+
+// noCache runs programs as run.Exec does, but has restic keep no cache. It would be the
+// owner's own, and the tests' stores would share it, since they have the same IDs.
+type noCache struct{ run.Exec }
+
+func (n noCache) Run(ctx context.Context, c run.Command) (run.Result, error) {
+	c.Args = append([]string{"--no-cache"}, c.Args...)
+	return n.Exec.Run(ctx, c)
+}
+
+// real returns two real stores that are missing or in use as the fakes are, and the
+// offsite one's ID. The host's has offsitetest's backups, and the offsite one has none.
+func real(t *testing.T, host, away *offsitetest.Store) (from restic.Store, to restic.Offsite, id string) {
+	t.Helper()
+	folder := t.TempDir()
+	from = restic.Store{Runner: noCache{}, Location: filepath.Join(folder, "backups")}
+	to = restic.Offsite{Store: restic.Store{Runner: noCache{}, Location: filepath.Join(folder, "away")}, From: from}
+	for _, one := range []struct {
+		is       *offsitetest.Store
+		made, at string
+	}{{host, hostMade, from.Location}, {away, awayMade, to.Location}} {
+		if one.is.StoreID == "" {
+			continue
+		}
+		if err := os.CopyFS(one.at, os.DirFS(one.made)); err != nil {
+			t.Fatal(err)
+		}
+		if one.is.Busy {
+			lock(t, one.at)
+		}
+	}
+	return from, to, idOf(t, restic.Store{Runner: noCache{}, Location: awayMade})
+}
+
+func idOf(t *testing.T, s restic.Store) string {
+	t.Helper()
+	id, err := s.ID(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestRealStoresKeepTheContract(t *testing.T) {
+	t.Parallel()
+	offsitetest.TestStores(t, func(t *testing.T, host, away *offsitetest.Store) (offsite.Store, offsite.Offsite, string) {
+		return real(t, host, away)
+	})
+}
+
+// tags returns the tags of every backup in the store, by the day it was made.
+func tags(t *testing.T, folder string) map[int][]string {
+	t.Helper()
+	out, err := slowtest.Run(t, folder, "restic", "--repo="+folder, "--insecure-no-password", "--no-cache", "--json", "snapshots")
+	var all []struct {
+		Time time.Time
+		Tags []string
+	}
+	if err := errors.Join(err, json.Unmarshal([]byte(out), &all)); err != nil {
+		t.Fatalf("restic snapshots: %v\n%s", err, out)
+	}
+	by := map[int][]string{}
+	for _, one := range all {
+		by[one.Time.UTC().Day()] = one.Tags
+	}
+	if len(by) != len(all) {
+		t.Errorf("the store has a backup twice: %+v", all)
+	}
+	return by
+}
+
+// copier copies between two real stores.
+func copier(t *testing.T, from restic.Store, to restic.Offsite, id string, daily int) offsite.Copier {
+	t.Helper()
+	return offsite.Copier{
+		Stores:    offsite.Stores{Host: from, Offsite: to},
+		From:      offsite.HostStore{ID: idOf(t, from), Keep: offsite.Retention{Daily: daily}},
+		OffsiteID: id,
+	}
+}
+
+func TestARealCopyKeepsTheTagsAndTrims(t *testing.T) {
+	t.Parallel()
+	from, to, id := real(t, &offsitetest.Store{StoreID: "any"}, &offsitetest.Store{StoreID: "any"})
+	if made, err := copier(t, from, to, id, 1).Copy(t.Context()); err != nil || made.Added != 4 || !made.Newest.Equal(offsitetest.Night(22)) {
+		t.Errorf("got %+v, %v, want 4 more, the newest from %s", made, err, offsitetest.Night(22))
+	}
+	want := tags(t, from.Location)
+	delete(want, 21) // the trim keeps the newest and the two that are protected
+	if got := tags(t, to.Location); len(got) != 3 || !reflect.DeepEqual(got, want) {
+		t.Errorf("the offsite store has the tags %v, want the host's %v", got, want)
+	}
+}
+
+func TestARealCopyThatMeetsALockIsLeftForTheNextRun(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ host, away bool }{
+		"the host's store":  {host: true},
+		"the offsite store": {away: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			from, to, id := real(t, &offsitetest.Store{StoreID: "any", Busy: tt.host}, &offsitetest.Store{StoreID: "any", Busy: tt.away})
+			_, err := copier(t, from, to, id, 4).Copy(t.Context())
+			var waiting *offsite.Waiting
+			if !errors.As(err, &waiting) || waiting.Why != name+" is in use" {
+				t.Errorf("got %v, want to wait since %s is in use", err, name)
+			}
+			if there, err := to.Backups(t.Context()); err != nil || len(there) != 0 {
+				t.Errorf("the offsite store has %+v, %v, want none", there, err)
+			}
+		})
+	}
+}

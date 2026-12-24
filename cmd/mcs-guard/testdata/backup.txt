@@ -1,0 +1,2 @@
+The world is backed up, in backup 5ab1e0ff.
+The store is trimmed, and a check found no damage in it.
