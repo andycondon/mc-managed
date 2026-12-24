@@ -86,7 +86,7 @@ The release is the `minecraft` service's pins. `mcsctl release` and `mcsctl undo
 | `MCS_DATA_VERSION` | the world format this Minecraft version writes |
 | `MCS_RELEASE` | the release's ID: its Minecraft version and when it was made, such as `1.21.4-20261222-1530`. An undo puts the old ID back with the old pins |
 
-In the same commit as the pins, they write the second line of the server's description, `MOTD`, as `mcs1:<fabric-version>:<version-id>.<version-id>`: the Fabric loader, and the ID of the Modrinth version of each pinned mod. [`mcsctl launch`](launch.md#where-the-versions-come-from) reads it from the game's answer. The first line is the owner's: neither command changes it, and an undo keeps the one there now, not the older release's. A second line written by hand is replaced, and anything below it goes. The description isn't a pin, so a missing `MOTD` stops nothing: the first line is then empty.
+In the same commit as the pins, they write the second line of the server's description, `MOTD`, as `mcs1:<fabric-version>:<version-id>.<version-id>`: the Fabric loader, and the ID of the Modrinth version of each pinned mod. [`mcplay`](launch.md#where-the-versions-come-from) reads it from the game's answer. The first line is the owner's: neither command changes it, and an undo keeps the one there now, not the older release's. A second line written by hand is replaced, and anything below it goes. The description isn't a pin, so a missing `MOTD` stops nothing: the first line is then empty.
 
 `MCS_RELEASE`, `VERSION`, `MCS_DATA_VERSION` and `LEVEL` (the world's folder) are shared with the jobs through a YAML anchor. `mcs-guard` reads all of these but `VERSION`.
 

@@ -2,12 +2,13 @@
 
 The game runs on the stock `itzg/minecraft-server` image. That image downloads Minecraft, Fabric and the mods, warns players and saves the world before a stop, and reports whether the game is healthy. Docker Compose runs it on the host, and Doco-CD deploys it from the infra repo.
 
-Two small programs of ours do what itzg doesn't:
+Three small programs of ours do what itzg doesn't:
 
 - **`mcs-guard`** runs on the host as Doco-CD jobs: one-shot containers that Doco-CD starts on a schedule or on request. It backs up the world every night and before every release, checks the world before a release, and puts the old world back on an undo. Its image holds only `mcs-guard`, restic and restic's licence. GitHub builds it from a version tag and pushes it to its registry, and the compose file pins it by digest.
-- **`mcsctl`** runs on the owner's Mac. It writes new releases into the infra repo, undoes them, and copies backups offsite. When something needs attention, it says so before it acts, and refuses to do anything that would make matters worse. Players see the same warnings in a message when they join. Nothing else sends a notification. `mcsctl` also runs on Macs that only play. Its [`launch`](launch.md) command, on those Macs and on the owner's, asks the game what the server runs, starts it with those versions and a pack's mods, and joins the server. Unlike the above, `launch` doesn't show the host's warnings first, and commits nothing.
+- **`mcsctl`** runs on the owner's Mac. It writes new releases into the infra repo, undoes them, and copies backups offsite. When something needs attention, it says so before it acts, and refuses to do anything that would make matters worse. Players see the same warnings in a message when they join. Nothing else sends a notification.
+- **[`mcplay`](launch.md)** runs on any Mac that plays: the owner's, and a Mac that only plays. It asks the game what the server runs, starts it with those versions and a pack's mods, and joins the server. Unlike `mcsctl`, it doesn't show the host's warnings first, and commits nothing.
 
-The compose file pins the exact versions of Minecraft, Fabric and the mods. Together those pins are a [release](host.md#the-release). `mcsctl release` and `mcsctl undo` also write the Fabric loader and mod versions into the second line of the server's description, and `launch` reads them from the game. itzg downloads Minecraft when the game starts, so we never publish any of Minecraft's own files.
+The compose file pins the exact versions of Minecraft, Fabric and the mods. Together those pins are a [release](host.md#the-release). `mcsctl release` and `mcsctl undo` also write the Fabric loader and mod versions into the second line of the server's description, and `mcplay` reads them from the game. itzg downloads Minecraft when the game starts, so we never publish any of Minecraft's own files.
 
 A release or an undo works on the world while the game is on [hold](host.md#the-hold): one commit stops the game, and a later one lets it start again. Because that work is finished before the game starts, nothing of ours has to run at a start.
 
@@ -18,7 +19,7 @@ The design pages are:
 2. **[The host](host.md)**: the compose project, the hold, what itzg and Doco-CD do in it, and their settings.
 3. **[mcs-guard](mcs-guard.md)**: the jobs: backups, the check before a release, and undo.
 4. **[mcsctl](mcsctl.md)**: releases, undo, the offsite copy, and warnings before acting.
-5. **[Launch](launch.md)**: how `mcsctl launch` starts the game on a Mac with the server's versions and a pack's mods, and joins the server.
+5. **[Launch](launch.md)**: how `mcplay` starts the game on a Mac with the server's versions and a pack's mods, and joins the server.
 6. **[Deployment](deployment.md)**: how a commit in the infra repo reaches the host.
 
 ## Operations
@@ -31,7 +32,7 @@ The design pages are:
 | Release | Pins a Minecraft version, its Fabric loader, its Java image and each mod, and checks the mods' licences. Then it holds the game, has the world checked and a protected backup taken, and commits the release, with its versions in the server's description and the hold lifted. No backup is taken when there is no world yet, or when the owner accepted a stop that was cut short. On a new Minecraft version it is an upgrade: the new version converts the world at its first start | `mcsctl`, `protect` job |
 | Undo | A last resort. Goes back one release, or to an older one that still has a protected backup: holds the game, puts that backup in the world's place, and commits the old release, with its versions in the server's description and the hold lifted. **Everything played since that backup is lost** | `mcsctl`, `undo` job |
 | Restore | Restores a chosen backup into a new folder beside the world. Swapping it in is done by hand | `mcs-guard`, by hand |
-| Launch | Reads the server's versions from the game, brings a player's game in line with them and a [pack](launch.md#packs-and-sets), starts it and joins the server | `mcsctl`, Prism Launcher |
+| Launch | Reads the server's versions from the game, brings a player's game in line with them and a [pack](launch.md#packs-and-sets), starts it and joins the server | `mcplay`, Prism Launcher |
 
 ## The whole system
 
@@ -48,7 +49,7 @@ flowchart LR
   end
   subgraph player["a Mac that plays, the owner's too"]
     F[(packs folder)]
-    L[mcsctl launch]
+    L[mcplay]
     PL[Prism Launcher]
     J[Minecraft]
   end
@@ -70,6 +71,7 @@ flowchart LR
   C -- "writes, e.g. a synced iCloud folder" --> K
   M -- "versions, when asked" --> L
   F -- "sets" --> L
+  F -- "packs with no set, for a release's warning" --> C
   P -- "files from Modrinth" --> L
   L -- "puts the files in, starts the game" --> PL
   PL -- "starts" --> J
@@ -92,9 +94,11 @@ How a commit in the infra repo reaches the host is covered in [Deployment](deplo
 
 ## What crosses between the programs
 
-`mcsctl` reaches the host only over ssh, and only for Doco-CD's API, the [exchange folder](host.md#the-exchange-folder) and the backup store. It uses no Docker there. [`launch`](launch.md) is the exception: it asks the game at its address, as a player's game does.
+`mcsctl` reaches the host only over ssh, and only for Doco-CD's API, the [exchange folder](host.md#the-exchange-folder) and the backup store. It uses no Docker there. [`mcplay`](launch.md) is the exception: it asks the game at its address, as a player's game does.
 
-The two programs share only these messages, defined once in the shared package `internal/wire`, each with a format number:
+`mcsctl` and `mcplay` pass each other no message, but two things link them. `mcsctl release` reads the [packs](launch.md#packs-and-sets) that `mcplay` keeps on the same Mac, only to [warn of those](mcsctl.md#release) with no set for the new version (`internal/packfiles`). And `mcplay` reads the [versions line](host.md#the-release) that `mcsctl` writes into the server's description, [by asking the game](launch.md#where-the-versions-come-from).
+
+`mcs-guard` and `mcsctl` share only these messages, defined once in the shared package `internal/wire`, each with a format number:
 
 | Message | Programs | When | Carries |
 |---|---|---|---|
@@ -113,7 +117,7 @@ The release a job works on reaches it in the hold commit, not in a message.
 - A hold lives in the infra repo, and only a commit lifts it. A stop by hand isn't a hold: Doco-CD starts the game again at its next poll.
 - A missing backup store, on the host or offsite, is an error. Nothing creates a new store in its place.
 - An undo leaves the current world whole and in place until the old one is fully restored beside it, then swaps them. The current world is set aside, not removed.
-- A bad value for one of `mcs-guard`'s or `mcsctl`'s own settings stops that program at start, naming the setting. Settings of itzg's or Doco-CD's aren't checked.
+- A bad value for one of `mcs-guard`'s, `mcsctl`'s or `mcplay`'s own settings stops `mcs-guard` at start, and each command of the other two that runs on those settings, naming the setting. `config set`, `update` and `mcplay add` go ahead despite a bad value, and `config` shows every setting and then fails, naming the bad one. A launch and `mcsctl watch` update their program first. Settings of itzg's or Doco-CD's aren't checked.
 
 ## Diagram key
 

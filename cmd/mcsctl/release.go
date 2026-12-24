@@ -17,10 +17,9 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
-	"github.com/andycondon/mc-managed/internal/mcsctl/packfiles"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
+	"github.com/andycondon/mc-managed/internal/pack"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -59,7 +58,7 @@ func releaseCommand(out outside) *cli.Command {
 					}
 					fmt.Fprint(env.Stdout, "\n"+noBackup(now, append(history, next), out.zone))
 				}
-				warnWithoutSets(env, packfiles.Folder(places.Packs), next.Minecraft.Name, now.Held)
+				warnWithoutSets(env, out.packs, next.Minecraft.Name, now.Held)
 				if !confirm(env.Stdout, out.stdin, "\nGo ahead? The game stops for it.") {
 					fmt.Fprintln(env.Stdout, "Nothing was changed.")
 					return nil
@@ -83,12 +82,12 @@ func releaseCommand(out outside) *cli.Command {
 	}
 }
 
-// warnWithoutSets warns of each pack on this Mac that has no set for that
-// Minecraft version. It never stops a release: when the packs can't be read, it
-// warns of that instead. While the game is held it doesn't advise a no, which
+// warnWithoutSets warns of each of mcplay's packs on this Mac that has no set for
+// that Minecraft version. It never stops a release: when read can't give the
+// packs, it warns of that instead. While the game is held it doesn't advise a no, which
 // would leave the game down.
-func warnWithoutSets(env *cli.Env, added packfiles.Folder, minecraft string, held bool) {
-	packs, err := added.Packs()
+func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft string, held bool) {
+	packs, err := read()
 	if err != nil {
 		env.Warnf("it can't be told which packs have no set for Minecraft %s: %v", minecraft, err)
 		return

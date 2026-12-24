@@ -16,7 +16,8 @@ The placeholders:
 - `<pack>`: the name of the pack this Mac plays with.
 - `<set-file>`: the file of that pack's set for the server's Minecraft version, as
   it arrived on this Mac. Another Mac that plays the pack has it at
-  `~/Library/Application Support/mcsctl/packs/<pack>/<minecraft-version>.json`.
+  `~/Library/Application Support/mcplay/packs/<pack>/<minecraft-version>.json`.
+- `<game-address>`: the address players type in Minecraft.
 - `<minecraft-version>`: the server's Minecraft version, such as 1.21.11.
 
 For anything that goes wrong, see [troubleshooting](troubleshooting.md).
@@ -24,7 +25,7 @@ For anything that goes wrong, see [troubleshooting](troubleshooting.md).
 1. Install the tools:
 
    ```sh
-   brew install go restic sops age
+   brew install restic sops age
    ```
 
 2. If you will play on this Mac, install Prism Launcher, then open it once and sign in to Microsoft there:
@@ -42,12 +43,13 @@ For anything that goes wrong, see [troubleshooting](troubleshooting.md).
    make -C <infra-clone> hooks
    ```
 
-6. From a clone of this repo, build `mcsctl` and put it in a folder on your PATH:
+6. Install `mcsctl` with the line that [Run a server](../../README.md#run-a-server) gives:
 
    ```sh
-   make build
-   cp dist/mcsctl <folder-on-your-PATH>
+   curl -fsSL https://github.com/andycondon/mc-managed/releases/latest/download/install-mcsctl.sh | sh
    ```
+
+   It installs `mcplay` too, so you need nothing more to play on this Mac. If it says that the folder it installed in isn't on your PATH, do what it says there, then open a new terminal. To see that both programs are there, run `mcsctl --version` and `mcplay --version`. Each shows its version.
 
 7. Give `mcsctl` Doco-CD's API key. From `<infra-clone>`:
 
@@ -64,8 +66,7 @@ For anything that goes wrong, see [troubleshooting](troubleshooting.md).
      --exchange-folder <exchange-folder> --api-port <port> \
      --infra-clone <infra-clone> --compose-file <host>/minecraft/compose.yaml \
      --allowed-licences <licences> \
-     --offsite-store <offsite-store> --offsite-store-id <offsite-store-ID> \
-     --pack <pack> --game-address <game-address>
+     --offsite-store <offsite-store> --offsite-store-id <offsite-store-ID>
    ```
 
    | Value | Where to find it |
@@ -75,29 +76,27 @@ For anything that goes wrong, see [troubleshooting](troubleshooting.md).
    | `<port>` | the port on 127.0.0.1 in Doco-CD's compose file |
    | `<licences>` | the licences you allow for mods, such as `MIT,Apache-2.0` |
    | `<offsite-store-ID>` | `id` in what `restic cat config --insecure-no-password -r <offsite-store>` shows |
-   | `<pack>` | the pack's name, under which step 10 adds its set |
-   | `<game-address>` | the address players type in Minecraft |
 
-   To say how much memory the game gets on this Mac, add `--game-memory <amount>`, such as `--game-memory 6G`. Without it, Prism Launcher's own setting counts.
-
-   On a Mac that won't play, leave out `--pack` and `--game-address`. You can set them later with `mcsctl config set`.
+   If you will play on this Mac and want to say how much memory the game gets on it, run `mcplay config set game-memory <amount>`, such as `mcplay config set game-memory 6G`. Without it, Prism Launcher's own setting counts.
 
 9. Run `mcsctl status`. You should see how the server is.
 10. If you will play on this Mac, add the pack's set, which is a file on each Mac that plays:
 
     ```sh
-    mcsctl add-set <pack> <set-file>
+    mcplay add <pack> <set-file>
     ```
 
-    You should see that `<pack>` now has a set for the server's Minecraft version. To make a set, see [Make a set for a pack](client-packs.md).
+    You should see that `<pack>` now has a set for the server's Minecraft version. When it is the first pack added on this Mac, you should also see that `mcplay` alone now starts `<pack>`. To make a set, see [Make a set for a pack](client-packs.md).
 
-11. If you will play on this Mac, run `mcsctl launch`. You should see the game start and join the server. The first start can take some minutes, since Prism Launcher downloads the game then.
+11. If you will play on this Mac, run `mcplay`. The first time, it asks for the server's address: type `<game-address>`. You should see the game start and join the server. The first start can take some minutes, since Prism Launcher downloads the game then.
 
 ## The old Mac
 
-`mcsctl install` also starts an hourly job that makes the offsite copy when one is due. Only one Mac should do that, so stop it on the old one:
+`mcsctl install` also starts an hourly job that keeps `mcsctl` up to date and makes the offsite copy when one is due. Only one Mac should make that copy, so stop the job on the old one:
 
 ```sh
 launchctl bootout gui/$(id -u)/mcsctl.watch
 rm ~/Library/LaunchAgents/mcsctl.watch.plist
 ```
+
+Without the job, `mcsctl` on that Mac no longer updates itself. To update it by hand, run `mcsctl update`.

@@ -26,7 +26,7 @@ func output(t *testing.T, name string, args ...string) string {
 	return string(out)
 }
 
-func TestTheRepoBuildsItsTwoProgramsAndNoOther(t *testing.T) {
+func TestTheRepoBuildsItsThreeProgramsAndNoOther(t *testing.T) {
 	t.Parallel()
 	dist := t.TempDir()
 	output(t, "make", "build", "DIST="+dist, "VERSION=1.2.3")
@@ -38,7 +38,7 @@ func TestTheRepoBuildsItsTwoProgramsAndNoOther(t *testing.T) {
 	for _, entry := range built {
 		names = append(names, entry.Name())
 	}
-	if want := []string{"mcs-guard", "mcsctl"}; !slices.Equal(names, want) {
+	if want := []string{"mcplay", "mcs-guard", "mcsctl"}; !slices.Equal(names, want) {
 		t.Fatalf("make build made %v, want %v", names, want)
 	}
 	for _, name := range names {
@@ -59,5 +59,66 @@ func TestMcsGuardReadsItsSettingsFromTheEnvironment(t *testing.T) {
 	err := cmd.Run()
 	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(stderr.String(), `MCS_KEEP_DAILY is "many"`) {
 		t.Errorf("got %v, want exit 2 with MCS_KEEP_DAILY named as bad on stderr:\n%s", err, stderr.String())
+	}
+}
+
+func TestEachProgramKeepsItsOwnSettings(t *testing.T) {
+	// The programs are built before HOME changes, which go goes by.
+	dist := t.TempDir()
+	output(t, "make", "build", "DIST="+dist)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	settings, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written by hand: `mcsctl install` would set up a real hourly job.
+	for program, config := range map[string]string{
+		"mcsctl": `{
+			"ssh-name": "host",
+			"stack": "minecraft",
+			"exchange-folder": "/srv/exchange",
+			"api-port": "8080",
+			"infra-clone": "/srv/infra",
+			"compose-file": "host/minecraft/compose.yaml",
+			"allowed-licences": "MIT",
+			"offsite-store": "/srv/offsite",
+			"offsite-store-id": "` + strings.Repeat("a", 64) + `"
+		}`,
+		"mcplay": `{"pack": "shaders", "game-address": "play.example.com"}`,
+	} {
+		folder := filepath.Join(settings, program)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "config.json"), []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mcsctl := func(args ...string) string {
+		t.Helper()
+		return output(t, filepath.Join(dist, "mcsctl"), args...)
+	}
+	mcplay := func(args ...string) string {
+		t.Helper()
+		return output(t, filepath.Join(dist, "mcplay"), args...)
+	}
+
+	owners := mcsctl("config")
+	mcplay("config", "set", "pack", "light")
+	players := mcplay("config")
+	if !strings.Contains(players, "light") {
+		t.Errorf("mcplay config doesn't show its change:\n%s", players)
+	}
+	if got := mcsctl("config"); got != owners {
+		t.Errorf("mcsctl config printed\n%s\nafter mcplay's change, want\n%s", got, owners)
+	}
+
+	mcsctl("config", "set", "stack", "other-stack")
+	if got := mcsctl("config"); !strings.Contains(got, "other-stack") {
+		t.Errorf("mcsctl config doesn't show its change:\n%s", got)
+	}
+	if got := mcplay("config"); got != players {
+		t.Errorf("mcplay config printed\n%s\nafter mcsctl's change, want\n%s", got, players)
 	}
 }

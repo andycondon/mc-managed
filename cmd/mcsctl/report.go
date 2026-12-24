@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/andycondon/mc-managed/internal/atomicfile"
 	"github.com/andycondon/mc-managed/internal/cli"
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
@@ -107,5 +108,5 @@ func writeLastReport(path string, status wire.Status) error {
 	if err != nil {
 		return err
 	}
-	return files.Replace(path, data)
+	return atomicfile.Replace(path, data)
 }

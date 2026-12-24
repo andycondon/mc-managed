@@ -1,0 +1,4 @@
+mcsctl watch, Dec 22, 2026 16:45
+mcsctl updated itself from 0.1.0 to 0.2.0 at Dec 22, 2026 16:45.
+Copying the backups on Block Party to the offsite store. This can take a while.
+The offsite copy is made, with 3 more in the offsite store. The newest backup there was made at Dec 21, 2026 23:00.

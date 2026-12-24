@@ -3,7 +3,6 @@ package hourly_test
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,89 +122,5 @@ func TestAJobThatCannotBeLoadedIsAnError(t *testing.T) {
 				t.Errorf("error %q has more than the first line", err)
 			}
 		})
-	}
-}
-
-func TestTakingTheJobDownLeavesNothing(t *testing.T) {
-	launchctl := &fakeLaunchctl{}
-	job := newJob(t, launchctl)
-	if err := job.SetUp(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	launchctl.ran = nil
-	if err := job.TakeDown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	files, err := os.ReadDir(job.Folder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 0 {
-		t.Errorf("the folder has %v, want nothing", files)
-	}
-	if want := []run.Command{command("bootout", "gui/501/mcsctl.watch")}; !reflect.DeepEqual(launchctl.ran, want) {
-		t.Errorf("ran %v, want %v", launchctl.ran, want)
-	}
-}
-
-func TestTakingDownNoJobIsNoFailure(t *testing.T) {
-	job := newJob(t, &fakeLaunchctl{results: map[string]run.Result{"bootout": {ExitCode: 3}}})
-	job.Folder = filepath.Join(job.Folder, "LaunchAgents")
-	if err := job.TakeDown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(job.Folder); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("looking at the folder gave %v, want none there", err)
-	}
-}
-
-func TestAJobThatCannotBeUnloadedStillLosesItsFile(t *testing.T) {
-	gone := errors.New("launchctl can't be run: not found")
-	for name, c := range map[string]struct {
-		launchctl *fakeLaunchctl
-		says      string
-	}{
-		"bootout fails": {
-			&fakeLaunchctl{results: map[string]run.Result{"bootout": {ExitCode: 5, Stderr: []byte("Boot-out failed: 5: Input/output error\nTry again as root.\n")}}},
-			"exit code 5: Boot-out failed: 5: Input/output error",
-		},
-		"bootout can't be run": {&fakeLaunchctl{errs: map[string]error{"bootout": gone}}, gone.Error()},
-	} {
-		t.Run(name, func(t *testing.T) {
-			job := newJob(t, c.launchctl)
-			file := filepath.Join(job.Folder, "mcsctl.watch.plist")
-			if err := os.WriteFile(file, []byte("job"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			err := job.TakeDown(t.Context())
-			if err == nil {
-				t.Fatal("TakeDown said nothing was wrong")
-			}
-			if !strings.Contains(err.Error(), c.says) {
-				t.Errorf("error %q doesn't say %q", err, c.says)
-			}
-			if strings.Contains(err.Error(), "as root") {
-				t.Errorf("error %q has more than the first line", err)
-			}
-			if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("looking at the job's file gave %v, want it gone", err)
-			}
-		})
-	}
-}
-
-func TestAJobFileThatCannotBeRemovedIsAnError(t *testing.T) {
-	launchctl := &fakeLaunchctl{}
-	job := newJob(t, launchctl)
-	// A folder with something in it, in the file's place, can't be removed.
-	if err := os.MkdirAll(filepath.Join(job.Folder, "mcsctl.watch.plist", "in-the-way"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	err := job.TakeDown(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "the hourly job's file can't be removed") {
-		t.Errorf("error %v, want one that says the file can't be removed", err)
-	}
-	if want := []run.Command{command("bootout", "gui/501/mcsctl.watch")}; !reflect.DeepEqual(launchctl.ran, want) {
-		t.Errorf("ran %v, want %v", launchctl.ran, want)
 	}
 }

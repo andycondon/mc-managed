@@ -115,7 +115,7 @@ func TestTheSummaryLeadsToLaunch(t *testing.T) {
 		if name != "launch.md" {
 			continue
 		}
-		for _, want := range []string{"`mcsctl launch`", "starts the game", "server's versions", "pack's mods", "joins the server"} {
+		for _, want := range []string{"`mcplay`", "starts the game", "server's versions", "pack's mods", "joins the server"} {
 			if !strings.Contains(found[0], want) {
 				t.Errorf("the summary's entry for launch.md doesn't say %q: %s", want, found[0])
 			}
@@ -140,12 +140,12 @@ func TestNoPageContradictsLaunch(t *testing.T) {
 		},
 		{
 			file: "README.md",
-			has:  []string{"`mcsctl launch`", "starts your game", "Packs are files on each Mac", "`mcsctl add-set` adds one", "goes by the packs on the owner's Mac"},
+			has:  []string{"`mcplay`", "starts your game", "Packs are files on each Mac", "`mcplay add` adds one", "goes by the packs on the owner's Mac"},
 			gone: []string{"`packs` folder", "proposed, or were merged"},
 		},
 		{
 			file: "docs/runbooks/setup-mac.md",
-			has:  []string{"as it arrived on this Mac", "`~/Library/Application Support/mcsctl/packs/<pack>/<minecraft-version>.json`"},
+			has:  []string{"as it arrived on this Mac", "`~/Library/Application Support/mcplay/packs/<pack>/<minecraft-version>.json`"},
 			gone: []string{"you merged", "git pull"},
 		},
 		{
@@ -154,7 +154,7 @@ func TestNoPageContradictsLaunch(t *testing.T) {
 		},
 		{
 			file: "docs/runbooks/troubleshooting.md",
-			has:  []string{"which goes as far as adding the file", "from the agent", "send it to the other Macs"},
+			has:  []string{"which goes on to the game starting and the other Macs", "from the agent", "send it to the other Macs"},
 			gone: []string{"pull request", "merged"},
 		},
 	} {
@@ -192,7 +192,7 @@ var (
 )
 
 // infraEdges is each line of a diagram with an edge between the infra repo's
-// node and the node of mcsctl launch or of the packs folder.
+// node and the node of mcplay or of the packs folder.
 func infraEdges(diagram string) []string {
 	infra, mac := map[string]bool{}, map[string]bool{}
 	var lines []string
@@ -200,7 +200,7 @@ func infraEdges(diagram string) []string {
 		line = edgeLabel.ReplaceAllString(line, "$1")
 		for _, m := range node.FindAllStringSubmatch(line, -1) {
 			infra[m[1]] = infra[m[1]] || strings.Contains(m[2], "infra repo")
-			mac[m[1]] = mac[m[1]] || strings.Contains(m[2], "mcsctl launch") || strings.Contains(m[2], "packs folder")
+			mac[m[1]] = mac[m[1]] || strings.Contains(m[2], "mcplay") || strings.Contains(m[2], "packs folder")
 		}
 		lines = append(lines, line)
 	}
@@ -332,7 +332,7 @@ func TestTheDocsLinksWork(t *testing.T) {
 
 func TestTheReadmeLeadsToEveryDoc(t *testing.T) {
 	readme := text(t, "README.md")
-	for _, program := range []string{"`mcs-guard`", "`mcsctl`"} {
+	for _, program := range []string{"`mcs-guard`", "`mcsctl`", "`mcplay`"} {
 		if !strings.Contains(readme, program) {
 			t.Errorf("README.md doesn't name %s", program)
 		}
@@ -345,6 +345,166 @@ func TestTheReadmeLeadsToEveryDoc(t *testing.T) {
 		if (strings.HasPrefix(doc, "docs/design/") || strings.HasPrefix(doc, "docs/runbooks/") ||
 			doc == "docs/development.md") && !linked[doc] {
 			t.Errorf("README.md has no link to %s", doc)
+		}
+	}
+}
+
+func TestTheSummarySaysWhoEachProgramIsFor(t *testing.T) {
+	summary, _, _ := strings.Cut(text(t, "docs/design/README.md"), "\n## ")
+	for _, program := range []struct {
+		entry string
+		says  []string
+	}{
+		{"- **`mcs-guard`**", []string{"runs on the host"}},
+		{"- **`mcsctl`**", []string{"runs on the owner's Mac"}},
+		{"- **[`mcplay`](launch.md)**", []string{"runs on any Mac that plays", "the owner's", "a Mac that only plays"}},
+	} {
+		t.Run(program.entry, func(t *testing.T) {
+			_, entry, found := strings.Cut(summary, "\n"+program.entry)
+			if !found {
+				t.Fatalf("the summary's list of programs has no %s", program.entry)
+			}
+			entry, _, _ = strings.Cut(entry, "\n")
+			for _, want := range program.says {
+				if !strings.Contains(entry, want) {
+					t.Errorf("the summary's %s doesn't say %q: %s", program.entry, want, entry)
+				}
+			}
+		})
+	}
+}
+
+var (
+	linkText = regexp.MustCompile(`\[([^\]]*)\]\([^)\s]+\)`)
+	// launcherClaims are what a sentence says to give mcsctl the launcher, read
+	// without its links' addresses, backticks and asterisks.
+	launcherClaims = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bmcsctl (?:(?:also|then|can|will) )?launch(?:es|ed)?\b`),
+		regexp.MustCompile(`(?i)\bmcsctl (?:(?:also|then|can|will) )?(?:starts?|started|made|makes?|opens?) (?:(?:a|the|your|each|its|their) )?(?:(?:player|pack)'s )?(?:game|Minecraft|instance)\b`),
+		regexp.MustCompile(`(?i)\b(?:games?|instances?) (?:that )?(?:mcsctl (?:made|makes|started|starts)|(?:made|started|launched) by mcsctl)\b`),
+		regexp.MustCompile(`(?i)\bmcsctl (?:(?:also|then|can|will) )?(?:keeps?|adds?|installs?) (?:(?:a|the|your|each|its|their) )?(?:(?:player|pack)'s )?(?:packs?|sets?)\b`),
+		regexp.MustCompile(`(?i)\bmcsctl\b.*\b(?:only (?:to|for) play(?:ing)?|to only play|for playing only)\b`),
+		regexp.MustCompile(`(?i)\bmcsctl add-set\b|--play-only\b|\bplay-only (?:setting|mode|flag)\b|\bconfig set play-only\b|^\| play-only \|`),
+		regexp.MustCompile(`^\| Launch \|.*\bmcsctl\b`),
+		regexp.MustCompile(`(?i)\bmcsctl (?:(?:also|then|can|will) )?runs? (?:(?:also|too) )?on (?:(?:a|any|the|each|every|all|your) )?macs? that (?:only |just )?plays?\b`),
+		regexp.MustCompile(`(?i)\bmcsctl/packs/`),
+	}
+)
+
+// givesLauncher reports whether a sentence says that mcsctl starts a player's
+// game, keeps packs, runs on a Mac that plays or can be set up only to play, or
+// names what did that, the folder of its packs included.
+func givesLauncher(sentence string) bool {
+	bare := strings.NewReplacer("`", "", "*", "").Replace(linkText.ReplaceAllString(sentence, "$1"))
+	return slices.ContainsFunc(launcherClaims, func(claim *regexp.Regexp) bool { return claim.MatchString(bare) })
+}
+
+func TestNoPageGivesMcsctlTheLauncher(t *testing.T) {
+	t.Run("the rule", func(t *testing.T) {
+		for _, c := range []struct {
+			sentence string
+			caught   bool
+		}{
+			{"`mcsctl` starts your game and joins the server.", true},
+			{"**`mcsctl`** launches a pack.", true},
+			{"A game that `mcsctl` made isn't changed.", true},
+			{"`mcsctl` keeps each pack in a folder.", true},
+			{"`mcsctl` also adds a set.", true},
+			{"On a player's Mac, `mcsctl` can be set up only to play.", true},
+			{"Run `mcsctl launch` to play.", true},
+			{"`mcsctl add-set` adds one.", true},
+			{"`mcsctl install --play-only` skips the server's settings.", true},
+			{"| Launch | starts the game | `mcsctl` |", true},
+			{"`mcsctl` also runs on Macs that only play", true},
+			{"`mcsctl` runs on a Mac that only plays.", true},
+			{"A pack's set is in `~/Library/Application Support/mcsctl/packs/<pack>/<minecraft-version>.json`.", true},
+			{"A Mac that only plays, such as a player's, has no `mcsctl`.", false},
+			{"`mcsctl` runs on the owner's Mac.", false},
+			{"A pack's set is in `~/Library/Application Support/mcplay/packs/<pack>/<minecraft-version>.json`.", false},
+			{"`mcsctl` waits for the game to be up.", false},
+			{"`mcsctl release` reads `mcplay`'s packs on this Mac.", false},
+			{"Playing is done with `mcplay`, not with `mcsctl`.", false},
+			{"`mcsctl` starts them through Doco-CD's API.", false},
+			{"`mcsctl` keeps a second copy of the backups.", false},
+			{"A Mac with no `mcsctl` follows [Set up a Mac that only plays](../runbooks/setup-play-only-mac.md)", false},
+		} {
+			t.Run(c.sentence, func(t *testing.T) {
+				if got := givesLauncher(c.sentence); got != c.caught {
+					t.Errorf("caught = %t, want %t", got, c.caught)
+				}
+			})
+		}
+	})
+	for _, doc := range docs(t) {
+		if !strings.HasPrefix(doc, "docs/design/") && doc != "docs/development.md" && doc != "README.md" {
+			continue
+		}
+		t.Run(doc, func(t *testing.T) {
+			for line := range strings.Lines(text(t, doc)) {
+				for _, s := range sentenceEnd.Split(strings.TrimSpace(line), -1) {
+					if givesLauncher(s) {
+						t.Errorf("%s gives mcsctl the launcher: %s", doc, s)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestTheDiagramShowsMcplayAsItsOwnProgram(t *testing.T) {
+	ids := map[string]string{} // a node's id, by its label
+	var onThePlayingMac []string
+	var toPrism [][]string
+	for _, diagram := range mermaid.FindAllStringSubmatch(text(t, "docs/design/README.md"), -1) {
+		playing := false
+		for _, line := range strings.Split(diagram[1], "\n") {
+			line = edgeLabel.ReplaceAllString(line, "$1")
+			nodes := node.FindAllStringSubmatch(line, -1)
+			switch trimmed := strings.TrimSpace(line); {
+			case strings.HasPrefix(trimmed, "subgraph "):
+				playing = strings.Contains(line, "a Mac that plays")
+				continue
+			case trimmed == "end":
+				playing = false
+			}
+			for _, m := range nodes {
+				ids[m[2]] = m[1]
+				if playing {
+					onThePlayingMac = append(onThePlayingMac, m[2])
+				}
+			}
+			if bare := node.ReplaceAllString(line, "$1"); edge.MatchString(bare) {
+				toPrism = append(toPrism, word.FindAllString(bare, -1))
+			}
+		}
+	}
+	mcplay, mcsctl, prism := ids["mcplay"], ids["mcsctl"], ids["Prism Launcher"]
+	if mcplay == "" || mcsctl == "" || mcplay == mcsctl || prism == "" {
+		t.Fatalf("the summary's flowchart has mcplay as %q, mcsctl as %q and Prism Launcher as %q, not three nodes", mcplay, mcsctl, prism)
+	}
+	if !slices.Contains(onThePlayingMac, "mcplay") {
+		t.Errorf("mcplay isn't among what is on a Mac that plays: %q", onThePlayingMac)
+	}
+	var from []string
+	for _, words := range toPrism {
+		if words[len(words)-1] == prism {
+			from = append(from, words[0])
+		}
+	}
+	if !slices.Equal(from, []string{mcplay}) {
+		t.Errorf("%q lead to Prism Launcher, want only mcplay (%s)", from, mcplay)
+	}
+
+	for _, doc := range docs(t) {
+		if !strings.HasPrefix(doc, "docs/design/") {
+			continue
+		}
+		for _, diagram := range mermaid.FindAllStringSubmatch(text(t, doc), -1) {
+			for _, m := range node.FindAllStringSubmatch(diagram[1], -1) {
+				if strings.Contains(m[2], "mcplay") && strings.Contains(m[2], "mcsctl") {
+					t.Errorf("%s has one node for both programs: %q", doc, m[2])
+				}
+			}
 		}
 	}
 }

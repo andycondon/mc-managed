@@ -1,23 +1,25 @@
 # Developing mc-managed
 
-This is how to work on the two programs. `mcs-guard` looks after the world on the host, one job per run, in its own container. `mcsctl` runs on the owner's Mac, and is how they manage the server. It also runs on Macs that only play, to start the game.
+This is how to work on the three programs. `mcs-guard` looks after the world on the host, one job per run, in its own container. `mcsctl` is the owner's: it runs on their Mac, and is how they manage the server. `mcplay` runs on any Mac that plays: it starts the game, and adds and tries sets.
 
 ## Where code goes
 
-- `cmd/mcs-guard` and `cmd/mcsctl`: each program's `main`, and one thin file per command.
+- `cmd/mcs-guard`, `cmd/mcsctl` and `cmd/mcplay`: each program's `main`, and one thin file per command.
 - `internal/guard`: the packages of `mcs-guard`.
 - `internal/mcsctl`: the packages of `mcsctl`.
-- Directly under `internal/`: what both programs use, such as the messages between them in `internal/wire`.
+- `internal/mcplay`: the packages of `mcplay`.
+- Directly under `internal/`: what more than one program uses, such as the messages between them in `internal/wire`.
 - `internal/runbooktest`: help for the tests that hold the runbooks, the design pages and the skills to the programs.
 - `internal/slowtest`: help for the slow tests.
 - `image/`: the `mcs-guard` image.
+- `install/`: the scripts that install `mcplay` and `mcsctl` from a release.
 - `docs/design/`: what the system is and does, a page for each part.
 - `docs/runbooks/`: what the owner does, and what each warning and failure means.
 - `.claude/skills/`: the skills an agent in this repo follows for the owner, such as researching a set and handing it over as a file.
 - `test/`: the tests of the repo as a whole, its image included.
 - `tools/`: the scripts and pinned tools that the checks use.
 
-Neither program uses the other's code. `make lint` fails on an import that does.
+No program uses another's code. `make lint` fails on an import that does.
 
 ## How code is written
 
@@ -53,16 +55,50 @@ A test that runs another program, a container, a server or the network is slow. 
 
 - **The image** is `image/`, `.dockerignore`, `make image`, and the program inside it: `cmd/mcs-guard`, `internal/guard`, and the packages under `internal/` that they use.
 - **The deploy** is how the host runs that image: its commands, settings, user and folders, and any Compose file here that a test starts.
-- A change to `mcsctl` alone touches neither.
-- **The checks** are `.golangci.yml`, `tools/` and the Makefile. Their tests are in `test/`, so a change to them runs `go test -tags slow -run 'Lint|Check' ./test`.
+- A change to `mcsctl` or `mcplay` alone touches neither.
+- **The checks** are `.golangci.yml`, `tools/` and the Makefile, all but `make release-files`. Their tests are in `test/`, so a change to them runs `go test -tags slow -run 'Lint|Check' ./test`.
+- **The release's files** come from `make release-files` and `install/`. Their tests are in `test/` too, so a change to either runs `go test -tags slow -run 'Release|Install|Readme' ./test`.
+
+### The mcs-guard on the server
+
+`mcsctl` updates itself, but `mcs-guard` stays pinned on the server until the owner moves it. So a new `mcsctl` has to work with the older one there.
+
+The tests in `cmd/mcsctl` whose names start with `TestOlderGuard` hold that, over the older one's messages, frozen in `cmd/mcsctl/testdata/older-guard/`, and a stand-in for it in `cmd/mcsctl/older_guard_test.go`. `make check` runs them, so they run before every release. When one fails, the `mcs-guard` on the server wouldn't work with this `mcsctl`: put the change right, not the frozen files.
+
+- **When a message changes,** raise its format number, as `internal/wire` says, and leave the older files and the stand-in alone.
+  - `mcsctl` goes on reading a `Status` in the older format. It can do without what is new in it, and still knows every field and word the older one writes.
+  - `mcsctl` goes on writing `Copied`, and the settings it gives a job, in the way the older one reads, format number included, for as long as the server has it.
+- **When a new `mcs-guard` is released,** change nothing in the test yet: the server still has the older one. Once the owner has moved the server to the new one, put its messages, and what it reads, in the place of the older one's, and say in the stand-in's comment which version it is. Only then can `mcsctl` drop what was there for the older one.
+
+The one the test stands for now is the `mcs-guard` from before the first version tag.
 
 ## What GitHub runs
 
-`.github/workflows/ci.yml` runs `make check` and `make test-slow` on every pull request. For a version tag, such as `v0.1.0`, it runs them again, then builds the `mcs-guard` image and pushes it to GitHub's registry. The tag has to be on `main`. The run's summary shows the image's line for the infra repo.
+`.github/workflows/ci.yml` runs `make check` and `make test-slow` on every pull request. For a version tag, such as `v0.1.0`, it runs them again. When every one passes and the tagged commit is on `main`, it does two things, neither waiting for the other:
+
+- It builds the `mcs-guard` image and pushes it to GitHub's registry. The run's summary shows the image's line for the infra repo.
+- It publishes [the release](#what-a-release-holds) as the newest one, whole or not at all.
+
+A pull request or a merge to `main` publishes nothing.
+
+## What a release holds
+
+A release on GitHub holds these files, and no others are needed to install from it:
+
+- `mcplay-darwin-arm64`, `mcplay-darwin-amd64`, `mcsctl-darwin-arm64` and `mcsctl-darwin-amd64`: the programs themselves, not archives. `arm64` is for an Apple chip and `amd64` for an Intel one.
+- `checksums.txt`: a line for each of those programs as `shasum -a 256` prints it: 64 small hex digits, two spaces, the file's name.
+- `install-mcplay.sh` and `install-mcsctl.sh`: the scripts in `install/`. The first installs `mcplay`, and the second `mcsctl` and `mcplay`. They differ only in the programs they name.
+
+The files of the newest release are at `https://github.com/andycondon/mc-managed/releases/latest/download/<file>`. `MC_MANAGED_RELEASE` gives the scripts, and `update` in the two programs, `mcsctl watch` and a start of a game by `mcplay`, another address for all before `/<file>`, for a stand-in release. An update reads the newest version from where `/checksums.txt` leads, so a stand-in has to answer it with a redirect to `.../download/<version>/checksums.txt`, as GitHub does.
+
+`make release-files VERSION=v0.1.0` makes these files, for that version, in `dist/release`, on a Mac or on Linux. It publishes nothing.
+
+It also marks the programs as a release's, and only a marked one updates itself with `mcplay update` or `mcsctl update`. A marked `mcsctl` also updates itself in its hourly job, and a marked `mcplay` as it starts a game. `make build` marks none, whatever the version, so don't hand out what it makes.
 
 ## Commands
 
-- `make build` puts both programs in `dist/`.
+- `make build` puts the three programs in `dist/`.
+- `make release-files VERSION=v0.1.0` puts [the files of a release](#what-a-release-holds) in `dist/release`.
 - `make image` builds the `mcs-guard` image. It needs Docker.
 - `make lint` runs golangci-lint with the rules in `.golangci.yml`.
 - `make check` runs every check but the slow tests: formatting, the slow tag, `go vet`, lint and the fast tests.

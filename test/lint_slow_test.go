@@ -16,7 +16,7 @@ import (
 const module = "github.com/andycondon/mc-managed"
 
 // smallRepo makes a repo in a temp folder with this repo's Makefile, tools and lint
-// rules, and as little code as they need: both programs use the shared messages.
+// rules, and as little code as they need: each program uses the shared messages.
 // changed is laid over it, each file's text by its path.
 func smallRepo(t *testing.T, changed map[string]string) string {
 	t.Helper()
@@ -27,8 +27,10 @@ func smallRepo(t *testing.T, changed map[string]string) string {
 		"internal/slowtest/slowtest.go": "//go:build slow\n\npackage slowtest\n\nfunc Run() {}\n",
 		"internal/guard/world/world.go": importing("world", "internal/wire"),
 		"internal/mcsctl/plan/plan.go":  importing("plan", "internal/wire"),
+		"internal/mcplay/game/game.go":  importing("game", "internal/wire"),
 		"cmd/mcs-guard/main.go":         importing("main", "internal/guard/world") + "\nfunc main() {}\n",
 		"cmd/mcsctl/main.go":            importing("main", "internal/mcsctl/plan") + "\nfunc main() {}\n",
+		"cmd/mcplay/main.go":            importing("main", "internal/mcplay/game") + "\nfunc main() {}\n",
 		"test/doc.go":                   "package test\n",
 	}
 	for _, name := range []string{"Makefile", ".golangci.yml"} {
@@ -78,6 +80,12 @@ func TestLintRefusesAnImportThatIsNotAllowed(t *testing.T) {
 		"mcs-guard's main uses mcsctl": {"cmd/mcs-guard/bad.go", "internal/mcsctl/plan"},
 		"mcsctl uses mcs-guard":        {"internal/mcsctl/plan/bad.go", "internal/guard/world"},
 		"mcsctl's main uses mcs-guard": {"cmd/mcsctl/bad.go", "internal/guard/world"},
+		"mcplay uses mcsctl":           {"internal/mcplay/game/bad.go", "internal/mcsctl/plan"},
+		"mcplay's main uses mcsctl":    {"cmd/mcplay/bad.go", "internal/mcsctl/plan"},
+		"mcsctl uses mcplay":           {"internal/mcsctl/plan/bad.go", "internal/mcplay/game"},
+		"mcplay uses mcs-guard":        {"internal/mcplay/game/bad.go", "internal/guard/world"},
+		"mcs-guard uses mcplay":        {"internal/guard/world/bad.go", "internal/mcplay/game"},
+		"shared code uses mcplay":      {"internal/shared/bad.go", "internal/mcplay/game"},
 		"shared code uses mcs-guard":   {"internal/shared/bad.go", "internal/guard/world"},
 		"shared code uses mcsctl":      {"internal/shared/bad.go", "internal/mcsctl/plan"},
 		"internal/cli uses the repo":   {"internal/cli/bad.go", "internal/wire"},
@@ -103,7 +111,7 @@ func TestLintRefusesCodeThatIsNotAllowed(t *testing.T) {
 	}{
 		"a slow test of mcs-guard uses mcsctl": {
 			map[string]string{"internal/guard/world/bad_slow_test.go": "//go:build slow\n\n" + importing("world", "internal/mcsctl/plan")},
-			"import '" + module + "/internal/mcsctl/plan' is not allowed from list 'guard-without-mcsctl'"},
+			"import '" + module + "/internal/mcsctl/plan' is not allowed from list 'guard-without-others'"},
 		"internal/cli uses another module": {
 			map[string]string{
 				"go.mod":              "module " + module + "\n\ngo 1.27\n\nrequire example.com/ext v0.0.0\n\nreplace example.com/ext => ./ext\n",
@@ -129,7 +137,7 @@ func TestLintRefusesCodeThatIsNotAllowed(t *testing.T) {
 	}
 }
 
-func TestLintLetsBothProgramsUseTheSharedMessages(t *testing.T) {
+func TestLintLetsEveryProgramUseTheSharedMessages(t *testing.T) {
 	t.Parallel()
 	if out, err := slowtest.Run(t, smallRepo(t, nil), "make", "lint"); err != nil {
 		t.Errorf("make lint: %v\n%s", err, out)

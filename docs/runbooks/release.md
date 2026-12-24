@@ -41,7 +41,7 @@ in `<compose-file>`. Each mod then moves to its newest stable version for it.
 
 The release also writes the second line of the server's description, `MOTD` in
 `<compose-file>`, in the same commit as the pins. That line gives the versions
-that `mcsctl launch` reads. Anything you wrote there or below it is replaced.
+that `mcplay` reads. Anything you wrote there or below it is replaced.
 
 The first line is yours, and a release doesn't change it. Without a `MOTD` it is
 empty. To change it, run `git pull` in `<infra-clone>`, edit what is before the

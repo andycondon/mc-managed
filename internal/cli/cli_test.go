@@ -343,3 +343,86 @@ func TestFlagsFirstLeavesLaterDashesToTheArguments(t *testing.T) {
 		}
 	}
 }
+
+// ---- a main thing, done without a command's name ----
+
+// play has a Main that takes an optional pack and a --try flag, and a command.
+func play(got *[]string) *App {
+	return &App{
+		Name:    "play",
+		Version: "1",
+		Summary: "play plays.",
+		Main: &Command{
+			Summary:  "Start a pack's game.",
+			Args:     []string{"pack"},
+			Optional: true,
+			Setup: func(fs *flag.FlagSet) Action {
+				try := fs.String("try", "", "try `file`")
+				return func(_ *Env, args []string) error {
+					*got = append(append(*got, "main", *try), args...)
+					return nil
+				}
+			},
+		},
+		Commands: []*Command{{
+			Name: "add", Summary: "add a file", Args: []string{"file"},
+			Setup: func(*flag.FlagSet) Action {
+				return func(_ *Env, args []string) error { *got = append(append(*got, "add"), args...); return nil }
+			},
+		}},
+	}
+}
+
+func runPlay(args ...string) (code int, got []string, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = play(&got).Run(args, &out, &errb)
+	return code, got, out.String(), errb.String()
+}
+
+func TestMainRunsWhenNoCommandIsNamed(t *testing.T) {
+	for _, tc := range []struct{ args, want []string }{
+		{nil, []string{"main", ""}},
+		{[]string{"shaders"}, []string{"main", "", "shaders"}},
+		{[]string{"--try", "f", "shaders"}, []string{"main", "f", "shaders"}},
+		{[]string{"shaders", "--try", "f"}, []string{"main", "f", "shaders"}},
+		{[]string{"--", "add"}, []string{"main", "", "add"}},
+		{[]string{"add", "f"}, []string{"add", "f"}},
+	} {
+		if code, got, _, errOut := runPlay(tc.args...); code != 0 || !slices.Equal(got, tc.want) {
+			t.Errorf("%v: exit %d, got %v, %s", tc.args, code, got, errOut)
+		}
+	}
+}
+
+func TestMainMistakesPointAtTheAppsHelp(t *testing.T) {
+	for want, args := range map[string][]string{
+		"play: play takes at most one pack (quote a value that has spaces); see `play --help`":                      {"a", "b"},
+		"play: play takes at most one pack (quote a value that has spaces); did you mean `add`?; see `play --help`": {"ad", "x"},
+		"play: flag provided but not defined: -nope; see `play --help`":                                             {"--nope"},
+		"play: flag provided but not defined: -nope; see `play add --help`":                                         {"add", "--nope"},
+	} {
+		if code, got, out, errOut := runPlay(args...); code != 2 || errOut != want+"\n" || out != "" || got != nil {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+}
+
+func TestHelpWithMain(t *testing.T) {
+	const want = "play plays.\n\nUsage:\n  play [pack] [flags]\n  play <command> [arguments]\n" +
+		"\nStart a pack's game.\n" +
+		"\nFlags:\n" +
+		"  --try <file>   try file\n" +
+		"  --version      print the version and exit\n" +
+		"  --help         show this help\n" +
+		"\nCommands:\n" +
+		"  add   add a file\n" +
+		"\nRun `play <command> --help` for a command's arguments and flags.\n"
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"shaders", "--help"}, {"--try", "f", "-h"}} {
+		if code, got, out, errOut := runPlay(args...); code != 0 || out != want || errOut != "" || got != nil {
+			t.Errorf("%v: exit %d, stderr %q, stdout:\n%s", args, code, errOut, out)
+		}
+	}
+	if code, got, out, _ := runPlay("--version"); code != 0 || out != "play 1\n" || got != nil {
+		t.Errorf("--version: exit %d, %q", code, out)
+	}
+}

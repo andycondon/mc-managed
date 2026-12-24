@@ -2,7 +2,9 @@
 
 [↑ Summary](README.md) · [← mcs-guard](mcs-guard.md) · [Diagram key](README.md#diagram-key)
 
-The owner looks after the server with `mcsctl`, from their Mac. A Mac that only plays, such as a player's, uses it for `launch` and `add-set`. It changes the host in only two ways: by committing to the infra repo, and by starting `mcs-guard` jobs.
+The owner looks after the server with `mcsctl`, from their Mac. Playing is done with `mcplay`, not with `mcsctl`: see [Launch](launch.md). It changes the host in only two ways: by committing to the infra repo, and by starting `mcs-guard` jobs.
+
+It needs a Mac, ssh to the host, this Mac's clone of the infra repo with leave to push, and Doco-CD's API key, and it runs `ssh`, `git`, `make`, `restic` and `launchctl`. From the internet it reads a release's versions from Mojang, Docker Hub, Fabric and Modrinth, and gets its own updates from GitHub. [Set up a Mac](../runbooks/setup-mac.md) shows how to get a Mac ready.
 
 Three things it must never do: commit a release with a mod outside the licence list, change the world without the owner's yes, or start a new offsite store in place of a missing one.
 
@@ -11,14 +13,13 @@ Three things it must never do: commit a release with a mod outside the licence l
 | `mcsctl release <minecraft-version>` | pins a release, has a protected backup taken during a hold, and commits the release. `--accept-cut-stop` goes ahead after a stop that didn't save cleanly |
 | `mcsctl undo [<release>]` | goes back one release, or to the named one |
 | `mcsctl backup` | a backup by hand, through the `backup` job |
-| `mcsctl status` | prints the host's report and its warnings; exits 1 if there is any warning, or the host or the infra repo gives no answer |
-| `mcsctl watch` | run hourly by launchd: fetches the report and makes the offsite copy if it's due |
-| `mcsctl launch [<pack>]` | asks the game what the server runs, brings the pack's instance in Prism Launcher in line with that and the pack's set, says what the set leaves out, starts the game through Prism Launcher and joins the server. With no pack named, it takes the one in the config. `--try <file>` starts the set in that file, in [a copy of the pack's instance](launch.md#trying-a-set-from-a-file) |
-| `mcsctl add-set <pack> <file>` | adds a set's file to a pack on this Mac, for the Minecraft version written in it. A set the pack had for that version is replaced, and those for other versions stay. It needs no network and no config, and works on a Mac that only plays |
-| `mcsctl config`, `mcsctl config set <key> <value>` | shows the config, or checks one value and then changes it. `config set play-only true` sets the Mac up only to play: only [what `launch` needs](#settings) has to be set, and the launchd job is taken away. `config set play-only false` doesn't set the job up: `mcsctl install` does |
-| `mcsctl install` | writes the config, checking each value, and sets up the launchd job. Run again, it keeps the settings already there, fills the ones that aren't set and sets the job up anew. `--play-only`, when given, counts over the config. On a Mac set up only to play, only [what `launch` needs](#settings) has to be set, and it takes the job away instead of setting it up |
+| `mcsctl status` | says when `mcsctl` updated itself to the version in use, and prints the host's report and its warnings; exits 1 if there is any warning, or the host or the infra repo gives no answer |
+| `mcsctl watch` | run hourly by launchd: [updates `mcsctl`](#updating), fetches the report and makes the offsite copy if it's due |
+| `mcsctl config`, `mcsctl config set <key> <value>` | shows the config, or checks one value and then changes it |
+| `mcsctl install` | writes the config, checking each value, and sets up the launchd job. Run again, it keeps the settings already there, fills the ones that aren't set and sets the job up anew |
+| `mcsctl update` | brings `mcsctl` to the newest version: [updating](#updating) |
 
-On a Mac set up only to play, `release`, `undo`, `backup`, `status` and `watch` refuse, saying so.
+`mcsctl --version` prints the version, and `mcsctl --help` lists the commands. `--help` after a command shows that command's arguments and flags.
 
 Its settings are one config file, and it refuses a bad value by the setting's name. Doco-CD's API key is a secret, kept apart from it.
 
@@ -39,14 +40,6 @@ Each setting is a key in the config. `mcsctl install` takes each as a flag of th
 | `offsite-store` | none | the location of the offsite store, as restic takes it; it is shown in full, so leave out any password |
 | `offsite-store-id` | none | the ID the offsite store must have |
 | `copy-interval` | 1d | the age of the newest offsite copy at which another is due, from 1h to 30d |
-| `pack` | none | the pack that `mcsctl launch` starts when none is named; only `launch` needs it, so it may be left unset on the owner's Mac |
-| `game-address` | none | the server's game address, as a player types it in Minecraft; only `launch` needs it, so it may be left unset on the owner's Mac |
-| `game-memory` | none | the most memory the game may use: a whole number with G or M after it, such as 6G or 6144M, from 1G to 64G, where a G is 1024 M; only `launch` needs it, so it may be left unset |
-| `play-only` | false | whether this Mac only plays, `true` or `false`. When `true`, the settings that have to be set are `pack` and `game-address` |
-
-A Mac set up only to play has to have `pack` and `game-address`, and may leave the rest unset. The owner's Mac may leave `pack` and `game-address` unset.
-
-Setting `play-only` back to `false` doesn't bring the hourly job back: `mcsctl install` does, once the owner's settings are there. An edit of the config file by hand leaves the job as it is until `mcsctl install` is run.
 
 ## The host
 
@@ -160,7 +153,7 @@ classDiagram
 2. Picks the newest `itzg/minecraft-server` image for that Java, by digest, and the newest stable Fabric loader and launcher.
 3. Picks the newest stable Modrinth version of each current mod for that Minecraft version and Fabric, adds the mods they require, and records each licence. itzg downloads exactly the file picked and checks its hash.
 4. Refuses if any mod has no stable version, or a licence outside `allowed-licences`, naming each one.
-5. Shows how the pins of the `minecraft` service change, warns by name of each pack on this Mac that has no set for the new Minecraft version, and asks for a yes. A pack without a set doesn't stop the release, and while the game is held the warning doesn't advise a no. When the Mac's packs can't be read, it warns of that and still asks.
+5. Shows how the pins of the `minecraft` service change, warns by name of each of `mcplay`'s packs on this Mac that has no set for the new Minecraft version ([packs and sets](launch.md#packs-and-sets)), and asks for a yes. When there is no such pack, it says nothing of packs. A pack without a set doesn't stop the release, and while the game is held the warning doesn't advise a no. When those packs can't be read, it warns of that and still asks.
 6. Commits and pushes a [hold](host.md#the-hold) naming the new release. Each run makes a new release ID.
 7. Runs the `protect` job (see [Running a job](#running-a-job)).
 8. Commits and pushes the new pins, and the [versions line](host.md#the-release) of the server's description, with the hold lifted, in one commit, and waits until the game is `Up`.
@@ -180,10 +173,6 @@ After a cut-short stop, `protect` refuses and the old release comes back. If the
 After an undo was left held, `mcsctl undo` finishes it with the same ID and release, even when only the last commit was missing, and doesn't ask again. It refuses to change the release partway.
 
 If the host was lost, the protected backups are also in the offsite store. Restoring one to a new host is done by hand with `restic restore`.
-
-## Launch
-
-`mcsctl launch` asks the game what the server runs, puts a pack's mods, shaders and resource packs in an instance of Prism Launcher at those versions, starts the game and joins the server. It needs nothing of the host but the game itself, and it reads no infra repo. [Launch](launch.md) says how, with the sets and how to try one.
 
 ## Offsite copy
 
@@ -214,8 +203,6 @@ classDiagram
     HostStore --> Retention
 ```
 
-A Mac set up only to play has no hourly job, so it makes no offsite copies.
-
 The host's store is read over ssh. Its folder, ID and daily, weekly and monthly counts come from the `backup` job in the infra repo's compose file. The offsite store is any location restic accepts, such as a folder synced to a cloud drive. **Its location and expected ID are set in `mcsctl`'s config, as `offsite-store` and `offsite-store-id`. A missing store, or one with another ID, is an error; `mcsctl` never makes a new one in its place.**
 
 A copy is due when the newest backup in the offsite store is older than `copy-interval`, or there is none. Then `watch`:
@@ -228,7 +215,7 @@ A copy that meets a store in use waits for the next run. So does one that needs 
 
 ## Before acting
 
-Every command except `config`, `install` and `add-set`, which never reach the host, and `launch`, which needs nothing of it but the game, first fetches the `Report` and prints its warnings. A command that would make things worse refuses instead, saying why and what to do. `status` doesn't refuse: when the host can't be reached it prints the last report.
+Every command except `config`, `install` and `update`, which never reach the host, first fetches the `Report` and prints its warnings. A command that would make things worse refuses instead, saying why and what to do. `status` doesn't refuse: when the host can't be reached it prints the last report. `watch` [updates `mcsctl`](#updating) before it fetches the `Report`, so it does that also when the host can't be reached or a setting is bad.
 
 | Command | Refuses when |
 |---|---|
@@ -246,6 +233,16 @@ A game held by hand, with no unfinished command, doesn't make them refuse.
 | `unhealthy` | the game gives no answer: still starting, or stuck |
 | `held` | the game is held and no job is running: a release or undo didn't finish |
 
+## Updating
+
+`mcsctl update` brings this copy to the newest release of `mc-managed`, which it gets from the project's releases on GitHub. It says which version it went from and to, or that it is already the newest. The download is checked against the release's checksums before it is put in place, and an update that fails leaves the program as it was. It needs no settings.
+
+`mcsctl` updates only itself, so `mcplay` is updated with its own command, and [as it starts a game](launch.md#updating). A copy built from the code by hand isn't updated: `mcsctl update` prints the line that installs the released one.
+
+The hourly job, `mcsctl watch`, does the same before its other work, so that a fault in a version can't keep its own fix away. It says that it updated in `watch.log`, and `mcsctl status` says so too for as long as that version is the one in use. This is no warning. An update that fails is a warning in the log: the job does its other work, and tries again at its next run. A copy built by hand is left alone, without a word in the log. No other command looks for a new version.
+
+The program's file is replaced whole, so a release or undo that is running finishes on the version it started with, and so does the run of `watch` that updated.
+
 ## Kept on disk
 
 All are in `~/Library/Application Support/mcsctl`.
@@ -253,12 +250,10 @@ All are in `~/Library/Application Support/mcsctl`.
 | File | Holds | Writer |
 |---|---|---|
 | `config.json` | the [settings](#settings) | `mcsctl install`, `mcsctl config set` |
-| `packs/<pack>/<minecraft-version>.json` | a [set of a pack](launch.md#packs-and-sets) | `mcsctl add-set` |
 | `records/last-report.json` | the last report from the host | every command that fetches the `Report` |
 | `doco-cd-api-key` | Doco-CD's API key | the owner; `mcsctl` never writes it |
+| `records/last-update.json` | the versions the last update by `watch` went from and to, and when | `watch` |
 | `watch.log` | what `watch` printed | launchd; each run of `watch` cuts it down to its newest 0.5 MB, so that it stays under 1 MB |
-
-`launch` also keeps its record, `mcsctl.json`, in each [instance it makes](launch.md#what-it-may-change).
 
 ---
 

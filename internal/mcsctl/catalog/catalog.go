@@ -1,14 +1,11 @@
 // Package catalog asks the sites that publish Minecraft, the itzg image, Fabric
-// and the mods what their newest versions are, and gets the files of a pack from
-// Modrinth.
+// and the mods what their newest versions are.
 package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,6 +14,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/site"
 )
 
 // Sites is a release.Catalog that asks the real sites.
@@ -31,69 +29,11 @@ const (
 	modrinth  = "https://api.modrinth.com"
 )
 
-const (
-	askLimit   = 30 * time.Second // for one answer
-	replyLimit = 16 << 20         // bytes in one answer
-)
+// agent is what the sites are told is asking.
+const agent = "mcsctl"
 
-// errNotFound is get's error for something that a site doesn't have.
-var errNotFound = errors.New("there is no such thing")
-
-// badAnswer is get's error for a status that isn't the one asked for.
-type badAnswer struct {
-	host   string
-	code   int
-	status string // code, with its words
-}
-
-func (e badAnswer) Error() string { return e.host + " answered " + e.status }
-
-// get reads the JSON at address into reply. what says what was asked for, in the
-// error.
-func (s Sites) get(ctx context.Context, what, address string, reply any) error {
-	body, err := s.read(ctx, address, "")
-	if err == nil && json.Unmarshal(body, reply) != nil {
-		err = errors.New("the answer can't be read")
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
-// read returns what is at address, or only the bytes that span names, such as
-// "bytes=0-99", when it isn't empty.
-func (s Sites) read(ctx context.Context, address, span string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, askLimit)
-	defer cancel()
-	ask, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	ask.Header.Set("User-Agent", "mcsctl")
-	want := http.StatusOK
-	if span != "" {
-		ask.Header.Set("Range", span)
-		want = http.StatusPartialContent
-	}
-	answer, err := s.Client.Do(ask)
-	if err != nil {
-		return nil, err
-	}
-	defer answer.Body.Close()
-	switch answer.StatusCode {
-	case want:
-	case http.StatusNotFound:
-		return nil, errNotFound
-	default: // a whole file in place of a span is one, and isn't read
-		return nil, badAnswer{ask.URL.Host, answer.StatusCode, answer.Status}
-	}
-	body, err := io.ReadAll(io.LimitReader(answer.Body, replyLimit+1))
-	if err == nil && len(body) > replyLimit {
-		err = fmt.Errorf("%s answered with too much", ask.URL.Host)
-	}
-	return body, err
-}
+// web is how the sites are asked.
+func (s Sites) web() site.Client { return site.Client{HTTP: s.Client, Agent: agent} }
 
 // imageName is the itzg image, as Docker names it.
 const imageName = "itzg/minecraft-server"
@@ -113,7 +53,7 @@ func (s Sites) Image(ctx context.Context, java int) (release.Image, error) {
 			Digest string `json:"digest"`
 		} `json:"results"`
 	}
-	err := s.get(ctx, what, dockerHub+"/v2/repositories/"+imageName+"/tags?page_size=100&ordering=last_updated&name="+url.QueryEscape(suffix), &list)
+	err := s.web().JSON(ctx, what, dockerHub+"/v2/repositories/"+imageName+"/tags?page_size=100&ordering=last_updated&name="+url.QueryEscape(suffix), &list)
 	if err != nil {
 		return release.Image{}, err
 	}
@@ -151,8 +91,8 @@ func (s Sites) Fabric(ctx context.Context, minecraft string) (loader, launcher s
 	var pairs []struct {
 		Loader build `json:"loader"`
 	}
-	if err := s.get(ctx, what, fabric+"/v2/versions/loader/"+url.PathEscape(minecraft), &pairs); err != nil {
-		if bad := (badAnswer{}); errors.As(err, &bad) && bad.code == http.StatusBadRequest { // for a version it doesn't know
+	if err := s.web().JSON(ctx, what, fabric+"/v2/versions/loader/"+url.PathEscape(minecraft), &pairs); err != nil {
+		if bad := (site.StatusError{}); errors.As(err, &bad) && bad.Code == http.StatusBadRequest { // for a version it doesn't know
 			return "", "", fmt.Errorf("%s: Fabric has none", what)
 		}
 		return "", "", err
@@ -166,7 +106,7 @@ func (s Sites) Fabric(ctx context.Context, minecraft string) (loader, launcher s
 		return "", "", fmt.Errorf("%s: there is no stable one", what)
 	}
 	var launchers []build
-	if err := s.get(ctx, "the Fabric launcher", fabric+"/v2/versions/installer", &launchers); err != nil {
+	if err := s.web().JSON(ctx, "the Fabric launcher", fabric+"/v2/versions/installer", &launchers); err != nil {
 		return "", "", err
 	}
 	j := slices.IndexFunc(launchers, stable)
@@ -186,7 +126,7 @@ func (s Sites) Mod(ctx context.Context, project, minecraft string) (release.Mod,
 			ID string `json:"id"`
 		} `json:"license"`
 	}
-	if err := s.get(ctx, what, modrinth+"/v2/project/"+url.PathEscape(project), &about); err != nil {
+	if err := s.web().JSON(ctx, what, modrinth+"/v2/project/"+url.PathEscape(project), &about); err != nil {
 		return release.Mod{}, err
 	}
 	mod := release.Mod{ModPin: release.ModPin{Project: about.Slug, Licence: about.License.ID}, ID: about.ID}
@@ -203,7 +143,7 @@ func (s Sites) Mod(ctx context.Context, project, minecraft string) (release.Mod,
 		} `json:"dependencies"`
 	}
 	query := url.Values{"loaders": {`["fabric"]`}, "game_versions": {`["` + minecraft + `"]`}}
-	if err := s.get(ctx, what, modrinth+"/v2/project/"+url.PathEscape(about.ID)+"/version?"+query.Encode(), &versions); err != nil {
+	if err := s.web().JSON(ctx, what, modrinth+"/v2/project/"+url.PathEscape(about.ID)+"/version?"+query.Encode(), &versions); err != nil {
 		return release.Mod{}, err
 	}
 	newest := -1
@@ -224,7 +164,7 @@ func (s Sites) Mod(ctx context.Context, project, minecraft string) (release.Mod,
 			var version struct {
 				Project string `json:"project_id"`
 			}
-			if err := s.get(ctx, "a mod that "+about.Slug+" needs", modrinth+"/v2/version/"+url.PathEscape(needed.Version), &version); err != nil {
+			if err := s.web().JSON(ctx, "a mod that "+about.Slug+" needs", modrinth+"/v2/version/"+url.PathEscape(needed.Version), &version); err != nil {
 				return release.Mod{}, err
 			}
 			needed.Project = version.Project

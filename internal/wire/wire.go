@@ -3,7 +3,10 @@
 // and reads them with their format numbers.
 //
 // Any change to a message, a new field or a new word included, raises its
-// format number, so an older reader refuses it instead of misreading it.
+// format number, so an older reader refuses it instead of misreading it. mcsctl
+// also has to keep working with the older mcs-guard on the server, so it still
+// reads that one's Status and writes the Copied it reads: the development guide,
+// docs/development.md, says how.
 package wire
 
 import "time"

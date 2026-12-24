@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +8,7 @@ import (
 	"os"
 	"text/tabwriter"
 
+	"github.com/andycondon/mc-managed/internal/atomicfile"
 	"github.com/andycondon/mc-managed/internal/cli"
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
@@ -34,7 +34,7 @@ func configCommand(out outside) *cli.Command {
 				if len(args) == 0 {
 					return showConfig(env, places.Config, values)
 				}
-				return setConfig(env, places.Config, values, args[1], args[2], out.takeDownWatch)
+				return setConfig(env, places.Config, values, args[1], args[2])
 			}
 		},
 	}
@@ -58,9 +58,8 @@ func showConfig(env *cli.Env, path string, values config.Values) error {
 }
 
 // setConfig changes one setting. Another that is bad doesn't stop it, or two bad
-// ones could never be put right, but the owner hears of it. Setting the Mac up
-// only to play takes the hourly job away.
-func setConfig(env *cli.Env, path string, values config.Values, key, value string, takeDownWatch func(context.Context) error) error {
+// ones could never be put right, but the owner hears of it.
+func setConfig(env *cli.Env, path string, values config.Values, key, value string) error {
 	changed, err := values.Set(key, value)
 	if err != nil {
 		return err
@@ -72,54 +71,20 @@ func setConfig(env *cli.Env, path string, values config.Values, key, value strin
 	if _, err := changed.Config(); err != nil {
 		env.Warnf("%v", badConfig(path, err))
 	}
-	if key != config.PlayOnlyKey {
-		return nil
-	}
-	if !changed.PlayOnly() {
-		env.Notef("this doesn't set the hourly job up; `mcsctl install` does")
-		return nil
-	}
-	if err := takeDownWatch(context.Background()); err != nil {
-		return fmt.Errorf("the config is written, but this Mac may still have the hourly job; run `mcsctl config set play-only true` again once this is put right: %w", err)
-	}
 	return nil
 }
 
 // configuredAction runs a command that uses the config, which has been checked.
 type configuredAction func(env *cli.Env, args []string, c config.Config, places files.Places) error
 
-// errPlayOnly is what a command of the owner's says on a Mac set up only to play.
-var errPlayOnly = errors.New("this Mac is set up only to play, so it doesn't run the owner's commands")
-
-// needsConfig is the Setup of a command that uses the config: it refuses a
-// missing or bad one before the command does anything.
-func needsConfig(find func() (files.Places, error), setup func(*flag.FlagSet) configuredAction) func(*flag.FlagSet) cli.Action {
-	return withConfig(find, func(config.Values) error { return nil }, setup)
-}
-
-// needsOwner is the Setup of a command that is the owner's: as needsConfig, but
-// it first refuses a Mac set up only to play, whatever else is wrong with the
-// config.
+// needsOwner is the Setup of a command that uses the config, each of which is the
+// owner's: it refuses a missing or bad config before the command does anything.
 func needsOwner(find func() (files.Places, error), setup func(*flag.FlagSet) configuredAction) func(*flag.FlagSet) cli.Action {
-	return withConfig(find, func(v config.Values) error {
-		if v.PlayOnly() {
-			return errPlayOnly
-		}
-		return nil
-	}, setup)
-}
-
-// withConfig reads the config once, and runs the command unless refuse or the
-// check of the values says otherwise.
-func withConfig(find func() (files.Places, error), refuse func(config.Values) error, setup func(*flag.FlagSet) configuredAction) func(*flag.FlagSet) cli.Action {
 	return func(fs *flag.FlagSet) cli.Action {
 		action := setup(fs)
 		return func(env *cli.Env, args []string) error {
 			places, values, err := readConfig(find)
 			if err != nil {
-				return err
-			}
-			if err := refuse(values); err != nil {
 				return err
 			}
 			c, err := values.Config()
@@ -157,7 +122,7 @@ func writeConfig(path string, values config.Values) error {
 	if err != nil {
 		return err
 	}
-	return files.Replace(path, data)
+	return atomicfile.Replace(path, data)
 }
 
 // badConfig says where the bad values are and how to put them right. It returns

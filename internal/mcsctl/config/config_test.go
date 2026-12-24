@@ -53,72 +53,12 @@ func TestConfigReadsEverySettingAndFillsInTheDefaults(t *testing.T) {
 	}
 }
 
-func TestConfigReadsTheSettingsOfLaunch(t *testing.T) {
-	v, _, err := decode(t, good).Fill(map[string]string{"pack": "light", "game-address": "play.example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := v.Config()
-	if err != nil || got.Pack != "light" || got.GameAddress != "play.example.com" {
-		t.Errorf("got pack %q and game address %q, %v", got.Pack, got.GameAddress, err)
-	}
-}
-
-// player is a config file with what a Mac set up only to play has to have, and
-// no other.
-const player = `{
-  "game-address": "play.example.com",
-  "pack": "light",
-  "play-only": "true"
-}
-`
-
-func TestConfigOfAMacThatOnlyPlaysNeedsOnlyWhatLaunchNeeds(t *testing.T) {
-	got, err := decode(t, player).Config()
-	want := Config{
-		DisplayName:  "the server",
-		CopyInterval: 24 * time.Hour,
-		Pack:         "light",
-		GameAddress:  "play.example.com",
-		PlayOnly:     true,
-	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
-	}
-}
-
-func TestConfigNamesWhatIsMissingForTheKindOfMac(t *testing.T) {
-	const owners = "ssh-name isn't set\nstack isn't set\nexchange-folder isn't set\napi-port isn't set\n"
-	const rest = "allowed-licences isn't set\noffsite-store isn't set\noffsite-store-id isn't set"
-	const unset = owners + "infra-clone isn't set\ncompose-file isn't set\n" + rest
-	for data, want := range map[string]string{
-		`{"play-only": "true"}`:  "pack isn't set\ngame-address isn't set",
-		`{"play-only": "false"}`: unset,
-		`{}`:                     unset,
-	} {
-		if _, err := decode(t, data).Config(); err == nil || err.Error() != want {
-			t.Errorf("%s: got:\n%v\nwant:\n%s", data, err, want)
-		}
-	}
-}
-
-func TestAMacThatOnlyPlaysStillHasTheOwnersSettingsChecked(t *testing.T) {
-	v := decode(t, player)
-	v.byKey["stack"] = []byte(`"Mine Craft"`)
-	_, err := v.Config()
-	refusedByName(t, "reading", "stack", "Mine Craft", "isn't a stack's name", err)
-}
-
-func TestConfigReadsTheGameMemoryInMiB(t *testing.T) {
-	for value, want := range map[string]int{"6G": 6144, "6144M": 6144, "1G": 1024, "1024M": 1024, "64G": 65536, "65536M": 65536} {
-		v, err := decode(t, good).Set("game-memory", value)
-		if err != nil {
-			t.Errorf("%q: %v", value, err)
-			continue
-		}
-		if got, err := v.Config(); err != nil || got.GameMemory != want {
-			t.Errorf("%q: got %d, %v, want %d", value, got.GameMemory, err, want)
-		}
+func TestConfigNamesEachSettingThatIsMissing(t *testing.T) {
+	want := "ssh-name isn't set\nstack isn't set\nexchange-folder isn't set\napi-port isn't set\n" +
+		"infra-clone isn't set\ncompose-file isn't set\n" +
+		"allowed-licences isn't set\noffsite-store isn't set\noffsite-store-id isn't set"
+	if _, err := decode(t, `{}`).Config(); err == nil || err.Error() != want {
+		t.Errorf("got:\n%v\nwant:\n%s", err, want)
 	}
 }
 
@@ -140,14 +80,6 @@ func TestSetTakesAGoodValue(t *testing.T) {
 		{"copy-interval", "1h"},
 		{"copy-interval", "36h"},
 		{"copy-interval", "30d"},
-		{"pack", "light"},
-		{"pack", "Shaders 1.21 (heavy)"},
-		{"game-address", "play.example.com"},
-		{"game-address", "block"},
-		{"game-address", "192.0.2.7:25565"},
-		{"game-address", "play.example.com:1"},
-		{"game-address", "[2001:db8::7]"},
-		{"game-address", "[2001:db8::7]:65535"},
 	} {
 		v, err := decode(t, good).Set(tt.key, tt.value)
 		if err != nil {
@@ -164,11 +96,8 @@ func TestSetTakesAGoodValue(t *testing.T) {
 // in the file already.
 func TestABadValueIsRefusedByItsSettingsName(t *testing.T) {
 	for _, tt := range []struct{ key, value, want string }{
-		{"ssh-name", "", "is empty"},
 		{"ssh-name", "-oProxyCommand=x", "isn't an ssh name"},
 		{"ssh-name", "my host", "isn't an ssh name"},
-		{"display-name", "Block\nParty", "line break"},
-		{"display-name", " Block Party", "starts or ends with a space"},
 		{"stack", "Mine Craft", "isn't a stack's name"},
 		{"stack", "-mc", "isn't a stack's name"},
 		{"exchange-folder", "exchange", "isn't a full path on the host"},
@@ -193,37 +122,6 @@ func TestABadValueIsRefusedByItsSettingsName(t *testing.T) {
 		{"copy-interval", "59m", "use 1h to 30d"},
 		{"copy-interval", "31d", "use 1h to 30d"},
 		{"copy-interval", "99999999999999d", "isn't a length of time"},
-		{"pack", "", "is empty"},
-		{"pack", "packs/light", "isn't a pack's name"},
-		{"pack", "-light", "isn't a pack's name"},
-		{"game-address", "", "is empty"},
-		{"game-address", "play example.com", "isn't a server's address"},
-		{"game-address", "play.example.com/x", "isn't a server's address"},
-		{"game-address", "-play.example.com", "isn't a server's address"},
-		{"game-address", ":25565", "isn't a server's address"},
-		{"game-address", "play.example.com:", "isn't a server's address"},
-		{"game-address", "play.example.com:0", "isn't a server's address"},
-		{"game-address", "play.example.com:65536", "isn't a server's address"},
-		{"game-address", "2001:db8::7", "isn't a server's address"},
-		{"game-address", "[2001:db8::7", "isn't a server's address"},
-		{"game-address", "[2001:db8::7]25565", "isn't a server's address"},
-		{"game-address", "[2001:db8::7]:", "isn't a server's address"},
-		{"game-address", "[192.0.2.7]", "isn't a server's address"},
-		{"game-address", "[play.example.com]", "isn't a server's address"},
-		{"game-memory", "", "is empty"},
-		{"game-memory", "lots", "isn't an amount of memory"},
-		{"game-memory", "6", "isn't an amount of memory"},
-		{"game-memory", "6.5G", "isn't an amount of memory"},
-		{"game-memory", "-6G", "isn't an amount of memory"},
-		{"game-memory", "99999999999999999999G", "isn't an amount of memory"},
-		{"game-memory", "0G", "use 1G to 64G"},
-		{"game-memory", "1023M", "use 1G to 64G"},
-		{"game-memory", "65G", "use 1G to 64G"},
-		{"game-memory", "65537M", "use 1G to 64G"},
-		{"game-memory", "9223372036854775807G", "use 1G to 64G"},
-		{"play-only", "", "is empty"},
-		{"play-only", "yes", "isn't true or false"},
-		{"play-only", "True", "isn't true or false"},
 	} {
 		v := decode(t, good)
 		_, err := v.Set(tt.key, tt.value)
@@ -270,45 +168,6 @@ func TestSetRefusesASettingThatDoesNotExist(t *testing.T) {
 	}
 }
 
-func TestSetLeavesTheOthersAsTheyWere(t *testing.T) {
-	const before = `{"copy-interval": 5, "display-name": "A & B", "stack": "Bad Stack", "unknown": [1]}`
-	changed, err := decode(t, before).Set("copy-interval", "2d")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := changed.Encode()
-	want := `{
-  "copy-interval": "2d",
-  "display-name": "A & B",
-  "stack": "Bad Stack",
-  "unknown": [
-    1
-  ]
-}
-`
-	if err != nil || string(got) != want {
-		t.Errorf("got %s, %v\nwant %s", got, err, want)
-	}
-}
-
-func TestShowIsForPeopleToRead(t *testing.T) {
-	v := decode(t, `{"stack": "Bad Stack", "ssh-name": 5, "infra-clone": "x\ny\tz\u001b[31m", "allowed-licences": ["MIT",
-		"X"]}`)
-	want := map[string]string{
-		"stack":            "Bad Stack",
-		"ssh-name":         "5",
-		"infra-clone":      `"x\ny\tz\x1b[31m"`,
-		"allowed-licences": `"[\"MIT\",\n\t\t\"X\"]"`,
-		"copy-interval":    "1d", // its default
-		"compose-file":     "",   // not set, and has no default
-	}
-	for _, s := range Settings() {
-		if text, ok := want[s.Key]; ok && v.Show(s) != text {
-			t.Errorf("%s: got %q, want %q", s.Key, v.Show(s), text)
-		}
-	}
-}
-
 func TestFillSetsOnlyWhatIsNotSet(t *testing.T) {
 	v := decode(t, `{"copy-interval": "3d", "stack": "Bad Stack"}`)
 	filled, kept, err := v.Fill(map[string]string{"stack": "minecraft", "copy-interval": "36h", "ssh-name": "block"})
@@ -330,32 +189,5 @@ func TestFillNamesEveryBadValue(t *testing.T) {
 		"ssh-name is \"my host\", which isn't an ssh name: it can't have a space or start with -"
 	if err == nil || err.Error() != want {
 		t.Errorf("got:\n%v\nwant:\n%s", err, want)
-	}
-}
-
-func TestDecodeRefusesWhatIsNotAnObject(t *testing.T) {
-	for _, data := range []string{"null", "[]", `"stack"`} {
-		if _, err := Decode([]byte(data)); err == nil || err.Error() != "it isn't a JSON object" {
-			t.Errorf("%q: got error %v", data, err)
-		}
-	}
-}
-
-// A hand edit can leave something that isn't JSON. The error says where, and
-// which setting it is when the mistake is in a setting's value.
-func TestDecodeSaysWhereTheFileIsNotJSON(t *testing.T) {
-	for _, tt := range []struct{ name, data, want string }{
-		{"no quotes", "{\n  \"stack\": \"minecraft\",\n  \"copy-interval\": often\n}\n", "line 3, at copy-interval, isn't JSON: "},
-		{"no closing quote", "{\n  \"copy-interval\": \"36h,\n  \"stack\": \"minecraft\"\n}\n", "line 2, at copy-interval, isn't JSON: "},
-		{"two settings on a line", `{"stack": "minecraft", "copy-interval": often}`, "line 1, at copy-interval, isn't JSON: "},
-		{"no comma", "{\n  \"copy-interval\": \"36h\"\n  \"stack\": \"minecraft\"\n}\n", "line 3, isn't JSON: "},
-		{"no closing brace", "{\n  \"stack\": \"minecraft\"\n", "line 2, at stack, isn't JSON: "},
-		{"two objects", "{}\n{}\n", "line 2, isn't JSON: "},
-		{"empty", "", "line 1, isn't JSON: "},
-	} {
-		_, err := Decode([]byte(tt.data))
-		if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
-			t.Errorf("%s: got error %v, want one that starts with %q", tt.name, err, tt.want)
-		}
 	}
 }

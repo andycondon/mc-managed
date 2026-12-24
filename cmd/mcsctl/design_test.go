@@ -2,14 +2,11 @@ package main
 
 import (
 	"os"
-	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/runbooktest"
 )
@@ -24,14 +21,123 @@ func mcsctlPage(t *testing.T) string {
 	return string(data)
 }
 
-func TestTheMcsctlPageHasEachCommand(t *testing.T) {
-	page := mcsctlPage(t)
-	for _, command := range newApp(outside{}).Commands {
-		inline := regexp.MustCompile("`mcsctl " + regexp.QuoteMeta(command.Name) + "( [^`\n]*)?`")
-		if !inline.MatchString(page) {
-			t.Errorf("the page has no `mcsctl %s`", command.Name)
+// helpShows is what mcsctl shows for args and --help.
+func helpShows(t *testing.T, args ...string) string {
+	t.Helper()
+	code, stdout, stderr := runOnEmpty(t, append(args, "--help")...)
+	if code != 0 {
+		t.Fatalf("%v --help: exit %d: %s", args, code, stderr)
+	}
+	return stdout
+}
+
+// flagsOf is the flags that help lists, without their dashes.
+func flagsOf(help string) []string {
+	var flags []string
+	_, list, _ := strings.Cut(help, "\nFlags:\n")
+	for line := range strings.Lines(list) {
+		if name, found := strings.CutPrefix(strings.TrimSpace(line), "--"); found {
+			flags = append(flags, strings.Fields(name)[0])
 		}
 	}
+	return flags
+}
+
+func TestTheMcsctlPageHasEachCommand(t *testing.T) {
+	// Read before running, which changes the working folder.
+	page := mcsctlPage(t)
+	spans := runbooktest.Spans(runbooktest.Unfenced(page))
+	settings, found := runbooktest.Section(page, "## Settings")
+	if !found {
+		t.Fatal(`there is no "## Settings"`)
+	}
+	rows := runbooktest.FirstColumn(settings, "Key")
+	written := map[string]bool{}
+	for _, span := range spans {
+		for _, word := range strings.Fields(span) {
+			written[word] = true
+		}
+	}
+
+	var names []string
+	for _, command := range newApp(outside{}).Commands {
+		names = append(names, command.Name)
+	}
+	helps := helpShows(t)
+	flags := flagsOf(helps)
+	for _, name := range names {
+		help := helpShows(t, name)
+		helps += help
+
+		_, usage, _ := strings.Cut(help, "Usage:\n")
+		usage, _, _ = strings.Cut(usage, "\n")
+		usage = strings.TrimSuffix(strings.TrimSpace(usage), " [flags]")
+		// The page marks an optional argument as [<name>].
+		usage = strings.NewReplacer("[", "[<", "]", ">]").Replace(usage)
+		calls := []string{usage}
+		if name == "config" {
+			// Its help shows only a general argument.
+			calls = []string{"mcsctl config", "mcsctl config set <key> <value>"}
+		}
+		for _, call := range calls {
+			if !slices.Contains(spans, call) {
+				t.Errorf("the page has no `%s`", call)
+			}
+		}
+
+		for _, flag := range flagsOf(help) {
+			// The settings' table stands for install's flags.
+			if name != "install" || !slices.Contains(rows, flag) {
+				flags = append(flags, flag)
+			}
+		}
+	}
+
+	if len(flags) == 0 {
+		t.Fatal("the help shows no flags")
+	}
+	for _, flag := range flags {
+		if !written["--"+flag] {
+			t.Errorf("the page has no --%s", flag)
+		}
+	}
+	for _, span := range spans {
+		words := strings.Fields(span)
+		if len(words) == 0 || words[0] != "mcsctl" && !strings.HasPrefix(words[0], "--") {
+			continue
+		}
+		for _, flag := range runbooktest.UnknownFlags(words, helps) {
+			t.Errorf("the page has %s, which no help of mcsctl shows", flag)
+		}
+	}
+
+	// A later table also starts with `Command`.
+	opening, _, _ := strings.Cut(page, "\n## Settings")
+	listed := runbooktest.FirstColumn(opening, "Command")
+	if listed == nil {
+		t.Fatal("the page has no table whose first heading is `Command`")
+	}
+	for _, cell := range listed {
+		// One cell may have two calls.
+		for _, call := range strings.Split(cell, "`, `") {
+			words := strings.Fields(call)
+			if len(words) < 2 || words[0] != "mcsctl" || !slices.Contains(names, words[1]) {
+				t.Errorf("the table of commands has `%s`, which mcsctl doesn't have", call)
+			}
+		}
+	}
+}
+
+func TestTheMcsctlPageSaysWhatItNeeds(t *testing.T) {
+	opening, _, found := strings.Cut(mcsctlPage(t), "\n| Command |")
+	if !found {
+		t.Fatal("the page has no table of commands")
+	}
+	says(t, strings.Join(strings.Fields(opening), " "),
+		"a Mac", "ssh to the host", "clone of the infra repo", "leave to push", "Doco-CD's API key",
+		"`ssh`", "`git`", "`make`", "`restic`", "`launchctl`",
+		"Mojang", "Docker Hub", "Fabric", "Modrinth", "updates from GitHub",
+		"(../runbooks/setup-mac.md)", "Playing is done with `mcplay`")
 }
 
 func TestTheMcsctlPageHasEachSetting(t *testing.T) {
@@ -61,162 +167,26 @@ func TestTheMcsctlPageHasItsOwnWarnings(t *testing.T) {
 	}
 }
 
-func TestTheMcsctlPageSaysWhereSetsAreKept(t *testing.T) {
-	text, found := runbooktest.Section(mcsctlPage(t), "## Kept on disk")
+func TestTheMcsctlPageHasAReleaseGoByMcplaysPacks(t *testing.T) {
+	page := mcsctlPage(t)
+	says(t, section(t, page, "## Release"),
+		"warns by name of each of `mcplay`'s packs on this Mac that has no set for the new Minecraft version",
+		"When there is no such pack, it says nothing of packs",
+		"A pack without a set doesn't stop the release")
+	kept, found := runbooktest.Section(page, "## Kept on disk")
 	if !found {
 		t.Fatal(`there is no "## Kept on disk"`)
 	}
-	const file = "packs/<pack>/<minecraft-version>.json"
-	if got := runbooktest.FirstColumn(text, "File"); !slices.Contains(got, file) {
-		t.Errorf("the table has the files %q, and not %q", got, file)
-	}
-}
-
-// launchPage is the text of launch's design page.
-func launchPage(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile("../../docs/design/launch.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func TestTheLaunchPageHasAllOfASetsFile(t *testing.T) {
-	const heading = "## The set's file"
-	page := launchPage(t)
-	blocks := runbooktest.Blocks(page, heading, "json")
-	if len(blocks) != 1 {
-		t.Fatalf("%d json blocks under %q, want 1", len(blocks), heading)
-	}
-	filled := strings.NewReplacer(
-		"<loader-version>", "0.1.0", "<shared-mod>", "shared", "<version-id>", "abcd1234",
-		"<128 hex digits>", strings.Repeat("ab", 64), "<shader>", "shiny", "<mod>", "other",
-	).Replace(blocks[0])
-	if _, err := pack.DecodeSet([]byte(filled), "1.21.11"); err != nil {
-		t.Errorf("the page's set isn't one: %v", err)
-	}
-	keys := []string{"format", "body"}
-	var add func(reflect.Type)
-	add = func(typ reflect.Type) {
-		switch typ.Kind() {
-		case reflect.Slice:
-			add(typ.Elem())
-		case reflect.Struct:
-			for i := range typ.NumField() {
-				keys = append(keys, typ.Field(i).Tag.Get("json"))
-				add(typ.Field(i).Type)
-			}
+	for _, file := range runbooktest.FirstColumn(kept, "File") {
+		if strings.Contains(file, "packs") {
+			t.Errorf("the table of mcsctl's files has %q", file)
 		}
 	}
-	add(reflect.TypeFor[pack.Set]())
-	text := section(t, page, heading)
-	for _, key := range keys {
-		says(t, text, "`"+key+"`")
-	}
 }
 
-func TestTheLaunchPageSaysHowItWorks(t *testing.T) {
-	page := launchPage(t)
-	for _, c := range []struct {
-		name, heading string
-		words         []string
-	}{
-		{"packs and sets", "## Packs and sets", []string{"`~/Library/Application Support/mcsctl/packs/<pack>/<minecraft-version>.json`", "`mcsctl add-set <pack> <file>`", "Minecraft version", "`pack` setting", "makes the pack", "only in capitals", "sending its file"}},
-		{"a set written by hand", "## The set's file", []string{"may be left out", "`server` when the server runs it", "`modrinth.com/mod/<name>`", "`Version ID`", "`https://api.modrinth.com/v2/version/<version-id>`", "`sha512` under `hashes`"}},
-		{"versions", "## Where the versions come from", []string{"Fabric loader", "`server`", "mcs1:", "second line", "`pickedAgainst`", "`mcsctl release`", "first line is the owner's"}},
-		{"no versions or no answer", "## Where the versions come from", []string{"no such line", "can't be read", "warns", "gives no answer", "as the last launch left it"}},
-		{"order and stops", "## What a launch does", []string{"Modrinth", "sha512", "server doesn't answer", "`game-address`", "10 minutes", "same file", "can't be opened", "value it can't take", "two exceptions", "`game-memory`", "`mcsctl.json`"}},
-		{"files", "## What it may change", []string{"`mcsctl.json`", "`mcsctl-<pack>`", "Java arguments", "`game-memory`", "partly updated", "`mmc-pack.json`", "`instance.cfg`"}},
-		{"a try", "## Trying a set from a file", []string{"`mcsctl launch [<pack>] --try <file>`", "`try-mcsctl-<pack>`", "`<pack> (try)`", "`pickedAgainst`", "server doesn't answer", "`mcsctl add-set", "single-player", "to be quit"}},
-		{"a Mac that only plays", "## A Mac that only plays", []string{"`play-only`", "`pack`", "`game-address`", "Prism Launcher, opened once and signed in", "`mcsctl add-set <pack> <file>`", "Modrinth and the game", "no git, no key and no infra repo", "(../runbooks/setup-play-only-mac.md)"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			says(t, section(t, page, c.heading), c.words...)
-			if c.name == "order and stops" {
-				inOrder(t, section(t, page, c.heading), "Takes the pack named", "Asks the game", "pack's set", "Gets each missing file", "Puts the new files in", "start the instance's game")
-			}
-		})
-	}
-	t.Run("settings", func(t *testing.T) {
-		text, found := runbooktest.Section(page, "## Settings")
-		if !found {
-			t.Fatal(`there is no "## Settings"`)
-		}
-		var want []string
-		for _, s := range config.Settings() {
-			if s.ToPlay || strings.Contains(s.About, "only launch needs it") {
-				want = append(want, s.Key)
-			}
-		}
-		got := runbooktest.FirstColumn(text, "Setting")
-		slices.Sort(got)
-		slices.Sort(want)
-		if !slices.Equal(got, want) {
-			t.Errorf("the table has the settings %q, want %q", got, want)
-		}
-	})
-}
-
-// inOrder reports each of words that the text lacks after the one before it.
-func inOrder(t *testing.T, text string, words ...string) {
-	t.Helper()
-	for _, w := range words {
-		_, after, found := strings.Cut(text, w)
-		if !found {
-			t.Errorf("%q isn't in the text after the step before it", w)
-			return
-		}
-		text = after
-	}
-}
-
-func TestTheDesignPagesHaveTheVersionsLine(t *testing.T) {
-	host, err := os.ReadFile("../../docs/design/host.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := pack.VersionsLine("<fabric-version>", []string{"<version-id>", "<version-id>"})
-	for name, page := range map[string]string{"launch.md": launchPage(t), "host.md": string(host)} {
-		t.Run(name, func(t *testing.T) {
-			says(t, page, line, "`mcsctl release`", "`mcsctl undo`")
-		})
-	}
-	says(t, string(host), "`mcsctl launch`")
-}
-
-func TestTheDocsHaveAllThatLaunchShows(t *testing.T) {
+func TestTheDocsHaveTheSettingsThatConfigShows(t *testing.T) {
 	// Read before running, which changes the working folder.
-	launch, mcsctl, pages := launchPage(t), mcsctlPage(t), runbooktest.Pages(t)
-	code, help, stderr := runOnEmpty(t, "launch", "--help")
-	if code != 0 {
-		t.Fatalf("launch --help: exit %d: %s", code, stderr)
-	}
-	says(t, launch, "`mcsctl launch [<pack>]`")
-	for _, flag := range regexp.MustCompile(`--[a-z][a-z-]*`).FindAllString(help+stderr, -1) {
-		if flag != "--help" {
-			says(t, launch, flag)
-		}
-	}
-	code, addHelp, stderr := runOnEmpty(t, "add-set", "--help")
-	if code != 0 {
-		t.Fatalf("add-set --help: exit %d: %s", code, stderr)
-	}
-	addCall := usage(t, addHelp+stderr)
-	says(t, launch, "`"+strings.Join(addCall, " ")+"`")
-	says(t, mcsctl, "`"+strings.Join(addCall, " ")+"`")
-	takes := map[string]int{"launch": len(usage(t, help+stderr)) - 2, "add-set": len(addCall) - 2}
-	for name, page := range pages {
-		if !strings.HasPrefix(name, "design/") {
-			continue
-		}
-		for _, call := range runbooktest.Calls(page, "mcsctl") {
-			most, checked := takes[call[0]]
-			if got := positional(call[1:]); checked && got > most {
-				t.Errorf("%s calls `mcsctl %s` with %d arguments, and its help shows %d", name, strings.Join(call, " "), got, most)
-			}
-		}
-	}
+	mcsctl := mcsctlPage(t)
 	code, shown, stderr := installed(t).run("config")
 	if code != 0 {
 		t.Fatalf("config: exit %d: %s", code, stderr)
@@ -235,31 +205,4 @@ func TestTheDocsHaveAllThatLaunchShows(t *testing.T) {
 	if len(want) == 0 || !slices.Equal(got, want) {
 		t.Errorf("mcsctl.md has the settings %q, and `mcsctl config` shows %q", got, want)
 	}
-}
-
-// usage is the words of the call that help's usage shows, without [flags].
-func usage(t *testing.T, help string) []string {
-	t.Helper()
-	_, after, found := strings.Cut(help, "Usage:\n")
-	line, _, _ := strings.Cut(after, "\n")
-	words := strings.Fields(strings.TrimSuffix(line, " [flags]"))
-	if !found || len(words) < 2 {
-		t.Fatalf("no usage in %q", help)
-	}
-	return words
-}
-
-// positional counts the arguments of a call that are neither a flag nor the file
-// that --try takes.
-func positional(args []string) int {
-	n := 0
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--try":
-			i++
-		case !strings.HasPrefix(args[i], "-"):
-			n++
-		}
-	}
-	return n
 }

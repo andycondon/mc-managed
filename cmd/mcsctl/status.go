@@ -17,13 +17,15 @@ import (
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
-// statusCommand shows the report. It fails when anything needs attention, or
+// statusCommand tells of the update that brought the running version, when watch made
+// it, and shows the report. It fails when anything needs attention, or
 // when the host or the infra repo gave no answer, so a script can tell by the exit code.
 func statusCommand(out outside) *cli.Command {
 	return &cli.Command{
 		Name: "status", Summary: "show how the server is, and what needs attention",
 		Setup: needsOwner(out.places, func(*flag.FlagSet) configuredAction {
 			return func(env *cli.Env, _ []string, c config.Config, places files.Places) error {
+				printLastUpdate(env, out, places.LastUpdate)
 				r, err := fetchReport(context.Background(), env, out, c, places)
 				if err != nil {
 					return err
@@ -37,6 +39,23 @@ func statusCommand(out outside) *cli.Command {
 				return nil
 			}
 		}),
+	}
+}
+
+// printLastUpdate writes the update in the record at path, when it brought the version
+// that is running. An older record says nothing, as after `mcsctl update`. It is no
+// warning, and neither it nor a record that can't be read changes the exit code.
+func printLastUpdate(env *cli.Env, out outside, path string) {
+	update, err := readLastUpdate(path)
+	if err != nil {
+		env.Warnf("the last update, in %s, can't be read: %v", path, err)
+		return
+	}
+	if update == nil {
+		return
+	}
+	if running, err := out.self(); err == nil && running.Version == update.To {
+		fmt.Fprintln(env.Stdout, update.line(out.zone))
 	}
 }
 

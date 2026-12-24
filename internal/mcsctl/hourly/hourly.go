@@ -1,16 +1,13 @@
 // Package hourly sets up the job by which macOS's launchd runs "mcsctl watch" on
-// the owner's machine, when the owner logs in and about every hour after, and
-// takes it away again. The job is the owner's own, so neither needs admin rights.
+// the owner's machine, when the owner logs in and about every hour after. The job
+// is the owner's own, so setting it up needs no admin rights.
 package hourly
 
 import (
 	"bytes"
 	"context"
 	"encoding/xml"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,7 +20,6 @@ import (
 
 const (
 	label          = "mcsctl.watch"
-	noSuchProcess  = 3 // bootout's exit code for a job that isn't loaded
 	interval       = time.Hour
 	launchctlLimit = time.Minute // for each launchctl call
 )
@@ -96,31 +92,6 @@ func (j Job) SetUp(ctx context.Context) error {
 	}
 	if got.ExitCode != 0 {
 		return fmt.Errorf("the hourly job can't be loaded: launchctl bootstrap failed with exit code %d: %s", got.ExitCode, firstLine(got.Stderr))
-	}
-	return nil
-}
-
-// TakeDown unloads the job and removes its file, so that it doesn't come back at
-// the next login. No job and no file is no failure. Each half is tried even when
-// the other fails. It needs only Runner, Folder and UID.
-func (j Job) TakeDown(ctx context.Context) error {
-	return errors.Join(j.unload(ctx), j.remove())
-}
-
-func (j Job) unload(ctx context.Context) error {
-	got, err := j.launchctl(ctx, "bootout", j.service())
-	if err != nil {
-		return fmt.Errorf("the hourly job can't be taken away: %w", err)
-	}
-	if got.ExitCode != 0 && got.ExitCode != noSuchProcess {
-		return fmt.Errorf("the hourly job can't be taken away: launchctl bootout failed with exit code %d: %s", got.ExitCode, firstLine(got.Stderr))
-	}
-	return nil
-}
-
-func (j Job) remove() error {
-	if err := os.Remove(j.file()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("the hourly job's file can't be removed: %w", err)
 	}
 	return nil
 }

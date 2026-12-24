@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,13 +22,14 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/job/jobtest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite/offsitetest"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack/packtest"
-	"github.com/andycondon/mc-managed/internal/mcsctl/prism"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release/releasetest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report/reporttest"
+	"github.com/andycondon/mc-managed/internal/pack"
+	"github.com/andycondon/mc-managed/internal/packfiles"
 	"github.com/andycondon/mc-managed/internal/run"
+	"github.com/andycondon/mc-managed/internal/selfupdate"
+	"github.com/andycondon/mc-managed/internal/selfupdate/selfupdatetest"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -37,6 +38,12 @@ type owner struct {
 	t      *testing.T
 	places files.Places
 	server *server
+	mcplay packfiles.Folder // mcplay's packs on the same machine
+	// self is the copy of mcsctl that is running, and releases is what is there
+	// to update it from.
+	self     selfupdate.Copy
+	releases *selfupdatetest.GitHub
+	guard    run.Runner // when set, the host is the real one, reached through it
 }
 
 // server stands in for the host, and for the infra repo that may hold the game.
@@ -63,32 +70,9 @@ type server struct {
 
 	watchLogs []string // the log of each hourly watch that was set up, on the owner's machine
 	watchErr  error    // why it can't be set up, or nil
-	// takeDowns counts how often the watch was taken away there, and takeDownErr
-	// is why it can't be, or nil.
-	takeDowns   int
-	takeDownErr error
 
 	// warnedByAnswer is what stderr held when the owner's answer was first read.
 	warnedByAnswer string
-	// modrinth is what Modrinth has, and ps what ps prints on the owner's machine.
-	modrinth packtest.Modrinth
-	ps       string
-	// ran is each command that was run there for Prism Launcher, and noGame has
-	// open start no game.
-	ran    []run.Command
-	noGame bool
-	// hostAsked and storesAsked say whether mcsctl ever asked for the host or its
-	// stores.
-	hostAsked, storesAsked bool
-	// running is what the server's game says it runs, and silent why it gives no
-	// answer. realAsk, when set, asks in their place. serverAsked and infraAsked
-	// say whether mcsctl ever asked the game or for the infra repo.
-	running                 pack.Running
-	silent                  error
-	realAsk                 func(ctx context.Context, address string) (pack.Running, error)
-	serverAsked, infraAsked bool
-	// realInfra, when set, is the infra repo to use in place of this stand-in.
-	realInfra func(config.Config) infraRepo
 }
 
 // sample is package infra's sample of the game's compose file. It is read at once,
@@ -170,57 +154,41 @@ func newOwner(t *testing.T) owner {
 	empty := t.TempDir()
 	t.Chdir(empty)
 	t.Setenv("HOME", empty)
-	return owner{t, files.In(filepath.Join(empty, "mcsctl")), &server{}}
+	// A copy built by hand and no release: no test can reach GitHub, or replace
+	// the test's own program.
+	return owner{t, files.In(filepath.Join(empty, "mcsctl")), &server{}, packfiles.Under(empty),
+		selfupdate.Copy{Program: "mcsctl", Version: "dev"}, selfupdatetest.Release("", map[string][]byte{}), nil}
 }
 
 func (o owner) run(args ...string) (code int, stdout, stderr string) {
 	o.t.Helper()
 	var out, errOut bytes.Buffer
+	host := func(config.Config, string) gameHost { return o.server }
+	if o.guard != nil {
+		host = realOutside(o.guard).host
+	}
 	code = newApp(outside{
 		places: func() (files.Places, error) { return o.places, nil },
-		host: func(config.Config, string) gameHost {
-			o.server.hostAsked = true
-			return o.server
-		},
-		infra: func(c config.Config) infraRepo {
-			o.server.infraAsked = true
-			if o.server.realInfra != nil {
-				return o.server.realInfra(c)
-			}
+		host:   host,
+		infra: func(config.Config) infraRepo {
 			return infraOf{o.server}
 		},
+		packs: o.mcplay.Packs,
 		stores: func(_ config.Config, hostFolder string) offsite.Stores {
-			o.server.storesAsked = true
 			o.server.askedFolder = hostFolder
 			return offsite.Stores{Host: &o.server.backups, Offsite: &o.server.away}
 		},
 		catalog: releasetest.Known(),
-		prism: func() (prism.Launcher, error) {
-			return prism.Launcher{
-				Folder: o.prismFolder(), Runner: psOf{o.server, o.prismFolder()},
-				Pause: time.Millisecond, StartLimit: 50 * time.Millisecond,
-			}, nil
-		},
-		modrinth: &o.server.modrinth,
-		ask: func(ctx context.Context, address string) (pack.Running, error) {
-			o.server.serverAsked = true
-			if o.server.realAsk != nil {
-				return o.server.realAsk(ctx, address)
-			}
-			return o.server.running, o.server.silent
-		},
 		stdin: &typed{strings.NewReader(o.server.answer), sync.OnceFunc(func() {
 			o.server.warnedByAnswer = errOut.String()
 		})},
-		now:  func() time.Time { return time.Date(2026, 12, 22, 21, 45, 0, 0, time.UTC) },
-		zone: zone,
+		now:      func() time.Time { return time.Date(2026, 12, 22, 21, 45, 0, 0, time.UTC) },
+		zone:     zone,
+		self:     func() (selfupdate.Copy, error) { return o.self, nil },
+		releases: o.releases.Site(),
 		setUpWatch: func(_ context.Context, log string) error {
 			o.server.watchLogs = append(o.server.watchLogs, log)
 			return o.server.watchErr
-		},
-		takeDownWatch: func(context.Context) error {
-			o.server.takeDowns++
-			return o.server.takeDownErr
 		},
 	}).Run(args, &out, &errOut)
 	return code, out.String(), errOut.String()
@@ -235,46 +203,6 @@ type typed struct {
 func (r *typed) Read(p []byte) (int, error) {
 	r.first()
 	return r.answer.Read(p)
-}
-
-// prismFolder is Prism Launcher's folder on the owner's machine, which is in the
-// test's temp folder. It isn't there until withPrism makes it.
-func (o owner) prismFolder() string {
-	return filepath.Join(filepath.Dir(filepath.Dir(o.places.Config)), "PrismLauncher")
-}
-
-// withPrism puts Prism Launcher's folder on the owner's machine.
-func (o owner) withPrism() {
-	o.t.Helper()
-	if err := os.Mkdir(o.prismFolder(), 0o700); err != nil {
-		o.t.Fatal(err)
-	}
-}
-
-// psOf is the ps and the open of the owner's machine, where Prism Launcher's folder
-// is folder. It runs no other program. Once open has asked for an instance's game,
-// ps shows it, unless the server has noGame.
-type psOf struct {
-	*server
-	folder string
-}
-
-func (r psOf) Run(_ context.Context, c run.Command) (run.Result, error) {
-	r.ran = append(r.ran, c)
-	switch c.Name {
-	case "ps":
-		return run.Result{Stdout: []byte(r.ps)}, nil
-	case "open":
-		at := slices.Index(c.Args, "--launch")
-		if at < 0 || at+1 == len(c.Args) {
-			return run.Result{}, fmt.Errorf("open names no instance to launch: %v", c.Args)
-		}
-		if !r.noGame {
-			r.ps += "\n/usr/bin/java -Djava.library.path=" + filepath.Join(r.folder, "instances", c.Args[at+1], "natives")
-		}
-		return run.Result{}, nil
-	}
-	return run.Result{}, fmt.Errorf("%s isn't run in this test", c.Name)
 }
 
 // runOnEmpty runs mcsctl with args on an empty machine.
@@ -293,6 +221,29 @@ func TestPlacesAreInTheOwnersSettingsFolder(t *testing.T) {
 	got, err := places()
 	if want := filepath.Join(folder, "mcsctl", "config.json"); err != nil || got.Config != want {
 		t.Errorf("the config is at %q, %v, want %q", got.Config, err, want)
+	}
+}
+
+func TestPacksAreTheOnesThatMcplayKeeps(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	settings, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// mcplay's folder, and one of mcsctl's own, which nothing reads.
+	for _, set := range []string{"mcplay/packs/kept/26.4.1.json", "mcsctl/packs/old/26.4.1.json"} {
+		file := filepath.Join(settings, set)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := realOutside(nil).packs()
+	if want := (pack.Packs{"kept": {"26.4.1"}}); err != nil || !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("the packs are %v, %v, want %v", got, err, want)
 	}
 }
 
