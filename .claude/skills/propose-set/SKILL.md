@@ -50,6 +50,14 @@ Modrinth's listing isn't enough: only the file says when a mod accepts one exact
 - Published packs with the same Minecraft version and mods.
 - Crash reports in the pack's everyday and try instances. They are the folders `mcsctl-<pack>` and `try-mcsctl-<pack>` in Prism Launcher's instances, which are in `~/Library/Application Support/PrismLauncher/instances` unless moved. Look in `crash-reports` and `logs/latest.log` in the game folder, `minecraft` or `.minecraft`. When Fabric refuses mods that don't fit together, the game stops before it writes a crash report, and the reason is in that log.
 
+### Starting settings
+
+Look for settings that a Mac needs from the first start. Put one in `startingSettings` only when it is needed for something to work on a Mac, or to switch on what the pack installs, such as selecting its shader. Never put in keybinds, render distance or video options: they are each player's own.
+
+Each entry is a file in the game's `config` folder and its text. Put in only what has to differ, where the mod fills in the rest of the file. Check that it does, from the mod's file or its source, and give the whole file where it doesn't. Take a setting's name and place from the mod, or from the file in an instance's `config` folder. Write the text yourself rather than copying a file whole, since a player's file can hold their own choices and names.
+
+Keep the starting settings of the current set that are still needed, and check that a newer version of the mod still reads them. A try that copies the everyday instance keeps that instance's settings, so it doesn't test them.
+
 ### What isn't out yet
 
 What isn't out for that Minecraft version goes in `leftOut` with the reason, and everything else is still proposed. Don't drop the whole set for one item.
@@ -70,6 +78,7 @@ The format is in [mcsctl's design](../../../docs/design/launch.md#the-sets-file)
 - Every other item has a `version`, which is Modrinth's version ID and not the version number.
 - It also has a `sha512` of 128 lowercase hex digits and a `fileName`. The name has no `/`, `\` or control character, doesn't start with a dot, and no other item of its kind has it, whatever the case of its letters.
 - Each entry of `leftOut` has a `project` and a `why`.
+- Each entry of `startingSettings` has a `path` and a `text` that isn't empty. The path is inside the game's `config` folder, with `/` between its parts, no `/` at its start or end, no `\`, no control character and no part that starts with a dot. No two entries have the same path, whatever the case of its letters.
 
 The `sha512` is the one Modrinth gives for the version's main file. That is the first file marked primary, or the first file when none is.
 
@@ -89,6 +98,7 @@ The reply says:
 - why you picked each version, and which are the server's
 - the weakest pairings, those least likely to work together, and what to try first if one fails
 - what is left out, and why
+- each starting setting, and why a Mac needs it
 - the command to try the set, in a block of its own
 
 ```sh

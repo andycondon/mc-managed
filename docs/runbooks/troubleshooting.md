@@ -787,6 +787,9 @@ item … has the project …, which isn't a name or an ID on Modrinth
 … has the fileName …, which isn't a plain file name
 … has the same fileName as another …
 what is left out needs both a project and a why
+starting setting … has the path …, which isn't a plain path inside the game's config folder
+… is in the starting settings twice
+the starting setting … has no text
 ```
 
 **Means:** The set's file has a mistake or can't be read, so the set can't be used. When the message says on this Mac,

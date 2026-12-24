@@ -25,6 +25,7 @@ func followed() (pack.Set, pack.Running, *packtest.Modrinth) {
 			{Kind: pack.Mod, Project: "P7dR8mSH", Version: pack.ServerVersion},
 			{Kind: pack.Mod, Project: "lithium", Version: "liSet001", SHA512: hash, FileName: "lithium.jar"},
 		},
+		StartingSettings: []pack.Setting{{Path: "mod.toml", Text: "on = false"}},
 	}
 	server := pack.Running{Minecraft: "1.21.11", FabricLoader: "0.19.0", Mods: []string{"svOnly01", "liNew001", "apiNew01", "dhNew001"}}
 	modrinth := &packtest.Modrinth{}
@@ -47,6 +48,7 @@ func matched(set pack.Set, loader, horizons, api string) pack.Want {
 			{Kind: pack.Mod, Project: "P7dR8mSH", Version: api},
 			set.Items[2],
 		},
+		StartingSettings: set.StartingSettings,
 	}
 }
 
