@@ -5,9 +5,7 @@
 package config
 
 import (
-	"errors"
 	"fmt"
-	"net/netip"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -17,11 +15,7 @@ import (
 	"unicode"
 
 	"github.com/andycondon/mc-managed/internal/duration"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
 )
-
-// PlayOnlyKey is the setting that says a Mac is set up only to play.
-const PlayOnlyKey = "play-only"
 
 // Config is every setting, read and checked. Only Values.Config makes one.
 type Config struct {
@@ -36,10 +30,6 @@ type Config struct {
 	OffsiteStore    string        // where the offsite store is, as restic takes it
 	OffsiteStoreID  string        // the ID the offsite store must have
 	CopyInterval    time.Duration // how old the newest offsite copy may be before another is due
-	Pack            string        // the pack launch starts when none is named, or ""
-	GameAddress     string        // the server's game address, as a player types it, or ""
-	GameMemory      int           // the most memory launch gives the game, in MiB, or 0
-	PlayOnly        bool          // whether this Mac only plays, and isn't the owner's
 }
 
 // OffsiteFolder returns the offsite store's folder, or "" when it isn't a folder on this
@@ -57,10 +47,6 @@ type Setting struct {
 	Key     string // its name, in the config file and on the command line
 	About   string // what it is; the word in backquotes stands for its value in help
 	Default string // the value when it isn't set, or "" when there is none
-	// Optional is that the setting may be left unset on the owner's Mac though
-	// it has no default. Config then has its zero value.
-	Optional bool
-	ToPlay   bool // a Mac set up only to play has to have this setting
 
 	// read checks a value and puts it in c. Its error is what is wrong with
 	// the value, worded to follow the setting's name.
@@ -82,28 +68,7 @@ func Settings() []Setting {
 		{Key: "offsite-store", About: "the `location` of the offsite store, as restic takes it; it is shown in full, so leave out any password", read: readOffsiteStore},
 		{Key: "offsite-store-id", About: "the `ID` the offsite store must have", read: readOffsiteStoreID},
 		{Key: "copy-interval", About: "the `age` of the newest offsite copy at which another is due", Default: "1d", read: readCopyInterval},
-		{Key: "pack", About: "the `pack` that launch starts when none is named; only launch needs it", Optional: true, ToPlay: true, read: readPack},
-		{Key: "game-address", About: "the server's game `address`, as a player types it in Minecraft; only launch needs it", Optional: true, ToPlay: true, read: readGameAddress},
-		{Key: "game-memory", About: "the `amount` of memory the game may use, like 6G or 6144M; only launch needs it, and without it Prism Launcher's own setting counts", Optional: true, read: readGameMemory},
-		{Key: PlayOnlyKey, About: "set this machine up only to play: no hourly job, and only what launch needs has to be set", Default: "false", read: readPlayOnly},
 	}
-}
-
-// check reads value into c, and names the setting when the value is bad.
-func (s Setting) check(c *Config, value string) error {
-	var err error
-	switch {
-	case value == "":
-		err = errors.New("is empty")
-	case strings.TrimSpace(value) != value || strings.ContainsFunc(value, unicode.IsControl):
-		err = fmt.Errorf("is %q, which starts or ends with a space, or has a line break or control character", value)
-	default:
-		err = s.read(c, value)
-	}
-	if err != nil {
-		return fmt.Errorf("%s %w", s.Key, err)
-	}
-	return nil
 }
 
 func readSSHName(c *Config, value string) error {
@@ -222,94 +187,6 @@ func readCopyInterval(c *Config, value string) error {
 	}
 	c.CopyInterval = interval
 	return nil
-}
-
-func readPack(c *Config, value string) error {
-	if !pack.IsName(value) {
-		return fmt.Errorf("is %q, which isn't a pack's name: use a name with no / in it, no space at either end, and no - or . at its start", value)
-	}
-	c.Pack = value
-	return nil
-}
-
-var hostShape = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*$`)
-
-// The address is passed to another program as an argument, so its host can't
-// start with -.
-func readGameAddress(c *Config, value string) error {
-	if !isGameAddress(value) {
-		return fmt.Errorf("is %q, which isn't a server's address: write it like play.example.com, 192.0.2.7:25565 or [2001:db8::7]:25565", value)
-	}
-	c.GameAddress = value
-	return nil
-}
-
-// The limits of the game's memory, in MiB. The upper one is there to catch a slip
-// such as 6144G.
-const (
-	minGameMemory = 1024
-	maxGameMemory = 64 * 1024
-)
-
-// memoryShape is how the compose file writes the server's memory.
-var memoryShape = regexp.MustCompile(`^([0-9]+)([GM])$`)
-
-func readGameMemory(c *Config, value string) error {
-	var number int
-	var err error
-	parts := memoryShape.FindStringSubmatch(value)
-	if parts != nil {
-		number, err = strconv.Atoi(parts[1])
-	}
-	if parts == nil || err != nil {
-		return fmt.Errorf("is %q, which isn't an amount of memory: write it like 6G or 6144M", value)
-	}
-	unit := 1
-	if parts[2] == "G" {
-		unit = 1024
-	}
-	// The division comes first, so a huge number can't wrap around.
-	if number > maxGameMemory/unit || number*unit < minGameMemory {
-		return fmt.Errorf("is %q: use 1G to 64G", value)
-	}
-	c.GameMemory = number * unit
-	return nil
-}
-
-func readPlayOnly(c *Config, value string) error {
-	if value != "true" && value != "false" {
-		return fmt.Errorf("is %q, which isn't true or false", value)
-	}
-	c.PlayOnly = value == "true"
-	return nil
-}
-
-// isGameAddress takes a host name, an IPv4 address or an IPv6 address in square
-// brackets, each with or without a port.
-func isGameAddress(value string) bool {
-	if strings.ContainsFunc(value, unicode.IsSpace) || strings.Contains(value, "/") {
-		return false
-	}
-	var port string
-	var hasPort bool
-	if rest, bracketed := strings.CutPrefix(value, "["); bracketed {
-		host, after, closed := strings.Cut(rest, "]")
-		ip, err := netip.ParseAddr(host)
-		if !closed || err != nil || !ip.Is6() {
-			return false
-		}
-		port, hasPort = strings.CutPrefix(after, ":")
-		if !hasPort {
-			return after == ""
-		}
-	} else {
-		var host string
-		host, port, hasPort = strings.Cut(value, ":")
-		if !hostShape.MatchString(host) {
-			return false
-		}
-	}
-	return !hasPort || isPort(port)
 }
 
 func isPort(value string) bool {

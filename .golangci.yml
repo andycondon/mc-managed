@@ -15,19 +15,23 @@ linters:
     depguard:
       # Paths start at ${base-path}, the folder holding this file.
       rules:
-        # The two programs meet only in the messages of internal/wire and the
+        # The three programs meet only in the messages of internal/wire and the
         # other packages directly under internal/.
-        guard-without-mcsctl:
+        guard-without-others:
           list-mode: lax
           files:
             - "${base-path}/cmd/mcs-guard/**"
             - "${base-path}/internal/guard/**"
           deny:
             - pkg: "github.com/andycondon/mc-managed/internal/mcsctl$"
-              desc: &apart "mcs-guard and mcsctl don't use each other's code: put what both need in a package directly under internal/, as internal/wire is"
+              desc: &apart "mcs-guard, mcsctl and mcplay don't use each other's code: put what more than one needs in a package directly under internal/, as internal/wire is"
             - pkg: "github.com/andycondon/mc-managed/internal/mcsctl/"
               desc: *apart
-        mcsctl-without-guard:
+            - pkg: "github.com/andycondon/mc-managed/internal/mcplay$"
+              desc: *apart
+            - pkg: "github.com/andycondon/mc-managed/internal/mcplay/"
+              desc: *apart
+        mcsctl-without-others:
           list-mode: lax
           files:
             - "${base-path}/cmd/mcsctl/**"
@@ -37,21 +41,44 @@ linters:
               desc: *apart
             - pkg: "github.com/andycondon/mc-managed/internal/guard/"
               desc: *apart
-        # Or one program would reach the other's code through a shared package.
+            - pkg: "github.com/andycondon/mc-managed/internal/mcplay$"
+              desc: *apart
+            - pkg: "github.com/andycondon/mc-managed/internal/mcplay/"
+              desc: *apart
+        mcplay-without-others:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/mcplay/**"
+            - "${base-path}/internal/mcplay/**"
+          deny:
+            - pkg: "github.com/andycondon/mc-managed/internal/guard$"
+              desc: *apart
+            - pkg: "github.com/andycondon/mc-managed/internal/guard/"
+              desc: *apart
+            - pkg: "github.com/andycondon/mc-managed/internal/mcsctl$"
+              desc: *apart
+            - pkg: "github.com/andycondon/mc-managed/internal/mcsctl/"
+              desc: *apart
+        # Or one program would reach another's code through a shared package.
         shared-without-programs:
           list-mode: lax
           files:
             - "${base-path}/internal/**"
             - "!${base-path}/internal/guard/**"
             - "!${base-path}/internal/mcsctl/**"
+            - "!${base-path}/internal/mcplay/**"
           deny:
             - pkg: "github.com/andycondon/mc-managed/internal/guard$"
-              desc: &shared "a package that both programs may use can't use the code of either"
+              desc: &shared "a package that more than one program may use can't use the code of any program"
             - pkg: "github.com/andycondon/mc-managed/internal/guard/"
               desc: *shared
             - pkg: "github.com/andycondon/mc-managed/internal/mcsctl$"
               desc: *shared
             - pkg: "github.com/andycondon/mc-managed/internal/mcsctl/"
+              desc: *shared
+            - pkg: "github.com/andycondon/mc-managed/internal/mcplay$"
+              desc: *shared
+            - pkg: "github.com/andycondon/mc-managed/internal/mcplay/"
               desc: *shared
         # internal/cli knows nothing about the programs that use it.
         cli-std-and-suggest-only:

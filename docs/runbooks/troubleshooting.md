@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Each warning and failure that `mcs-guard` or `mcsctl` can report, what it means and what to do. Run
+Each warning and failure that `mcs-guard`, `mcsctl` or `mcplay` can report, what it means and what to do. Run
 `mcsctl status` to see how the server is and what needs attention.
 
 To look a message up, search this page for its fixed words. A `…` stands for what changes,
@@ -361,9 +361,12 @@ it has no body
 **Means:** One of the files that carry what happened is missing, damaged or newer than the
 program that reads it.
 
-**Do:** When a program needs updating, update it. Otherwise check the named folder's
-permissions and free disk, and run the job again. A missing copy record appears after the next
-offsite copy.
+**Do:** When `mcplay` or `mcsctl` said that it needs updating, run `mcplay update` or
+`mcsctl update`, for the one that said it. When `mcs-guard` said it, in a job on the server, put the
+newer image's `image:` line in the compose file, commit and push. That line comes from step 4 of
+[Keys, secrets and the image](setup-server.md#keys-secrets-and-the-image). Otherwise check the named
+folder's permissions and free disk, and run the job again. A missing copy record appears after the
+next offsite copy.
 
 ### The join message wasn't updated
 
@@ -710,15 +713,15 @@ it has no data version
 ### There is no set for a launch to use
 
 ```text
-this Mac has no pack called …: add a set's file that you were sent with `mcsctl add-set`, or make one as … says…
+this Mac has no pack called …: add a set's file that you were sent with `mcplay add`, or make one as … says…
 … has no set for Minecraft …, which the server runs, so the game wasn't started. It is time to make one: follow …
 ```
 
 **Means:** A launch found nothing it could start the game with, and changed nothing.
 
-**Do:** For a set's file that you were sent, add it with `mcsctl add-set`. Otherwise, for a
-missing set or pack, follow [`docs/runbooks/client-packs.md`](client-packs.md), which goes as far as
-adding the file.
+**Do:** For a set's file that you were sent, add it with `mcplay add`. Otherwise, for a
+missing set or pack, follow [`docs/runbooks/client-packs.md`](client-packs.md), which goes on to the
+game starting and the other Macs.
 
 ### There is no set to try
 
@@ -727,7 +730,7 @@ it names no file
 … can't be tried: …
 ```
 
-**Means:** `mcsctl launch --try` was given no file, or a file it can't use, and nothing was changed.
+**Means:** `mcplay --try` was given no file, or a file it can't use, and nothing was changed.
 
 **Do:** Give `--try` the path of the set's file, written by [`docs/runbooks/client-packs.md`](client-packs.md).
 When the file can't be tried, what follows says why: a file that isn't there needs writing, a pack's name has no
@@ -745,7 +748,7 @@ the server doesn't answer, so this uses the versions that are the set's own: …
 the server doesn't answer, and … was never launched here: launch it once while the server answers
 ```
 
-**Means:** `mcsctl` asked the game at this Mac's game address which versions the server runs, and got no answer, or
+**Means:** `mcplay` asked the game at this Mac's game address which versions the server runs, and got no answer, or
 one whose Minecraft version can't be read. The server may be off, starting, or held for a release or an undo, or the
 address may be wrong. A launch then starts the game unchanged, as the last launch left it. A pack that was never
 launched on this Mac has nothing to start, so the launch stops. A try starts the set in its file with the versions
@@ -758,14 +761,16 @@ read, check the address.
 ### A launch lacks a pack or a game address
 
 ```text
-no pack is named: name one, as in `mcsctl launch <pack>`, or set this Mac's own with `mcsctl config set pack <name>`
-this Mac has no game address to join: set it with `mcsctl config set game-address <address>`
+no pack is named: name one, as in `mcplay <pack>`, or set this Mac's own with `mcplay config set pack <name>`
+this Mac has no game address to join: set it with `mcplay config set game-address <address>`
 ```
 
-**Means:** `mcsctl launch` doesn't know which pack to start, or where the server is, and changed nothing.
+**Means:** `mcplay` doesn't know which pack to start, or where the server is, and changed nothing. About the
+address, it means that `mcplay` couldn't ask for it: nobody could type one, or the answers ended.
 
-**Do:** Name the pack, or set it with `mcsctl config set pack <name>`. Set the address players type in Minecraft
-with `mcsctl config set game-address <address>`.
+**Do:** Name the pack, or set it with `mcplay config set pack <name>`. For the address, run `mcplay` in a Terminal
+window and type what players type in Minecraft, or set it with `mcplay config set game-address <address>`. That
+command also puts right a wrong address typed at the first start.
 
 ### A pack's set can't be used
 
@@ -793,12 +798,12 @@ the starting setting … has no text
 ```
 
 **Means:** The set's file has a mistake or can't be read, so the set can't be used. When the message says on this Mac,
-it is the one in `mcsctl`'s own folder, under `packs`, which is what a launch reads. A file given to `--try` is named
+it is the one in `mcplay`'s own folder, under `packs`, which is what `mcplay` reads. A file given to `--try` is named
 in the message that says it can't be tried. The packs on this Mac can't be read when that folder, or a folder in it,
-can't be: a launch reads it, and so does a release, for its warning.
+can't be: `mcplay` reads it. A release reads the same folder for its warning, and says the same when it can't.
 
-**Do:** On this Mac, add a set file that is right with `mcsctl add-set`: a corrected one from the agent, or from
-whoever sent it. Or put right what the message says about the folder. Update `mcsctl` when the message says
+**Do:** On this Mac, add a set file that is right with `mcplay add`: a corrected one from the agent, or from
+whoever sent it. Or put right what the message says about the folder. Run `mcplay update` when the message says
 the program needs updating.
 
 ### A set's file can't be added
@@ -808,13 +813,17 @@ the program needs updating.
 … isn't a pack's name: use a name with no / in it, no space at either end, and no - or . at its start
 there is already a pack called …, and a Mac's disk takes … as the same folder: use the name it has
 there is already a file … for a version that differs from … only in capitals: when … is the right one, remove that file and add this one again
+… can't be a pack's name, because mcplay has a command of that name: add the set to a pack with another name
+the file may need a newer mcplay: run `mcplay update` and add it again
 ```
 
 **Means:** Nothing was added, and the pack's sets are as they were. The rest of the message says what is wrong: with the
 file, with the set in it (as under "A pack's set can't be used"), with the pack's name, or with a file that is there
 already.
 
-**Do:** Put right what the message says and add the file again. When the set in it has a mistake, ask whoever sent the
+**Do:** When the message says that the file may need a newer `mcplay`, run `mcplay update` and add the file again. When
+`mcplay` is already the newest, ask whoever sent the file for a corrected one. Otherwise put right what the message says
+and add the file again. When the set in it has a mistake, ask whoever sent the
 file for a corrected one. When a file there differs only in capitals, remove it if the version in the sent file is the
 right one.
 
@@ -837,7 +846,7 @@ isn't held, put right what the rest of the message says, as under
 ["A pack's set can't be used"](#a-packs-set-cant-be-used), and run the release again, or answer `y` if the packs can
 wait.
 
-When the game is held, don't answer no: the game stays down, and `mcsctl launch` gets no answer from it, so it starts
+When the game is held, don't answer no: the game stays down, and `mcplay` gets no answer from it, so it starts
 a game as it was last left, or stops for one never launched there. Answer `y`, so that the release finishes and the
 game comes back. Then make the sets, by ["Make the set"](client-packs.md#make-the-set).
 
@@ -854,20 +863,20 @@ didn't say which mods the server's versions are of, or the set shares a mod that
 **Do:** For the first, launch again once Modrinth answers. For the second, it depends on where the set came from.
 After a try, nothing was added: give the message to the agent, and try the file it gives next, by
 [When the try fails](client-packs.md#when-the-try-fails). For a set that was added, get a corrected file from the
-agent, in which the mod has a version. Try it, add it with `mcsctl add-set` and
+agent, in which the mod has a version. Try it, add it with `mcplay add` and
 [send it to the other Macs](client-packs.md#send-it-to-the-other-macs) that play the pack.
 
 ### The server gives no versions that can be read
 
 ```text
-the server gives no versions mcsctl can read, so this uses the ones the set was picked against
+the server gives no versions mcplay can read, so this uses the ones the set was picked against
 ```
 
-**Means:** The server answered, but its answer doesn't list the versions it runs in a form that `mcsctl` knows. The
+**Means:** The server answered, but its answer doesn't list the versions it runs in a form that `mcplay` knows. The
 launch goes on, with the Fabric loader and shared mods that the set was picked against.
 
 **Do:** Nothing, when the game joins. When it doesn't, check that the server's description gives its versions, and
-update `mcsctl`. The owner's next release writes the versions line.
+run `mcplay update`. The owner's next release writes the versions line.
 
 ### A file of the set can't be had or trusted
 
@@ -887,14 +896,14 @@ was changed.
 
 **Do:** Launch again once Modrinth answers; that also gets a file that didn't match its hash afresh. When the
 message comes back, get a mended file from the agent: with another version or the right sha512, or without one of
-the two items that would be one file. Try it, add it with `mcsctl add-set` and
+the two items that would be one file. Try it, add it with `mcplay add` and
 [send it to the other Macs](client-packs.md#send-it-to-the-other-macs) that play the pack.
 
 ### A file or an instance is in the way
 
 ```text
-… is in the way: mcsctl didn't install it, and the set of … has a file of that name. Move or rename yours, then launch again
-… is in the way: mcsctl didn't make that instance, so it isn't changed. Rename or remove its folder, then launch again
+… is in the way: mcplay didn't install it, and the set of … has a file of that name. Move or rename yours, then launch again
+… is in the way: mcplay didn't make that instance, so it isn't changed. Rename or remove its folder, then launch again
 ```
 
 **Means:** Something of your own is where a launch would put its own, so the game was left as it was.
@@ -921,17 +930,17 @@ Prism Launcher's folder can't be read
 Prism Launcher's instance can't be looked for
 Prism Launcher's instance can't be made
 Prism Launcher's file … can't be used
-it is in format …, and mcsctl knows only 1.2 and 1.3
-it is in format …, and mcsctl knows only format 1
-mcsctl's record of the instance, …, can't be read
+it is in format …, and mcplay knows only 1.2 and 1.3
+it is in format …, and mcplay knows only format 1
+mcplay's record of the instance, …, can't be read
 the instance of … can't be copied
 … is neither a file nor a folder
 … is a link that leads back into a folder that is being copied: remove it, then launch again
 ```
 
-**Means:** `mcsctl` can't find, read or write what Prism Launcher keeps, or its own record in the instance.
+**Means:** `mcplay` can't find, read or write what Prism Launcher keeps, or its own record in the instance.
 
-**Do:** Install Prism Launcher, open it once and sign in when it has no folder. Update `mcsctl` for a format it
+**Do:** Install Prism Launcher, open it once and sign in when it has no folder. Run `mcplay update` for a format it
 doesn't know. Otherwise check the file or folder named. When the record or an instance's file is damaged,
 rename the instance's folder, launch again to make a new one, and copy your worlds and settings across.
 When a first try can't copy the everyday instance, put right what the message names, such as a full disk or a
@@ -940,11 +949,11 @@ link in the instance's folder, and try again.
 ### It can't be told which programs are running
 
 ```text
-mcsctl can't tell which programs are running
+mcplay can't tell which programs are running
 ps failed with exit code …
 ```
 
-**Means:** `mcsctl` asks `ps` whether the game or Prism Launcher is running, and got no answer, so it didn't go on.
+**Means:** `mcplay` asks `ps` whether the game or Prism Launcher is running, and got no answer, so it didn't go on.
 
 **Do:** Launch again. When it keeps failing, run `ps -axww` in Terminal to see what it says.
 
@@ -967,7 +976,7 @@ Prism Launcher can't be opened, so install it and launch again
 open failed with exit code …
 ```
 
-**Means:** `mcsctl` asked Prism Launcher to start the game, or tried to, and saw no game running.
+**Means:** `mcplay` asked Prism Launcher to start the game, or tried to, and saw no game running.
 
 **Do:** Look at Prism Launcher's window, sign in to Microsoft there if it asks, and let it finish a download,
 then launch again. Install Prism Launcher when it can't be opened.
@@ -1026,14 +1035,15 @@ is …, which isn't text: put it in double quotes
 is a link that leads to no file; remove it, or point it at a file that is there
 ```
 
-**Means:** `mcsctl` couldn't read its config file.
+**Means:** `mcsctl` or `mcplay` couldn't read its config file.
 
-**Do:** Run `mcsctl install` when there is none. Otherwise mend the file that the message names: the message gives the line, and the setting when it can. Mend that line, with the value in double quotes and a comma between settings.
+**Do:** For `mcsctl`, run `mcsctl install` when there is none. Otherwise mend the file that the message names: the message gives the line, and the setting when it can. Mend that line, with the value in double quotes and a comma between settings. When the message says a key isn't a setting, take its line out of the file. For `mcsctl` that may be `pack`, `game-address` or `game-memory`, which `mcplay` keeps now: `mcplay config set <key> <value>` sets them there.
 
-### A setting of mcsctl is wrong
+### A setting of mcsctl or mcplay is wrong
 
 ```text
 the config needs putting right, with `mcsctl config set <key> <value>` or in
+the config needs putting right, with `mcplay config set <key> <value>` or in
 is empty
 is …, which starts or ends with a space, or has a line break or control character
 is …, which isn't an ssh name: it can't have a space or start with -
@@ -1048,39 +1058,27 @@ is …, which is neither a folder's full path nor a restic location with its kin
 is …, which isn't a length of time: write it like 1d or 36h
 is …: use 1h to 30d
 is …, which isn't a pack's name: use a name with no / in it, no space at either end, and no - or . at its start
+pack is …, which can't be a pack's name, because mcplay has a command of that name: use another name
 is …, which isn't a server's address: write it like play.example.com, 192.0.2.7:25565 or [2001:db8::7]:25565
 is …, which isn't an amount of memory: write it like 6G or 6144M
 is …: use 1G to 64G
-is …, which isn't true or false
 ```
 
 **Means:** The setting named before these words is wrong.
 
-**Do:** Set it with `mcsctl config set <key> <value>`.
-
-### This Mac is set up only to play
-
-```text
-this Mac is set up only to play, so it doesn't run the owner's commands
-```
-
-**Means:** `release`, `undo`, `backup`, `status` and `watch` are the owner's commands, and this Mac is set up only to play.
-
-**Do:** Run the command on the owner's Mac. If this is the owner's Mac, run `mcsctl install --play-only=false` there.
+**Do:** Set it with `mcsctl config set <key> <value>`, or with `mcplay config set <key> <value>` when it is a setting of `mcplay`.
 
 ### mcsctl install didn't finish
 
 ```text
 nothing was written
 nothing was written; give each setting as a flag, such as --ssh-name <name>
-nothing was written; give each setting as a flag, such as --pack <pack>
-nothing was written, so play-only is as it was; give a setting that isn't set as a flag in the same command, and change a bad value already in the config with `mcsctl config set <key> <value>`, since a flag doesn't replace it
 the config is written, but the hourly watch isn't set up; run mcsctl install again once this is put right
 ```
 
 **Means:** The message says whether the config was written.
 
-**Do:** Put the cause right and run `mcsctl install` again, with `--play-only` or `--play-only=false` if you gave it.
+**Do:** Put the cause right and run `mcsctl install` again.
 
 ### The API key is missing or wrong
 
@@ -1107,28 +1105,46 @@ the hourly job can't be loaded: launchctl bootstrap failed with exit code
 
 **Do:** Put right what the message says, such as a folder's permissions, and run `mcsctl install` again.
 
-### The hourly watch can't be taken away
-
-```text
-the hourly job can't be taken away
-the hourly job can't be taken away: launchctl bootout failed with exit code
-the hourly job's file can't be removed
-the config is written, but this Mac may still have the hourly job; run mcsctl install again once this is put right
-the config is written, but this Mac may still have the hourly job; run `mcsctl config set play-only true` again once this is put right
-```
-
-**Means:** This Mac may still have the job that runs `mcsctl watch` each hour, or its file. A Mac set up only to play shouldn't.
-
-**Do:** Put right what the message says, such as a folder's permissions, and run the same command again.
-
 ### The watch couldn't keep its records
 
 ```text
 the last report, in …, can't be read
 the report wasn't kept for next time
 the log couldn't be cut down
+the update wasn't kept for status to tell of
+the last update, in …, can't be read
 ```
 
-**Means:** `mcsctl` couldn't read or write its own report or log.
+**Means:** `mcsctl` couldn't read or write its own records or log.
 
-**Do:** Check the permissions and free disk of the folder named. A report is kept again at the next good run.
+**Do:** Check the permissions and free disk of the folder named. A report is kept again at the next good run. An update that wasn't kept, or can't be read, is in place all the same: only `mcsctl status` doesn't tell of it, and `mcsctl --version` shows the version. A damaged file of the last update makes `mcsctl status` warn at every run until the next update writes it again. Deleting the file the message names stops that, and loses only what `mcsctl status` tells of the last update.
+
+## Updating mcplay and mcsctl
+
+### The program couldn't be updated
+
+```text
+not updated, so … is as it was
+this … (…) was built from the code by hand, so it isn't updated. To get the released one, paste this line into a terminal
+curl -fsSL …/install-….sh | sh
+can't tell which file is running
+couldn't look for the newest release
+there is no release yet
+… answered …, not with where the newest release is
+… didn't say which release is the newest
+couldn't reach
+… didn't answer in time
+couldn't download the checksums of release
+release … doesn't have one checksum for
+couldn't download … of release
+the download stopped partway
+… answered with too much
+the download of … doesn't match the release's checksum
+couldn't put the new … in place
+couldn't look for a new version of mcplay, so this start goes on with …
+the new mcplay couldn't be started, so this start goes on with …
+```
+
+**Means:** `mcplay update`, `mcsctl update`, the hourly job's update of `mcsctl` or a start of a game with `mcplay` changed nothing, and the program is as it was. A start of a game updates `mcplay` first: it says that it is downloading the new version, and when the look or the update fails it goes on with the version that is there. When the new version is in place and only couldn't be started, this start goes on with the old one and the next start is the new one. Either this copy was built from the code by hand, which isn't updated, or the newest release couldn't be found, downloaded, checked or put in place. The words after the last colon say why. A start that couldn't look for a new version doesn't say why, and `mcplay update` does.
+
+**Do:** For a copy built by hand, paste the install line from the message to get the released one. For a network or download failure, try again later. When the program couldn't be put in place, make its folder writable. To update again, run `mcplay update` or `mcsctl update`, whichever failed. The hourly job says this in `watch.log`, as a warning, does its other work, and tries again at its next run. A start of a game needs nothing done first: play, and the next start tries again. A start gives the download 30 seconds, and `mcplay update` allows a slow one more time.

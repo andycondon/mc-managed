@@ -158,10 +158,13 @@ func TestThereIsARunbookForEachActivity(t *testing.T) {
 			"restic init --insecure-no-password -r <offsite-store>", "--copy-chunker-params",
 			"age", "sops", "Doco-CD", ".doco-cd.yaml", "cd.doco.job.schedule",
 		},
-		"setup-mac":           {"mcsctl install", "doco-cd-api-key", "sops", "launchctl bootout"},
-		"setup-play-only-mac": {"mcsctl install --play-only", "mcsctl add-set <pack> <set-file>", "mcsctl launch", "client-packs.md"},
-		"rolling-secrets":     {"make roll-secret", "RCON_PASSWORD", "DOCO_CD_API_KEY", "doco-cd-api-key", "sops updatekeys"},
-		"lost-host":           {"replicas", "restic copy", "MCS_STORE_ID", "restore.md"},
+		"setup-mac": {"mcsctl install", "doco-cd-api-key", "sops", "launchctl bootout"},
+		"setup-play-only-mac": {
+			"install-mcplay.sh", "mcplay add <pack> <set-file>", "\n   mcplay\n",
+			"client-packs.md",
+		},
+		"rolling-secrets": {"make roll-secret", "RCON_PASSWORD", "DOCO_CD_API_KEY", "doco-cd-api-key", "sops updatekeys"},
+		"lost-host":       {"replicas", "restic copy", "MCS_STORE_ID", "restore.md"},
 	}
 	for name, words := range needs {
 		t.Run(name, func(t *testing.T) {

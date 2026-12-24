@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -234,4 +235,30 @@ func TestStatusWarnsWhenTheLastReportCannotBeRead(t *testing.T) {
 	}
 	o.server.Err = nil
 	o.status(0) // a new one takes its place
+}
+
+func TestStatusSaysNothingOfAnOlderUpdate(t *testing.T) {
+	o := ready(t)
+	if err := writeLastUpdate(o.places.LastUpdate, lastUpdate{From: "0.1.0", To: "0.2.0", At: at(21, 3)}); err != nil {
+		t.Fatal(err)
+	}
+	// As after `mcsctl update` brought a newer one still.
+	o.self.Version = "0.3.0"
+	golden(t, "status-well.txt", o.status(0))
+}
+
+func TestStatusOnlyWarnsOfAnUpdateItCannotRead(t *testing.T) {
+	o := ready(t)
+	if err := os.MkdirAll(filepath.Dir(o.places.LastUpdate), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.places.LastUpdate, []byte("not a record"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := o.run("status")
+	want := "mcsctl: warning: the last update, in " + o.places.LastUpdate + ", can't be read: "
+	if code != 0 || !strings.HasPrefix(stderr, want) {
+		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
+	}
+	golden(t, "status-well.txt", stdout)
 }

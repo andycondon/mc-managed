@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "body": {
+    "at": "2026-12-22T21:39:00Z",
+    "game": "up",
+    "world": {
+      "version": {
+        "name": "1.21.11",
+        "dataVersion": 4671
+      }
+    },
+    "snapshots": [
+      {
+        "id": "1f0c2d3e",
+        "time": "2026-12-21T03:30:00Z",
+        "version": {
+          "name": "1.21.11",
+          "dataVersion": 4671
+        },
+        "release": "1.21.11-20261201-1530",
+        "protected": true,
+        "protectedOn": "2026-12-21T00:00:00Z"
+      },
+      {
+        "id": "9a8b7c6d",
+        "time": "2026-12-22T03:30:00Z",
+        "version": {
+          "name": "1.21.11",
+          "dataVersion": 4671
+        },
+        "release": "1.21.11-20261221-1530",
+        "protected": false
+      },
+      {
+        "id": "new",
+        "time": "2026-12-22T21:37:00Z",
+        "version": {
+          "name": "1.21.11",
+          "dataVersion": 4671
+        },
+        "release": "1.21.11-20261221-1530",
+        "protected": false
+      }
+    ],
+    "lastRun": {
+      "backup": {
+        "at": "2026-12-22T21:35:00Z",
+        "outcome": "done",
+        "backup": "new"
+      },
+      "protect": {
+        "for": "1.21.11-20261221-1530",
+        "at": "2026-12-21T03:30:00Z",
+        "outcome": "done",
+        "backup": "1f0c2d3e"
+      }
+    },
+    "freeDisk": 412340000000,
+    "offsiteCopy": {
+      "at": "2026-12-21T14:30:00Z",
+      "backupAt": "2026-12-21T03:30:00Z"
+    }
+  }
+}

@@ -1,16 +1,13 @@
-// Package files is where mcsctl keeps its files on the owner's machine, and how
-// it replaces one. What is in each file is for the package that owns it to say.
+// Package files is where mcsctl keeps its files on the owner's machine. What is in
+// each file is for the package that owns it to say.
 package files
 
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"github.com/andycondon/mc-managed/internal/atomicfile"
 )
 
 // Places are mcsctl's files. Each holds one kind of thing, so that the owner can
@@ -18,9 +15,9 @@ import (
 type Places struct {
 	Config     string // the owner's settings; only `install` and `config set` write it
 	LastReport string // the last report from the host, a record mcsctl writes as it works
+	LastUpdate string // the last update that watch made, a record mcsctl writes
 	APIKey     string // Doco-CD's API key, a secret the owner puts there; mcsctl never writes it
 	Log        string // the hourly watch's log, which launchd writes; mcsctl only cuts it down
-	Packs      string // the folder of each pack's sets, one file for each Minecraft version
 }
 
 // In returns the places in mcsctl's own folder. It touches no file.
@@ -28,23 +25,10 @@ func In(folder string) Places {
 	return Places{
 		Config:     filepath.Join(folder, "config.json"),
 		LastReport: filepath.Join(folder, "records", "last-report.json"),
+		LastUpdate: filepath.Join(folder, "records", "last-update.json"),
 		APIKey:     filepath.Join(folder, "doco-cd-api-key"),
 		Log:        filepath.Join(folder, "watch.log"),
-		Packs:      filepath.Join(folder, "packs"),
 	}
-}
-
-// Replace writes a file as atomicfile.Write does. When path is a link to a file, as
-// in a dotfiles folder, that file is replaced and the link stays. A link that leads
-// to no file is refused, and left as it is.
-func Replace(path string, data []byte) error {
-	linked, err := filepath.EvalSymlinks(path)
-	if err == nil {
-		path = linked
-	} else if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("%s is a link that leads to no file; remove it, or point it at a file that is there: %w", path, err)
-	}
-	return atomicfile.Write(path, data)
 }
 
 // KeepNewest cuts a log down when it is larger than most bytes, leaving only the

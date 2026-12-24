@@ -20,8 +20,8 @@ import (
 
 	"github.com/andycondon/mc-managed/internal/listping"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/pack"
 	"github.com/andycondon/mc-managed/internal/slowtest"
 	"github.com/andycondon/mc-managed/internal/wire"
 )

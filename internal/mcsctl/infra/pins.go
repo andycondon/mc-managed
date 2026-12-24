@@ -12,8 +12,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/pack"
 )
 
 // Release returns the release that the game's compose file pins, as last committed

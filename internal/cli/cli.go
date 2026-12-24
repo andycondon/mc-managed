@@ -1,9 +1,10 @@
-// Package cli runs a program made of commands: it parses flags and
+// Package cli runs a program made of commands, and of a main thing it may do
+// without one: it parses flags and
 // arguments, prints help generated from the commands' definitions, and turns
 // a command's error into a message and an exit code.
 //
-// mcs-guard and mcsctl both use it. It knows nothing about either, and imports
-// only the standard library and package suggest. If a program ever needs nested
+// This module's programs use it. It knows nothing about any of them, and
+// imports only the standard library and package suggest. If a program ever needs nested
 // commands, shell completion or flags read from the environment, use
 // github.com/urfave/cli rather than grow this.
 //
@@ -28,6 +29,11 @@ type App struct {
 	Summary  string // what the program does, shown at the top of its help
 	Footer   string // shown after the list of commands, such as notes on configuration
 	Commands []*Command
+	// Main is what the program does when no command is named: it runs with all
+	// the arguments unless the first one is a command's name, --version or
+	// --help. It has no Name. nil means the program does nothing without a
+	// command.
+	Main *Command
 	// NeedsCommand makes a run without a command a mistake, not a call for help. It
 	// is for a program that other programs start, which read only its exit code.
 	NeedsCommand bool
@@ -108,6 +114,9 @@ func Envf(format string, args ...any) error {
 // stderr.
 func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 	env := &Env{Stdout: stdout, Stderr: stderr, app: a.Name}
+	if a.runsMain(args) {
+		return a.exit(env, "", a.Main.run(a, env, args))
+	}
 	fs := quietFlags(a.Name)
 	version := fs.Bool("version", false, "print the version and exit")
 	switch err := fs.Parse(args); {
@@ -133,12 +142,29 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 	return a.exit(env, c.Name, c.run(a, env, fs.Args()[1:]))
 }
 
+// runsMain reports whether args are for Main: it is set, and the first of
+// them is neither a command's name nor one of the app's own flags.
+func (a *App) runsMain(args []string) bool {
+	if a.Main == nil {
+		return false
+	}
+	if len(args) == 0 {
+		return true
+	}
+	own := []string{"--version", "-version", "--help", "-help", "-h"}
+	return a.command(args[0]) == nil && !slices.Contains(own, args[0])
+}
+
 func (c *Command) run(a *App, env *Env, args []string) error {
 	fs := quietFlags(a.Name + " " + c.Name)
 	action := c.Setup(fs)
 	rest, err := c.parse(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
-		c.help(a, env.Stdout, fs)
+		if c == a.Main {
+			a.help(env.Stdout, fs)
+		} else {
+			c.help(a, env.Stdout, fs)
+		}
 		return nil
 	}
 	if err != nil {
@@ -149,7 +175,15 @@ func (c *Command) run(a *App, env *Env, args []string) error {
 		least--
 	}
 	if len(rest) < least || (len(rest) > len(c.Args) && !c.Variadic) {
-		return c.wrongCount(fs, len(rest))
+		name, hint := c.Name, ""
+		if c == a.Main {
+			name = a.Name
+			// A mistyped command is taken for Main's first argument.
+			if len(rest) > len(c.Args) {
+				hint = suggest.Hint(suggest.Near(rest[0], a.names()))
+			}
+		}
+		return c.wrongCount(name, fs, len(rest), hint)
 	}
 	return action(env, rest)
 }
@@ -201,30 +235,31 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func (c *Command) wrongCount(fs *flag.FlagSet, got int) error {
+// wrongCount says how many arguments the command takes, and ends with hint.
+func (c *Command) wrongCount(name string, fs *flag.FlagSet, got int, hint string) error {
 	var msg string
 	switch {
 	case len(c.Args) == 0:
-		msg = c.Name + " takes no arguments"
+		msg = name + " takes no arguments"
 	case c.Optional && c.Variadic:
-		msg = fmt.Sprintf("%s takes %d or more arguments: %s", c.Name, len(c.Args)-1, strings.Join(c.Args, ", "))
+		msg = fmt.Sprintf("%s takes %d or more arguments: %s", name, len(c.Args)-1, strings.Join(c.Args, ", "))
 	case c.Optional && len(c.Args) == 1:
-		msg = c.Name + " takes at most one " + c.Args[0]
+		msg = name + " takes at most one " + c.Args[0]
 	case c.Optional:
-		msg = fmt.Sprintf("%s takes %d or %d arguments: %s", c.Name, len(c.Args)-1, len(c.Args), strings.Join(c.Args, ", "))
+		msg = fmt.Sprintf("%s takes %d or %d arguments: %s", name, len(c.Args)-1, len(c.Args), strings.Join(c.Args, ", "))
 	case c.Variadic && len(c.Args) == 1:
-		msg = c.Name + " takes one or more " + c.Args[0]
+		msg = name + " takes one or more " + c.Args[0]
 	case c.Variadic:
-		msg = fmt.Sprintf("%s takes %d arguments, the last of them one or more: %s", c.Name, len(c.Args), strings.Join(c.Args, ", "))
+		msg = fmt.Sprintf("%s takes %d arguments, the last of them one or more: %s", name, len(c.Args), strings.Join(c.Args, ", "))
 	case len(c.Args) == 1:
-		msg = c.Name + " takes one " + c.Args[0]
+		msg = name + " takes one " + c.Args[0]
 	default:
-		msg = fmt.Sprintf("%s takes %d arguments: %s", c.Name, len(c.Args), strings.Join(c.Args, ", "))
+		msg = fmt.Sprintf("%s takes %d arguments: %s", name, len(c.Args), strings.Join(c.Args, ", "))
 	}
 	if got > len(c.Args) && !c.Variadic && takesValues(fs) {
 		msg += " (quote a value that has spaces)"
 	}
-	return &usageError{msg: msg}
+	return &usageError{msg: msg + hint}
 }
 
 // exit prints what err says, and returns the exit code for it. command is

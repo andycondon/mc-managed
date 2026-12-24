@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,8 +13,9 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/pack"
+	"github.com/andycondon/mc-managed/internal/versioned"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -77,20 +79,19 @@ func (o owner) messages() []string {
 }
 
 const (
-	held     = "mcsctl release 26.4.1: hold the game for " + newID
-	released = "mcsctl release 26.4.1: done, with the hold lifted"
-	notDone  = "mcsctl release 26.4.1: not done, so the current release comes back"
+	held        = "mcsctl release 26.4.1: hold the game for " + newID
+	releaseDone = "mcsctl release 26.4.1: done, with the hold lifted"
+	notDone     = "mcsctl release 26.4.1: not done, so the current release comes back"
 )
 
-func TestReleaseOnTheOwnersYes(t *testing.T) {
-	o := releasing(t, wire.OutcomeDone, "")
-	code, stdout, stderr := o.release("y\n", "26.4.1")
-	if code != 0 || stderr != "" {
-		t.Errorf("exit %d, stderr %q", code, stderr)
-	}
-	golden(t, "release.txt", stdout)
-	if want := []string{held, released}; !slices.Equal(o.messages(), want) {
-		t.Errorf("pushed %q, want %q", o.messages(), want)
+// released checks that one release of 26.4.1 was shown, held, run and committed:
+// what was said, its commits and pins, what was asked of the job, and the report
+// that is kept.
+func (o owner) released(stdout string) {
+	o.t.Helper()
+	golden(o.t, "release.txt", stdout)
+	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
+		o.t.Errorf("pushed %q, want %q", o.messages(), want)
 	}
 	for _, pin := range []string{
 		`MCS_RELEASE: "` + newID + `"`, `VERSION: "26.4.1"`, `MCS_DATA_VERSION: "5012"`,
@@ -100,17 +101,26 @@ func TestReleaseOnTheOwnersYes(t *testing.T) {
 		`MOTD: "Welcome to our world\nmcs1:0.20.1:dhNew001.stNew001.apiNew01"`,
 	} {
 		if !strings.Contains(o.server.pinned, " "+pin+"\n") {
-			t.Errorf("the release commits no %s in:\n%s", pin, o.server.pinned)
+			o.t.Errorf("the release commits no %s in:\n%s", pin, o.server.pinned)
 		}
 	}
 	want := map[string]string{"MCS_NEXT_RELEASE": newID, "MCS_NEXT_VERSION": "26.4.1", "MCS_NEXT_DATA_VERSION": "5012", "MCS_ACCEPT_CUT_STOP": ""}
 	if got := o.server.repo.Asked; !maps.Equal(got, want) {
-		t.Errorf("asked %q of the job, want %q", got, want)
+		o.t.Errorf("asked %q of the job, want %q", got, want)
 	}
 	if ran := o.server.jobs.Ran; !slices.Equal(ran, []wire.RunKind{wire.RunProtect}) {
-		t.Errorf("ran the jobs %v, want one protect", ran)
+		o.t.Errorf("ran the jobs %v, want one protect", ran)
 	}
 	o.kept(protectedAt.Add(time.Minute)) // from the wait for the game to be up
+}
+
+func TestReleaseOnTheOwnersYes(t *testing.T) {
+	o := releasing(t, wire.OutcomeDone, "")
+	code, stdout, stderr := o.release("y\n", "26.4.1")
+	if code != 0 || stderr != "" {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	o.released(stdout)
 }
 
 func TestReleaseOnAnythingButAYesChangesNothing(t *testing.T) {
@@ -288,7 +298,7 @@ func TestReleaseGoesOnAfterTheWarningOfPacks(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 	golden(t, "release.txt", stdout)
-	if want := []string{held, released}; !slices.Equal(o.messages(), want) {
+	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
 		t.Errorf("pushed %q, want %q", o.messages(), want)
 	}
 	if ran := o.server.jobs.Ran; !slices.Equal(ran, []wire.RunKind{wire.RunProtect}) {
@@ -307,7 +317,7 @@ func TestReleaseAnsweredNoAfterTheWarningOfPacksChangesNothing(t *testing.T) {
 	}
 }
 
-// A no would leave a held game down: while the server gives no answer, `mcsctl launch`
+// A no would leave a held game down: while the server gives no answer, `mcplay`
 // only starts the game as the last launch left it, so nobody can join.
 func TestReleaseOfAHeldGameAdvisesNoNoOfTheWarningOfPacks(t *testing.T) {
 	o := withoutSets(t)
@@ -317,23 +327,32 @@ func TestReleaseOfAHeldGameAdvisesNoNoOfTheWarningOfPacks(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, want) || !strings.Contains(stderr, pack.Runbook) || strings.Contains(stderr, "answer no") {
 		t.Errorf("exit %d, stderr %q, want %q and %q, with no advice to answer no", code, stderr, want, pack.Runbook)
 	}
-	if want := []string{held, released}; !slices.Equal(o.messages(), want) {
+	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
 		t.Errorf("pushed %q, want %q", o.messages(), want)
 	}
 }
 
 func TestReleaseWithNoPackLackingASetWarnsOfNone(t *testing.T) {
-	for name, packs := range map[string]map[string][]string{
-		"every pack on the Mac has a set for 1.21.12": {"shaders": {"26.4.1"}, "plain": {"1.21.11", "26.4.1"}},
-		"the Mac has no packs":                        {},
+	for name, onTheMac := range map[string]func(owner){
+		"every pack has a set for 1.21.12": func(o owner) {
+			o.keep("shaders", pack.Set{Minecraft: "26.4.1"})
+			o.keep("plain", pack.Set{Minecraft: "1.21.11"})
+			o.keep("plain", pack.Set{Minecraft: "26.4.1"})
+		},
+		"mcplay is on the Mac and has no packs": func(o owner) {
+			if err := os.MkdirAll(string(o.mcplay), 0o700); err != nil {
+				o.t.Fatal(err)
+			}
+			config := filepath.Join(filepath.Dir(string(o.mcplay)), "config.json")
+			if err := os.WriteFile(config, []byte("{}"), 0o600); err != nil {
+				o.t.Fatal(err)
+			}
+		},
+		"mcplay was never on the Mac": func(owner) {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := releasing(t, wire.OutcomeDone, "")
-			for pk, versions := range packs {
-				for _, version := range versions {
-					o.keep(pk, pack.Set{Minecraft: version})
-				}
-			}
+			onTheMac(o)
 			if code, _, stderr := o.release("n\n", "26.4.1"); code != 0 || stderr != "" {
 				t.Errorf("exit %d, stderr %q", code, stderr)
 			}
@@ -341,13 +360,24 @@ func TestReleaseWithNoPackLackingASetWarnsOfNone(t *testing.T) {
 	}
 }
 
-func TestReleaseDoesNotWarnOfASetJustAdded(t *testing.T) {
+func TestReleaseDoesNotWarnOfASetPutThereSince(t *testing.T) {
 	o := releasing(t, wire.OutcomeDone, "")
 	o.keep("shaders", pack.Set{Minecraft: "1.21.11"})
 	if _, _, stderr := o.release("n\n", "26.4.1"); !strings.Contains(stderr, packsWarning("shaders")) {
 		t.Errorf("stderr %q, want a warning of shaders", stderr)
 	}
-	o.addSet("shaders", pack.Set{Minecraft: "26.4.1"})
+	// What `mcplay add shaders <file>` does.
+	data, err := versioned.Encode(pack.SetFormat, pack.Set{Minecraft: "26.4.1", PickedAgainst: pack.PickedAgainst{FabricLoader: "0.18.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "shaders.json")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := o.mcplay.Add("shaders", file); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, stderr := o.release("n\n", "26.4.1"); code != 0 || stderr != "" {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
@@ -356,7 +386,10 @@ func TestReleaseDoesNotWarnOfASetJustAdded(t *testing.T) {
 func TestReleaseGoesOnWhenThePacksCannotBeRead(t *testing.T) {
 	o := releasing(t, wire.OutcomeDone, "")
 	// A file where the folder is can't be read as one, whoever runs the test.
-	if err := os.WriteFile(o.places.Packs, nil, 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Dir(string(o.mcplay)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(string(o.mcplay), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code, stdout, stderr := o.release("y\n", "26.4.1")
@@ -364,7 +397,7 @@ func TestReleaseGoesOnWhenThePacksCannotBeRead(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, want) || !strings.Contains(stdout, "Go ahead?") {
 		t.Errorf("exit %d, stdout %q, stderr %q, want %q and the question", code, stdout, stderr, want)
 	}
-	if want := []string{held, released}; !slices.Equal(o.messages(), want) {
+	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
 		t.Errorf("pushed %q, want %q", o.messages(), want)
 	}
 }
@@ -382,5 +415,24 @@ func TestReleaseChangesTheInfraRepoByTheConfig(t *testing.T) {
 	}
 	if work := releaseWork(release.Release{ID: "new"}, "26.4.1", true); work.Command != "mcsctl release 26.4.1 --accept-cut-stop" || work.For != "new" || work.Pin == nil {
 		t.Errorf("the work is %+v", work)
+	}
+}
+
+// keep puts set among mcplay's packs, as the set of the pack called name.
+func (o owner) keep(name string, set pack.Set) {
+	o.t.Helper()
+	folder := filepath.Join(string(o.mcplay), name)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		o.t.Fatal(err)
+	}
+	if set.PickedAgainst.FabricLoader == "" {
+		set.PickedAgainst.FabricLoader = "0.18.0"
+	}
+	data, err := versioned.Encode(pack.SetFormat, set)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, set.Minecraft+".json"), data, 0o600); err != nil {
+		o.t.Fatal(err)
 	}
 }

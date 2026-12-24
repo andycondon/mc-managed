@@ -9,9 +9,23 @@ import (
 )
 
 // help writes the app's help: its summary, how to call it, its commands and
-// its own flags.
+// its own flags. With Main set, how to call Main, what it does and its flags
+// come before the commands. fs holds the app's own flags.
 func (a *App) help(w io.Writer, fs *flag.FlagSet) {
-	fmt.Fprintf(w, "%s\n\nUsage:\n  %s <command> [arguments]\n\nCommands:\n", a.Summary, a.Name)
+	fmt.Fprintf(w, "%s\n\nUsage:\n", a.Summary)
+	if a.Main != nil {
+		fmt.Fprintf(w, "  %s [flags]\n", a.Main.call(a.Name))
+	}
+	fmt.Fprintf(w, "  %s <command> [arguments]\n", a.Name)
+	if a.Main != nil {
+		// fs may be the app's flags or Main's, so make one that has both.
+		all := quietFlags(a.Name)
+		a.Main.Setup(all)
+		all.Bool("version", false, "print the version and exit")
+		fmt.Fprintf(w, "\n%s\n", a.Main.Summary)
+		writeFlags(w, all)
+	}
+	fmt.Fprint(w, "\nCommands:\n")
 	tw := table(w)
 	for _, c := range a.Commands {
 		fmt.Fprintf(tw, "  %s\t%s\n", c.Name, c.Summary)
@@ -21,25 +35,31 @@ func (a *App) help(w io.Writer, fs *flag.FlagSet) {
 	if a.Footer != "" {
 		fmt.Fprintf(w, "\n%s\n", strings.TrimRight(a.Footer, "\n"))
 	}
-	writeFlags(w, fs)
+	if a.Main == nil {
+		writeFlags(w, fs)
+	}
 }
 
 // help writes a command's help: how to call it, what it does, and its flags.
 func (c *Command) help(a *App, w io.Writer, fs *flag.FlagSet) {
-	call := a.Name + " " + c.Name
+	fmt.Fprintf(w, "Usage:\n  %s [flags]\n\n%s\n", c.call(a.Name+" "+c.Name), c.Summary)
+	writeFlags(w, fs)
+}
+
+// call is how the command is called: name, then its arguments.
+func (c *Command) call(name string) string {
 	for i, arg := range c.Args {
 		last := i == len(c.Args)-1
 		if c.Optional && last {
-			call += " [" + arg + "]"
+			name += " [" + arg + "]"
 		} else {
-			call += " <" + arg + ">"
+			name += " <" + arg + ">"
 		}
 		if c.Variadic && last {
-			call += "..."
+			name += "..."
 		}
 	}
-	fmt.Fprintf(w, "Usage:\n  %s [flags]\n\n%s\n", call, c.Summary)
-	writeFlags(w, fs)
+	return name
 }
 
 // writeFlags lists a flag set's flags, and --help, which every flag set has.

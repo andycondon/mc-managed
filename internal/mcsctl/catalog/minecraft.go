@@ -21,7 +21,7 @@ func (s Sites) Game(ctx context.Context, version string) (wire.GameVersion, int,
 			URL  string `json:"url"`
 		} `json:"versions"`
 	}
-	if err := s.get(ctx, "Mojang's list of versions", mojang+"/mc/game/version_manifest_v2.json", &list); err != nil {
+	if err := s.web().JSON(ctx, "Mojang's list of versions", mojang+"/mc/game/version_manifest_v2.json", &list); err != nil {
 		return wire.GameVersion{}, 0, err
 	}
 	address := ""
@@ -44,7 +44,7 @@ func (s Sites) Game(ctx context.Context, version string) (wire.GameVersion, int,
 			} `json:"server"`
 		} `json:"downloads"`
 	}
-	if err := s.get(ctx, what, address, &about); err != nil {
+	if err := s.web().JSON(ctx, what, address, &about); err != nil {
 		return wire.GameVersion{}, 0, err
 	}
 	server := about.Downloads.Server
@@ -100,7 +100,7 @@ func (f remoteFile) ReadAt(p []byte, off int64) (int, error) {
 	if off >= end {
 		return 0, io.EOF
 	}
-	part, err := f.sites.read(f.ctx, f.address, fmt.Sprintf("bytes=%d-%d", off, end-1))
+	part, err := f.sites.web().Bytes(f.ctx, f.address, fmt.Sprintf("bytes=%d-%d", off, end-1))
 	if err != nil {
 		return 0, err
 	}

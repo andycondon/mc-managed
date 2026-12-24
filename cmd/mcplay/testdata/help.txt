@@ -1,0 +1,19 @@
+mcplay keeps the mods for playing on a Minecraft server.
+
+Usage:
+  mcplay [pack] [flags]
+  mcplay <command> [arguments]
+
+start a pack's game, in line with the server, and join it
+
+Flags:
+  --try <file>   start the set in a file, in a copy of the pack's instance
+  --version      print the version and exit
+  --help         show this help
+
+Commands:
+  add      add a set's file to a pack on this Mac
+  config   show the settings, or change one with `config set <key> <value>`
+  update   bring mcplay to the newest version
+
+Run `mcplay <command> --help` for a command's arguments and flags.

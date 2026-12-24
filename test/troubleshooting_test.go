@@ -31,7 +31,7 @@ var (
 
 // explained lists the folders whose warnings and failures need an entry. A name
 // ending in /... takes the folders below it too.
-var explained = []string{"cmd/mcs-guard", "cmd/mcsctl", "internal/guard/...", "internal/mcsctl/...", "internal/*"}
+var explained = []string{"cmd/mcs-guard", "cmd/mcplay", "cmd/mcsctl", "internal/guard/...", "internal/mcsctl/...", "internal/mcplay/...", "internal/*"}
 
 // neverShown holds the messages that nobody is shown, each with why.
 var neverShown = map[string]string{

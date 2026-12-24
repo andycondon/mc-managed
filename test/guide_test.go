@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/andycondon/mc-managed/internal/runbooktest"
 )
 
 const guide = "docs/development.md"
@@ -23,6 +25,22 @@ func TestTheGuideSaysWhichTestsAChangeRuns(t *testing.T) {
 	} {
 		if !strings.Contains(text(t, guide), want) {
 			t.Errorf("%s doesn't have the row %q", guide, want)
+		}
+	}
+}
+
+func TestTheGuideSaysWhatToDoAboutTheMcsGuardOnTheServer(t *testing.T) {
+	section, found := runbooktest.Section(text(t, guide), "### The mcs-guard on the server")
+	if !found {
+		t.Fatalf("%s has no section on the mcs-guard on the server", guide)
+	}
+	for _, want := range []string{
+		"`cmd/mcsctl/testdata/older-guard/`",
+		"**When a message changes,** raise its format number",
+		"**When a new `mcs-guard` is released,**",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("%s's section on the mcs-guard on the server doesn't say %q", guide, want)
 		}
 	}
 }

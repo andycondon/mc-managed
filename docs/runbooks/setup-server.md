@@ -134,6 +134,19 @@ commit.
    done, its summary on GitHub shows the `image:` line, with the digest in it. Put
    that in `<compose-file>` for the jobs.
 
+   Pushing the tag also publishes a release of `mcplay` and `mcsctl`, in public,
+   and the README's install lines then take it. It is out when
+   [the releases page](https://github.com/andycondon/mc-managed/releases) shows
+   the version as the latest. Every tag that starts with `v` is published that
+   way, so don't push one to try something out.
+
+   If the run fails, open it on GitHub. When a check failed or the tag isn't on
+   `main`, nothing was published: fix that on `main` and push a new version. A
+   job that failed for a passing reason can be run again from the run's page.
+   The image and the release are separate jobs, so one can be out when the other
+   failed. Don't run an old version's `release` job again once a newer version is
+   out: it would make the old one the latest.
+
 5. Let the host download the image. GitHub's registry makes a new image private, so
    open the package's settings there and change its visibility to public. It holds only
    `mcs-guard` and restic, no secrets and nothing of Minecraft's.
@@ -193,7 +206,7 @@ Both stores are made once, by hand, with no password.
 ## Your Mac
 
 Set up `mcsctl` as in [Set up a Mac](setup-mac.md). You already have the clone
-and the keys, so start with building `mcsctl`.
+and the keys, so start with installing `mcsctl`.
 
 ## The world and the first release
 

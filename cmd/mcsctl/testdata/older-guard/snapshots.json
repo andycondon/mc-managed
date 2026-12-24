@@ -1,0 +1,23 @@
+[
+  {
+    "time": "2026-12-21T03:30:00Z",
+    "tags": [
+      "version=1.21.11",
+      "data-version=4671",
+      "release=1.21.11-20261201-1530",
+      "protected",
+      "protected-on=2026-12-21"
+    ],
+    "id": "5e6f7a8b",
+    "original": "1f0c2d3e"
+  },
+  {
+    "time": "2026-12-22T03:30:00Z",
+    "tags": [
+      "version=1.21.11",
+      "data-version=4671",
+      "release=1.21.11-20261221-1530"
+    ],
+    "id": "9a8b7c6d"
+  }
+]

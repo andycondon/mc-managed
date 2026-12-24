@@ -1,4 +1,10 @@
-# build puts both programs in dist/.
+# build puts the three programs, mcs-guard, mcsctl and mcplay, in dist/.
+# release-files puts the files of a release of VERSION, and nothing else, in
+# $(DIST)/release: mcplay and mcsctl for each kind of Mac, built on any machine,
+# their checksums and the install scripts. It publishes nothing. It marks those
+# programs as a release's with main.released, and only a marked one updates
+# itself. build marks none, whatever the version, so what it makes counts as
+# built by hand.
 # image builds the mcs-guard image for the host, linux/amd64, on any machine
 # with Docker.
 # lint runs the linter with .golangci.yml's rules, over the fast code, then over
@@ -15,9 +21,21 @@ DIST ?= dist
 IMAGE ?= mcs-guard:$(VERSION)
 LINT = go tool -modfile=tools/go.mod golangci-lint run
 
-.PHONY: build image lint check test test-slow
+.PHONY: build release-files image lint check test test-slow
 build:
 	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o "$(DIST)/" ./...
+
+release-files:
+	rm -rf "$(DIST)/release"
+	mkdir -p "$(DIST)/release"
+	for program in mcplay mcsctl; do \
+		for chip in arm64 amd64; do \
+			CGO_ENABLED=0 GOOS=darwin GOARCH=$$chip go build -trimpath -ldflags "-X main.version=$(VERSION) -X main.released=yes" \
+				-o "$(DIST)/release/$$program-darwin-$$chip" ./cmd/$$program || exit 1; \
+		done; \
+	done
+	cp install/install-mcplay.sh install/install-mcsctl.sh "$(DIST)/release/"
+	cd "$(DIST)/release" && shasum -a 256 mcplay-darwin-* mcsctl-darwin-* >checksums.txt
 
 image:
 	docker build --platform linux/amd64 -f image/Dockerfile --build-arg VERSION="$(VERSION)" -t "$(IMAGE)" .

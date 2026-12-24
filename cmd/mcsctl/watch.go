@@ -16,10 +16,10 @@ import (
 // logLimit is how big the log of the hourly runs may get, in bytes.
 const logLimit = 1_000_000
 
-// watchCommand makes an offsite copy when one is due, and tells the host. A copy that
-// has to wait for the next run is no failure. Each run cuts the log down and writes the
-// time, also when it then refuses: the config can't be read, or the Mac is set up only
-// to play.
+// watchCommand updates mcsctl, then makes an offsite copy when one is due, and tells the
+// host. A copy that has to wait for the next run is no failure. Each run cuts the log
+// down, writes the time and updates, also when it then refuses, as when the config can't
+// be read. So a fault in a version can't keep its own fix away.
 func watchCommand(out outside) *cli.Command {
 	configured := needsOwner(out.places, func(*flag.FlagSet) configuredAction {
 		return func(env *cli.Env, _ []string, c config.Config, places files.Places) error {
@@ -69,7 +69,7 @@ func watchCommand(out outside) *cli.Command {
 		}
 	})
 	return &cli.Command{
-		Name: "watch", Summary: "make the offsite copy if it's due; run about hourly",
+		Name: "watch", Summary: "update mcsctl, and make the offsite copy if it's due; run about hourly",
 		Setup: func(fs *flag.FlagSet) cli.Action {
 			action := configured(fs)
 			return func(env *cli.Env, args []string) error {
@@ -81,6 +81,7 @@ func watchCommand(out outside) *cli.Command {
 					}
 				}
 				fmt.Fprintf(env.Stdout, "mcsctl watch, %s\n", when(out.now(), out.zone))
+				updateFirst(context.Background(), env, out)
 				return action(env, args)
 			}
 		},

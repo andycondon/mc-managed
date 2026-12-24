@@ -1,20 +1,21 @@
 # Make a set for a pack
 
-Use this when `mcsctl launch` says that a pack has no set for the server's
+Use this when `mcplay` says that a pack has no set for the server's
 Minecraft version, or that there is no such pack. An agent gives you the set as a
 file. You try it, add it to your Mac and send it to the other Macs that play the
 pack.
 
 Follow it on your own Mac, also when a Mac that only plays showed the message.
 It needs a clone of this repo, [Claude Code](https://claude.com/claude-code),
-Prism Launcher signed in, and `mcsctl` [set up](setup-mac.md).
+Prism Launcher signed in, and a Mac set up by [Set up a Mac](setup-mac.md), with
+`mcplay`'s settings. Its steps that add a set and start the game can wait.
 
 When another Mac showed the message, your own Mac may already have the set, so
 look for it first. When the message says that there is no such pack, it gives no
 version: use the server's as `<minecraft-version>`. In Terminal:
 
 ```sh
-ls ~/Library/Application\ Support/mcsctl/packs/<pack>/<minecraft-version>.json
+ls ~/Library/Application\ Support/mcplay/packs/<pack>/<minecraft-version>.json
 ```
 
 If you see the file's path, make nothing: go straight to
@@ -28,14 +29,14 @@ The placeholders:
 - `<repo-clone>`: your clone of this repo.
 - `<file>`: the path of the set's file, as the agent's reply gives it. For a set
   that your Mac already has, it is
-  `~/Library/Application\ Support/mcsctl/packs/<pack>/<minecraft-version>.json`,
+  `~/Library/Application\ Support/mcplay/packs/<pack>/<minecraft-version>.json`,
   written just so, with the `\` before the space.
 - `<set-file>`: the path of the set's file as it arrived on another Mac.
 
 What a set holds is in [packs and sets](../design/launch.md#packs-and-sets). How
 the agent picks one is in the
 [propose-set skill](../../.claude/skills/propose-set/SKILL.md). For a message of
-`mcsctl`'s own, see [troubleshooting](troubleshooting.md).
+`mcplay`'s own, see [troubleshooting](troubleshooting.md).
 
 ## Make the set
 
@@ -76,7 +77,7 @@ the agent picks one is in the
    this form:
 
    ```sh
-   mcsctl launch <pack> --try <file>
+   mcplay <pack> --try <file>
    ```
 
    You should see "Trying the set of" the pack, and the game starting. It joins
@@ -90,7 +91,7 @@ the agent picks one is in the
 6. Only after a good try, quit the game and add the same file that you tried:
 
    ```sh
-   mcsctl add-set <pack> <file>
+   mcplay add <pack> <file>
    ```
 
    You should see that the pack has a set for that version, or that its set for
@@ -99,7 +100,7 @@ the agent picks one is in the
 7. Start the game:
 
    ```sh
-   mcsctl launch <pack>
+   mcplay <pack>
    ```
 
    You should see the game start with the new set and join the server.
@@ -110,16 +111,13 @@ Then [send it to the other Macs](#send-it-to-the-other-macs).
 
 A set can carry settings that a game on a Mac needs from its first start, such as
 a shader to select. The agent's reply says which ones the set has and why.
-`mcsctl launch` writes them once, when it makes the pack's instance. From then on
+`mcplay` writes them once, when it makes the pack's instance. From then on
 they are the player's.
 
 So a Mac that already has the instance gets none of them, also after you add a
 newer set. Change such a setting there in the game. A try that copies your
 everyday game keeps your settings too, so it doesn't test the ones in the set.
 Only a try or a launch on a Mac without the pack's everyday instance does.
-
-A Mac whose `mcsctl` is older than starting settings refuses a set that has them,
-with "unknown field". Update `mcsctl` there.
 
 ## Send it to the other Macs
 
@@ -139,7 +137,7 @@ pack. For a Mac that isn't set up yet, follow
 2. On that Mac, quit the pack's game, and add the file:
 
    ```sh
-   mcsctl add-set <pack> <set-file>
+   mcplay add <pack> <set-file>
    ```
 
    For `<set-file>`, you can drag the file from Finder into the Terminal window.
@@ -149,16 +147,16 @@ pack. For a Mac that isn't set up yet, follow
 3. On that Mac, start the game:
 
    ```sh
-   mcsctl launch <pack>
+   mcplay <pack>
    ```
 
    You should see the game start and join the server.
 
 ## When the try fails
 
-This is for a try that doesn't start, crashes or looks wrong. `mcsctl` may give a
+This is for a try that doesn't start, crashes or looks wrong. `mcplay` may give a
 message of its own. When it is about something else, such as your Mac, Prism
-Launcher, the network, a game already running, or an `mcsctl` that
+Launcher, the network, a game already running, or an `mcplay` that
 needs updating, look it up in [troubleshooting](troubleshooting.md) first.
 
 When the message is about the proposed set itself, don't fix or add the set.
@@ -188,7 +186,7 @@ This is for when `mcsctl release` warned that a pack has no set for the new
 Minecraft version, and the game isn't held.
 
 When the warning says that the game is held, don't answer no: the game would
-stay down, and `mcsctl launch` would only start the game as the last launch left
+stay down, and `mcplay` would only start the game as the last launch left
 it, which can't join. Answer `y`, so that the release finishes. You should see the
 release done, and the game up. Then make the sets, by [Make the set](#make-the-set).
 
@@ -201,11 +199,11 @@ release done, and the game up. Then make the sets, by [Make the set](#make-the-s
 3. After a good try, quit the game and add the file:
 
    ```sh
-   mcsctl add-set <pack> <file>
+   mcplay add <pack> <file>
    ```
 
    You should see that the pack has a set for the new version. Until you release,
-   `mcsctl launch` keeps to the old version's set.
+   `mcplay` keeps to the old version's set.
 4. [Send it to the other Macs](#send-it-to-the-other-macs). Until the release, a
    launch there uses the old version's set too.
 5. Then [release](release.md). You should see the release done, and the game up.

@@ -1,11 +1,11 @@
 // Command mcsctl is the tool for the Minecraft server: its owner's, on the owner's
-// machine, and the one a Mac that only plays starts the game with.
+// machine.
 package main
 
 import (
+	"cmp"
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,36 +16,32 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/catalog"
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
-	"github.com/andycondon/mc-managed/internal/mcsctl/gameserver"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/host"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hourly"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
-	"github.com/andycondon/mc-managed/internal/mcsctl/pack"
-	"github.com/andycondon/mc-managed/internal/mcsctl/prism"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/mcsctl/restic"
+	"github.com/andycondon/mc-managed/internal/pack"
+	"github.com/andycondon/mc-managed/internal/packfiles"
 	"github.com/andycondon/mc-managed/internal/run"
+	"github.com/andycondon/mc-managed/internal/selfupdate"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// released is set, the same way, by the build of a release. Only such a copy
+// updates itself.
+var released string
+
 func main() { os.Exit(newApp(realOutside(run.Exec{})).Run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // jobPause is how long to wait before asking the host again how a job is.
 const jobPause = 10 * time.Second
-
-// prismPause is how long to wait before looking again which programs are running,
-// to see whether Prism Launcher has closed or a game has started.
-const prismPause = 2 * time.Second
-
-// prismStartLimit is how long a game may take to start. Prism Launcher downloads
-// the game on a pack's first start.
-const prismStartLimit = 10 * time.Minute
 
 // pollInterval is how often Doco-CD looks for new commits, about.
 const pollInterval = time.Minute
@@ -79,36 +75,37 @@ type outside struct {
 	places  func() (files.Places, error)
 	host    func(c config.Config, apiKey string) gameHost
 	infra   func(c config.Config) infraRepo
+	packs   func() (pack.Packs, error)                              // reads mcplay's packs on this Mac
 	stores  func(c config.Config, hostFolder string) offsite.Stores // the host's store is in hostFolder there
 	catalog release.Catalog                                         // knows the newest versions
-	// prism returns Prism Launcher on this machine.
-	prism    func() (prism.Launcher, error)
-	modrinth pack.Modrinth // where the files of a set come from
-	// ask asks the game at an address what the server runs.
-	ask   func(ctx context.Context, address string) (pack.Running, error)
-	stdin io.Reader // the owner's answers
-	now   func() time.Time
-	zone  *time.Location // the time zone to show times in
+	stdin   io.Reader                                               // the owner's answers
+	now     func() time.Time
+	zone    *time.Location // the time zone to show times in
 	// setUpWatch sets up the hourly job that runs "mcsctl watch", with its output
 	// going to log.
 	setUpWatch func(ctx context.Context, log string) error
-	// takeDownWatch takes that job away, when it is there.
-	takeDownWatch func(ctx context.Context) error
+	// self returns the copy of mcsctl that is running.
+	self     func() (selfupdate.Copy, error)
+	releases selfupdate.Site // where new versions come from
 }
 
 // realOutside is the real thing, with runner to run ssh, git, make, restic,
-// launchctl, ps and open.
+// launchctl.
 func realOutside(runner run.Runner) outside {
-	// watchJob is the hourly job, with what taking it away needs of it.
-	watchJob := func() (hourly.Job, error) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return hourly.Job{}, err
-		}
-		return hourly.Job{Runner: runner, Folder: filepath.Join(home, "Library", "LaunchAgents"), UID: os.Getuid()}, nil
-	}
 	return outside{
-		places: places,
+		self: func() (selfupdate.Copy, error) {
+			return selfupdate.Running("mcsctl", version, released != "")
+		},
+		// The install scripts take another address from the same variable.
+		releases: selfupdate.Site{Client: http.DefaultClient, Address: cmp.Or(os.Getenv("MC_MANAGED_RELEASE"), selfupdate.GitHub)},
+		places:   places,
+		packs: func() (pack.Packs, error) {
+			settings, err := os.UserConfigDir()
+			if err != nil {
+				return nil, err
+			}
+			return packfiles.Under(settings).Packs()
+		},
 		host: func(c config.Config, apiKey string) gameHost {
 			return host.Host{Runner: runner, SSHName: c.SSHName, Stack: c.Stack, ExchangeFolder: c.ExchangeFolder, APIPort: c.APIPort, APIKey: apiKey, Pause: jobPause}
 		},
@@ -124,20 +121,11 @@ func realOutside(runner run.Runner) outside {
 			return stores
 		},
 		catalog: catalog.Sites{Client: http.DefaultClient},
-		prism: func() (prism.Launcher, error) {
-			folder, err := os.UserConfigDir()
-			if err != nil {
-				return prism.Launcher{}, err
-			}
-			return prism.Launcher{Folder: filepath.Join(folder, "PrismLauncher"), Runner: runner, Pause: prismPause, StartLimit: prismStartLimit}, nil
-		},
-		modrinth: catalog.Sites{Client: http.DefaultClient},
-		ask:      gameserver.Asker{Dial: (&net.Dialer{}).DialContext, LookupSRV: net.DefaultResolver.LookupSRV}.Ask,
-		stdin:    os.Stdin,
-		now:      time.Now,
-		zone:     time.Local,
+		stdin:   os.Stdin,
+		now:     time.Now,
+		zone:    time.Local,
 		setUpWatch: func(ctx context.Context, log string) error {
-			watch, err := watchJob()
+			home, err := os.UserHomeDir()
 			if err != nil {
 				return err
 			}
@@ -147,15 +135,9 @@ func realOutside(runner run.Runner) outside {
 			if err != nil {
 				return err
 			}
-			watch.Program, watch.Path, watch.Log = program, os.Getenv("PATH"), log
+			watch := hourly.Job{Runner: runner, Folder: filepath.Join(home, "Library", "LaunchAgents"), UID: os.Getuid(),
+				Program: program, Path: os.Getenv("PATH"), Log: log}
 			return watch.SetUp(ctx)
-		},
-		takeDownWatch: func(ctx context.Context) error {
-			watch, err := watchJob()
-			if err != nil {
-				return err
-			}
-			return watch.TakeDown(ctx)
 		},
 	}
 }
@@ -175,17 +157,16 @@ func newApp(out outside) *cli.App {
 	return &cli.App{
 		Name:    "mcsctl",
 		Version: version,
-		Summary: "mcsctl looks after the Minecraft server from its owner's machine, and starts the game on a Mac that only plays.",
+		Summary: "mcsctl looks after the Minecraft server from its owner's machine.",
 		Commands: []*cli.Command{
 			releaseCommand(out),
 			undoCommand(out),
 			backupCommand(out),
 			statusCommand(out),
 			watchCommand(out),
-			launchCommand(out),
-			addSetCommand(out),
 			configCommand(out),
 			installCommand(out),
+			updateCommand(out),
 		},
 	}
 }
