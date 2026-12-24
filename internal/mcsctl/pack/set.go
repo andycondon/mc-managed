@@ -38,6 +38,15 @@ type Set struct {
 	JavaArgs      []string      `json:"javaArgs"`
 	Items         []Item        `json:"items"`
 	LeftOut       []LeftOut     `json:"leftOut"`
+	// StartingSettings are for a game that is being made. From then on they are
+	// the player's.
+	StartingSettings []Setting `json:"startingSettings"`
+}
+
+// Setting is a settings file that a new game starts with.
+type Setting struct {
+	Path string `json:"path"` // in the game's config folder, with / between its parts
+	Text string `json:"text"`
 }
 
 // PickedAgainst is what the set's versions were picked to work with.
@@ -183,6 +192,22 @@ func checkSet(data []byte) (Set, []error, error) {
 			problems = append(problems, errors.New("what is left out needs both a project and a why"))
 		}
 	}
+	paths := map[string]bool{}
+	for n, setting := range set.StartingSettings {
+		if !plainPath(setting.Path) {
+			problems = append(problems, fmt.Errorf("starting setting %d has the path %q, which isn't a plain path inside the game's config folder", n+1, setting.Path))
+			continue
+		}
+		// A Mac's disk ignores case.
+		lower := strings.ToLower(setting.Path)
+		if paths[lower] {
+			problems = append(problems, fmt.Errorf("%s is in the starting settings twice", setting.Path))
+		}
+		paths[lower] = true
+		if strings.TrimSpace(setting.Text) == "" {
+			problems = append(problems, fmt.Errorf("the starting setting %s has no text", setting.Path))
+		}
+	}
 	return set, problems, nil
 }
 
@@ -190,6 +215,17 @@ func checkSet(data []byte) (Set, []error, error) {
 // becomes a file's name, so it can't be a path or a hidden file.
 func minecraftVersion(v string) bool {
 	return versionShape.MatchString(v) && !strings.HasPrefix(v, ".")
+}
+
+// plainPath reports whether path leads from a folder to a file inside it, by
+// plain file names with / between them.
+func plainPath(path string) bool {
+	for part := range strings.SplitSeq(path, "/") {
+		if !plainFileName(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // plainFileName reports whether name is a file in the folder it is put in, and

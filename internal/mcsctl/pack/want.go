@@ -14,6 +14,7 @@ type Want struct {
 	Minecraft, FabricLoader string
 	JavaArgs                []string
 	Items                   []Item
+	StartingSettings        []Setting // only for a game that is being made
 }
 
 // Follow returns what a game playing with the set is to have, to match a server
@@ -47,7 +48,7 @@ func (s Set) Follow(ctx context.Context, server Running, installed map[string]st
 			items[n].Version = mods[i].Version
 		}
 	}
-	return Want{Minecraft: s.Minecraft, FabricLoader: server.FabricLoader, JavaArgs: s.JavaArgs, Items: items}, nil
+	return Want{Minecraft: s.Minecraft, FabricLoader: server.FabricLoader, JavaArgs: s.JavaArgs, Items: items, StartingSettings: s.StartingSettings}, nil
 }
 
 // WantAsPicked returns what a game playing with the set is to have when there is
@@ -59,5 +60,5 @@ func (s Set) WantAsPicked() Want {
 			items[n].Version = s.PickedAgainst.Mods[item.Project]
 		}
 	}
-	return Want{Minecraft: s.Minecraft, FabricLoader: s.PickedAgainst.FabricLoader, JavaArgs: s.JavaArgs, Items: items}
+	return Want{Minecraft: s.Minecraft, FabricLoader: s.PickedAgainst.FabricLoader, JavaArgs: s.JavaArgs, Items: items, StartingSettings: s.StartingSettings}
 }

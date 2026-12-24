@@ -8,7 +8,7 @@ It needs `mcsctl` [set up](#settings) on the Mac, with the server's game address
 
 ## Packs and sets
 
-A pack is a named choice of mods, shaders and resource packs. It has one set for each Minecraft version. A set is a file, and each Mac keeps its own as `~/Library/Application Support/mcsctl/packs/<pack>/<minecraft-version>.json`. A pack is nothing more than its name and its sets, so adding the first set under a new name makes the pack. A name can't be empty, start or end with a space, start with `-` or `.`, or hold a `/` or a control character.
+A pack is a named choice of mods, shaders and resource packs, and of the settings a new game starts with. It has one set for each Minecraft version. A set is a file, and each Mac keeps its own as `~/Library/Application Support/mcsctl/packs/<pack>/<minecraft-version>.json`. A pack is nothing more than its name and its sets, so adding the first set under a new name makes the pack. A name can't be empty, start or end with a space, start with `-` or `.`, or hold a `/` or a control character.
 
 `mcsctl add-set <pack> <file>` adds a set: it keeps a copy of the file as the pack's set for the Minecraft version written in it. It replaces the pack's set for that version, and the sets for other versions stay. A file that breaks one of [the rules](#the-sets-file) changes nothing. So does a pack name, or a Minecraft version, that differs from one there only in capitals. A set is shared by sending its file and adding it on each Mac.
 
@@ -32,7 +32,8 @@ The warning of a [release](mcsctl.md#release) goes by the packs on the owner's M
       { "kind": "mod", "project": "<shared-mod>", "version": "server" },
       { "kind": "shader", "project": "<shader>", "version": "<version-id>", "sha512": "<128 hex digits>", "fileName": "<shader>.zip" }
     ],
-    "leftOut": [{ "project": "<mod>", "why": "it isn't out for Minecraft 1.21.11 yet" }]
+    "leftOut": [{ "project": "<mod>", "why": "it isn't out for Minecraft 1.21.11 yet" }],
+    "startingSettings": [{ "path": "iris.properties", "text": "shaderPack=<shader>.zip\n" }]
   }
 }
 ```
@@ -46,8 +47,9 @@ The warning of a [release](mcsctl.md#release) goes by the packs on the owner's M
 | `javaArgs` | the arguments for the game's Java |
 | `items` | each mod, shader and resource pack: its `kind`, its `project` on Modrinth, its `version`, and the `sha512` and `fileName` of that version's file |
 | `leftOut` | what the pack would have but this set doesn't: each one's `project` and `why` |
+| `startingSettings` | the settings files a new game starts with: each one's `path` in the game's `config` folder and its `text`, the whole of the file |
 
-In a set written by hand, `javaArgs`, `items` and `leftOut` may be left out, and so may `mods` in `pickedAgainst` when no item has the version `server`. Every other key is needed, except where the rules below say that an item has none. Give a mod the version `server` when the server runs it too, so that a launch takes the server's version of it.
+In a set written by hand, `javaArgs`, `items`, `leftOut` and `startingSettings` may be left out, and so may `mods` in `pickedAgainst` when no item has the version `server`. Every other key is needed, except where the rules below say that an item has none. Give a mod the version `server` when the server runs it too, so that a launch takes the server's version of it.
 
 A project and a version's ID come from Modrinth. A project's name is the last part of the address of its page there, as in `modrinth.com/mod/<name>`, and its project ID serves as well. A version's ID is the `Version ID` that the version's page shows, not its version number.
 
@@ -64,8 +66,12 @@ A file is refused when it breaks one of these rules:
 - Every other item has a `sha512` of 128 digits and small letters `a` to `f`, and a `fileName`.
 - A `fileName` is a plain file name: no folder and no leading dot. No two items of a kind share one, whatever their capitals.
 - Each thing left out has both a `project` and a `why`.
+- A starting setting's `path` is a plain path inside the game's `config` folder, such as `iris.properties` or `<folder>/<file>`. It has `/` between its parts, no `/` at its start or end, no `\`, no control character and no part that starts with a dot, so no `..`. It is listed once, whatever its capitals.
+- A starting setting's `text` isn't empty.
 
 The `sha512` is the one Modrinth gives for the version's main file. That is the first file marked primary, or the first file when none is. Modrinth's API gives it at `https://api.modrinth.com/v2/version/<version-id>`: the answer lists the version's `files`, each with its name as `filename`, whether it is `primary`, and its hash as `sha512` under `hashes`. A launch takes the file of the version that has this hash, and saves it as `fileName`. A shader or resource pack keeps its `fileName` from set to set, since the game's settings go by it.
+
+Starting settings are for what a new game needs to have changed before its first start, such as a shader to select or a kind of drawing that a Mac can't do. A file holds only what has to differ, where the mod fills in the rest. A launch writes them [when it makes an instance](#what-it-may-change) and never again, so a change to them in a later set doesn't reach a Mac that has the instance already. A version of `mcsctl` from before starting settings refuses a set that has them, as a set with a key it doesn't know.
 
 ## Where the versions come from
 
@@ -87,7 +93,7 @@ When the description has no such line, or one that can't be read, the launch war
 8. Has Prism Launcher start the instance's game and join the server at `game-address`.
 9. Looks for the running game itself, since Prism's command reports success even when no game started.
 
-The pack's everyday instance is the folder `mcsctl-<pack>` among Prism's instances, shown there as `<pack>`. The first launch without `--try` makes it.
+The pack's everyday instance is the folder `mcsctl-<pack>` among Prism's instances, shown there as `<pack>`. The first launch without `--try` makes it, with the set's starting settings in its `config` folder, before the game's first start. The instance is made whole or not at all: a first launch that stops before it is there leaves no instance, and the next one makes it, with the settings.
 
 An instance with nothing to change is left alone, and a running game is never changed. When the Java arguments or the amount of memory has to change while Prism Launcher is open, the launch asks for Prism to be quit and goes on once it has.
 
@@ -118,6 +124,7 @@ Each instance holds `mcsctl.json`, which lists the files a launch installed, eac
 - A file of the player's own with the name of one of the set's, but other content, stops the launch the same way.
 - A file of the player's that is the same as the set's is used as it is. It isn't listed, so no launch removes it.
 - Every other file of the player's stays, and so do their worlds.
+- The set's starting settings are written only into an instance that is being made. They aren't listed in `mcsctl.json`: from then on they are the player's, and no launch writes, changes or removes them, also when the set changes. An instance that is already there gets none.
 - An instance in the folder `mcsctl-<pack>` that `mcsctl` didn't make isn't changed. The launch stops, to have its folder renamed or removed.
 - The set's Java arguments replace the instance's. When the set has none, arguments the player chose stay, and those an earlier launch put there go.
 - With `game-memory` set, the amount goes in Prism's own memory setting of every pack's instance. Without it, Prism's own is left alone, and an instance keeps what it has.
@@ -131,7 +138,7 @@ A launch that stops before it changes the game leaves it as it was. One that fai
 
 A try asks the game at `game-address` what it runs, as a launch does. When the server is on the set's Minecraft version, the try takes the Fabric loader and each shared mod's version from the server's answer, or from the set's `pickedAgainst` with a warning when the answer gives none, and joins the server. On another Minecraft version, or when the server doesn't answer, as while the game is held, it takes `pickedAgainst`, doesn't join the server and says why. On another version, it also says that the set can be tried in a single-player world.
 
-A try runs in the folder `try-mcsctl-<pack>`, shown in Prism as `<pack> (try)`. The first try makes it as a copy of the everyday instance, or from the set alone when there is none. The first try stops when the everyday game is running, or starts during the copy, and asks for it to be quit. The copy has Prism's own setting to join a server on launch turned off. Later tries keep it, with the worlds made in it. Deleting it in Prism Launcher makes the next try copy the everyday instance afresh. A try doesn't change the everyday instance, and `mcsctl launch` without `--try` starts that one.
+A try runs in the folder `try-mcsctl-<pack>`, shown in Prism as `<pack> (try)`. The first try makes it as a copy of the everyday instance, or from the set alone when there is none. One made from the set alone gets the set's starting settings. A copy keeps the settings of the everyday instance, and gets none from the set. The first try stops when the everyday game is running, or starts during the copy, and asks for it to be quit. The copy has Prism's own setting to join a server on launch turned off. Later tries keep it, with the worlds made in it. Deleting it in Prism Launcher makes the next try copy the everyday instance afresh. A try doesn't change the everyday instance, and `mcsctl launch` without `--try` starts that one.
 
 A try doesn't keep the set for a launch. `mcsctl add-set <pack> <file>` on each Mac does, with the same file.
 

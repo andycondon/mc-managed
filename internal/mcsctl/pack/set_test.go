@@ -15,7 +15,8 @@ var example = `{"format":1,"body":{"minecraft":"1.21.11",` +
 	`"javaArgs":["-XX:+UseZGC"],` +
 	`"items":[{"kind":"mod","project":"distanthorizons","version":"server"},` +
 	`{"kind":"shader","project":"made-up-shader","version":"shNew001","sha512":"` + hash + `","fileName":"made-up-shader.zip"}],` +
-	`"leftOut":[{"project":"made-up-menu","why":"it isn't out for Minecraft 1.21.11 yet"}]}}`
+	`"leftOut":[{"project":"made-up-menu","why":"it isn't out for Minecraft 1.21.11 yet"}],` +
+	`"startingSettings":[{"path":"made-up/mod.toml","text":"on = false\n"}]}}`
 
 func TestASetHasAllThatIsWrittenInItsFile(t *testing.T) {
 	got, err := pack.DecodeSet([]byte(example), "1.21.11")
@@ -34,6 +35,8 @@ func TestASetHasAllThatIsWrittenInItsFile(t *testing.T) {
 			{Kind: pack.Shader, Project: "made-up-shader", Version: "shNew001", SHA512: hash, FileName: "made-up-shader.zip"},
 		},
 		LeftOut: []pack.LeftOut{{Project: "made-up-menu", Why: "it isn't out for Minecraft 1.21.11 yet"}},
+
+		StartingSettings: []pack.Setting{{Path: "made-up/mod.toml", Text: "on = false\n"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -148,5 +151,40 @@ func TestReadSetTakesTheVersionFromTheSet(t *testing.T) {
 		if _, err := pack.ReadSet([]byte(data)); err == nil || !strings.Contains(err.Error(), "which Minecraft version it is for") {
 			t.Errorf("%q: got %v, want the version refused", version, err)
 		}
+	}
+}
+
+func TestASetWithoutStartingSettingsHasNone(t *testing.T) {
+	set, err := pack.ReadSet([]byte(changed(t, example, `,"startingSettings":[{"path":"made-up/mod.toml","text":"on = false\n"}]`, ``)))
+	if err != nil || len(set.StartingSettings) != 0 {
+		t.Fatalf("got %+v, %v, want a set with no starting settings", set.StartingSettings, err)
+	}
+}
+
+func TestABadStartingSettingIsRefused(t *testing.T) {
+	const entry = `{"path":"made-up/mod.toml","text":"on = false\n"}`
+	for _, path := range []string{
+		``, `/mod.toml`, `..`, `../mod.toml`, `made-up/../../mod.toml`, `.`, `./mod.toml`, `.mod.toml`,
+		`.made-up/mod.toml`, `made-up/`, `made-up//mod.toml`, `made-up\\mod.toml`, `mod\ntoml`,
+	} {
+		data := changed(t, example, `"made-up/mod.toml"`, `"`+path+`"`)
+		_, err := pack.ReadSet([]byte(data))
+		if err == nil || !strings.Contains(err.Error(), "starting setting 1 has the path") ||
+			!strings.Contains(err.Error(), "isn't a plain path inside the game's config folder") {
+			t.Errorf("%q: got %v, want the path refused", path, err)
+		}
+	}
+	for name, c := range map[string]struct{ with, want string }{
+		"twice":        {entry + `,{"path":"Made-Up/Mod.toml","text":"x"}`, "Made-Up/Mod.toml is in the starting settings twice"},
+		"no text":      {`{"path":"made-up/mod.toml","text":""}`, "the starting setting made-up/mod.toml has no text"},
+		"blank text":   {`{"path":"made-up/mod.toml","text":" \n"}`, "the starting setting made-up/mod.toml has no text"},
+		"misspelt key": {`{"file":"mod.toml","text":"x"}`, "unknown field"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := pack.ReadSet([]byte(changed(t, example, entry, c.with)))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
 	}
 }

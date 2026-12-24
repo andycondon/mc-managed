@@ -68,8 +68,9 @@ the agent picks one is in the
 
    You should get a reply that gives the set's file and the command to try it.
 
-4. Read in the reply what is left out, and the weakest pairings. You should know
-   what the set lacks, and what is most likely to fail.
+4. Read in the reply what is left out, the weakest pairings and the
+   [starting settings](#starting-settings). You should know what the set lacks,
+   what is most likely to fail, and what a new game starts with.
 
 5. Quit the pack's game, and try the file with the command in the reply. It has
    this form:
@@ -104,6 +105,21 @@ the agent picks one is in the
    You should see the game start with the new set and join the server.
 
 Then [send it to the other Macs](#send-it-to-the-other-macs).
+
+## Starting settings
+
+A set can carry settings that a game on a Mac needs from its first start, such as
+a shader to select. The agent's reply says which ones the set has and why.
+`mcsctl launch` writes them once, when it makes the pack's instance. From then on
+they are the player's.
+
+So a Mac that already has the instance gets none of them, also after you add a
+newer set. Change such a setting there in the game. A try that copies your
+everyday game keeps your settings too, so it doesn't test the ones in the set.
+Only a try or a launch on a Mac without the pack's everyday instance does.
+
+A Mac whose `mcsctl` is older than starting settings refuses a set that has them,
+with "unknown field". Update `mcsctl` there.
 
 ## Send it to the other Macs
 
