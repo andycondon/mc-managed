@@ -1,0 +1,60 @@
+# A pull request runs every check and test, which build the image too. A version
+# tag runs them again, then builds the mcs-guard image and pushes it.
+name: ci
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request stops the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # A stuck run must not use up the month's minutes.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: make check
+      - run: make test-slow
+
+  image:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/mcs-guard:${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: refuse a tag that isn't on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: build the image
+        run: make image IMAGE="$IMAGE" VERSION="$GITHUB_REF_NAME"
+      - name: push the image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+      - name: show the line for the infra repo
+        run: |
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE" | sed 's/.*@//')"
+          test -n "$digest"
+          printf 'The image line for the infra repo:\n\n```\nimage: %s@%s\n```\n' "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"

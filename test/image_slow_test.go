@@ -59,13 +59,13 @@ func files(t *testing.T, image string) []string {
 	}
 }
 
-func TestTheImageHoldsOnlyMcsGuardAndRestic(t *testing.T) {
+func TestTheImageHoldsOnlyMcsGuardAndResticWithItsLicence(t *testing.T) {
 	t.Parallel()
 	image := buildImage(t)
 	if got, want := output(t, "docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image), "linux/amd64\n"; got != want {
 		t.Errorf("the image is for %q, want %q", got, want)
 	}
-	if got, want := files(t, image), []string{"usr/local/bin/mcs-guard", "usr/local/bin/restic"}; !slices.Equal(got, want) {
+	if got, want := files(t, image), []string{"licenses/restic", "usr/local/bin/mcs-guard", "usr/local/bin/restic"}; !slices.Equal(got, want) {
 		t.Errorf("the image holds %v, want only %v", got, want)
 	}
 	run := []string{"run", "--rm", "--platform", "linux/amd64"}

@@ -1,4 +1,4 @@
-# The mcs-guard image: mcs-guard and restic, and nothing else. `make image`
+# The mcs-guard image: mcs-guard, restic and restic's licence, and nothing else. `make image`
 # builds it. Compiling runs on the building machine's own architecture, and the
 # result is for the host's.
 FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
@@ -17,6 +17,8 @@ FROM scratch
 # The empty /tmp is where restic puts a backup's temporary files.
 COPY --from=build /out/ /
 COPY --from=restic /usr/bin/restic /usr/local/bin/restic
+# restic's licence asks for its text wherever restic is passed on.
+COPY image/restic-LICENSE /licenses/restic
 # The user itzg's image runs the game as, who owns the world.
 USER 1000:1000
 ENTRYPOINT ["mcs-guard"]

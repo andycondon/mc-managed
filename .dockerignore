@@ -3,5 +3,6 @@
 !go.sum
 !cmd/**
 !internal/**
+!image/restic-LICENSE
 **/*_test.go
 **/testdata
