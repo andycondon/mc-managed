@@ -1,0 +1,5 @@
+# Which keys can open a host's secrets file. Both are public keys, which
+# age-keygen shows: the host's own, and yours. A new host gets a rule of its own.
+creation_rules:
+  - path_regex: ^server/.*\.env$
+    age: <host-public-key>,<owner-public-key>

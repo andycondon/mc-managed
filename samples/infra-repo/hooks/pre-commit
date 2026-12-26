@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs before each commit, once `make hooks` has been run in this clone.
+exec make --no-print-directory check

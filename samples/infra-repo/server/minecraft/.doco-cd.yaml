@@ -1,0 +1,9 @@
+# `mcsctl install` asks for this name as --stack.
+name: minecraft
+env_files:
+  - ../secrets.env
+# How long a deploy may take: a modded game is slow to stop and to start.
+timeout: 30m
+reconciliation:
+  # Longer than the game's stop_grace_period, so that a stop isn't cut short.
+  restart_timeout: 25m

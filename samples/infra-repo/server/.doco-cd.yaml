@@ -1,0 +1,6 @@
+# Doco-CD on the host named server deploys each folder in here that has a
+# compose.yaml. Its own file is called host-compose.yaml, so it leaves itself out.
+working_dir: server
+auto_discovery:
+  enabled: true
+  depth: 1
