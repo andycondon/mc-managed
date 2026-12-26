@@ -1,0 +1,30 @@
+# How this repo's docs are checked: `foreman docs check` goes by it.
+docs:
+  # A page is for one kind of reader. guide/ says how to get something done;
+  # runbooks/ gives the steps for changing or fixing the live server; design/
+  # says what happens underneath. Each kind has its own word limit, which
+  # `foreman docs --help` gives.
+  areas:
+    - {paths: [README.md], kind: readme}
+    - {paths: [docs/guide], kind: guide}
+    - {paths: [docs/runbooks], kind: runbook}
+    - {paths: [docs/runbooks/troubleshooting.md], kind: reference}
+    - {paths: [docs/design], kind: internals}
+  # Each program has to be on the PATH. Links to the web aren't followed.
+  linters:
+    - name: links
+      run: >-
+        git ls-files -z '*.md' | xargs -0 lychee --config=/dev/null --offline
+        --include-fragments=anchor-only --no-progress --root-dir="$PWD" --
+    - name: diagrams
+      run: |
+        out=$(mktemp -d) && trap 'rm -rf "$out"' EXIT
+        git grep -lz '^ *```mermaid' -- '*.md' | xargs -0 -I{} sh -c '
+          mmdc --quiet -i "$1" -o "$2/page.md" >"$2/said" 2>&1 ||
+            { echo "$1: a diagram does not render:"; head -5 "$2/said"; exit 1; }' sh {} "$out"
+  # The programs whose commands and flags the pages name, built from this
+  # checkout.
+  programs:
+    - {name: mcsctl, run: go run ./cmd/mcsctl}
+    - {name: mcplay, run: go run ./cmd/mcplay}
+    - {name: mcs-guard, run: go run ./cmd/mcs-guard}
