@@ -2,7 +2,7 @@
 
 # Deployment
 
-The private infra repo is the one place that says what runs on each host. Every service has a compose file in it, and nothing on a host is changed by hand. A commit that changes a host's folder is a deploy, so the history of those commits is also the deploy history. To roll a service back, revert its commit. A Minecraft release is the exception: `mcsctl undo` takes it back, because a revert would start the older version on the newer world. The Minecraft server is the first service here, and others follow the same pattern.
+The private infra repo is the one place that says what runs on each host. Every service has a compose file in it, and nothing on a host is changed by hand but Doco-CD itself, which is started there from its own file in the repo. A commit that changes a host's folder is a deploy, so the history of those commits is also the deploy history. To roll a service back, revert its commit. A Minecraft release is the exception: `mcsctl undo` takes it back, because a revert would start the older version on the newer world. The Minecraft server is the first service here, and others follow the same pattern.
 
 This page names roles only. Real host names, folders and ports live only in the infra repo.
 
@@ -19,7 +19,7 @@ flowchart LR
 ## What the repo holds
 
 - One folder per host, and in it one folder per service with its compose file.
-- Each compose file names its image by tag and digest, so a host runs exactly what was committed.
+- Each compose file names its image by tag and digest, so a host runs exactly what was committed. The game's gets its digest from the first release, and the game is held until then.
 - Each host's secrets are in one file in its folder, encrypted with sops and age: the names readable, the values not. Rolling a host's secrets or its key touches only that file.
 - Each host holds an age key that opens only its own file. The owner's key opens every file. All the keys are kept in the owner's password manager too. A lost host is rebuilt from its key and the repo.
 
@@ -45,7 +45,7 @@ The infra repo has one light check, `make check`. It runs on the owner's Mac bef
 
 First, every compose file has to parse.
 
-A commit that changes the Minecraft version is refused unless the commit before it is a hold, because a change made by hand skips the protected backup. The owner can override this. The check proves only that a hold came first, not that the backup ran.
+A commit that changes the Minecraft version is refused unless the commit before it is a hold, because a change made by hand skips the protected backup. The owner can override this. The check proves only that a hold came first, not that the backup ran. The game can't start without a version either, so a refused first release leaves it down.
 
 Three settings protect the Minecraft world, and the check names the one to fix when a commit breaks its rule:
 - the game's `stop_grace_period` is longer than `STOP_SERVER_ANNOUNCE_DELAY` plus `STOP_DURATION`;

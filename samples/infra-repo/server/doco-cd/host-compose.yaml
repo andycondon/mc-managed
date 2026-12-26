@@ -1,0 +1,30 @@
+# Doco-CD itself, which keeps the host as this repo says. It is started by hand, on
+# the host, with this file copied there:
+#
+#   docker compose --file host-compose.yaml up --detach
+#
+# It isn't called compose.yaml, so Doco-CD doesn't deploy itself.
+name: doco-cd
+
+services:
+  doco-cd:
+    image: ghcr.io/kimdre/doco-cd:0.143.0@sha256:8e1fb7ecf57f7ccb945f10bc08c582b02ca807139f049f30f6ee66e32284130e
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80" # the API, for mcsctl over ssh: on the loopback only
+    environment:
+      POLL_CONFIG: |
+        - url: git@github.com:<you>/<infra-repo>.git # yours
+          reference: main
+          interval: 60
+      DEPLOY_CONFIG_BASE_DIR: /server # the host's folder in this repo
+      SSH_PRIVATE_KEY_FILE: /keys/deploy-key # reads this repo
+      SOPS_AGE_KEY_FILE: /keys/host.agekey # opens the host's secrets
+      API_KEYS_FILE: /keys/api-keys.yaml # what mcsctl has to show
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./keys:/keys:ro
+      - data:/data
+
+volumes:
+  data:

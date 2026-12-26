@@ -9,15 +9,15 @@ This is how to work on the three programs. `mcs-guard` looks after the world on 
 - `internal/mcsctl`: the packages of `mcsctl`.
 - `internal/mcplay`: the packages of `mcplay`.
 - Directly under `internal/`: what more than one program uses, such as the messages between them in `internal/wire`.
-- `internal/runbooktest`: help for the tests that hold the runbooks, the design pages and the skills to the programs.
 - `internal/slowtest`: help for the slow tests.
 - `image/`: the `mcs-guard` image.
 - `install/`: the scripts that install `mcplay` and `mcsctl` from a release.
 - `docs/design/`: what the system is and does, a page for each part.
 - `docs/guide/`: how the owner looks after a server from day to day.
 - `docs/images/`: the README's pictures, which `tools/pictures.py` draws in a light and a dark version. Change the script, never a picture.
-- `docs/runbooks/`: what the owner does, and what each warning and failure means.
+- `docs/runbooks/`: what the owner does, and a friend who only plays, and what each warning and failure means.
 - `.claude/skills/`: the skills an agent in this repo follows for the owner, such as researching a set and handing it over as a file.
+- `samples/infra-repo/`: the infra repo that a new owner starts from.
 - `test/`: the tests of the repo as a whole, its image included.
 - `tools/`: the scripts and pinned tools that the checks use, and the script that draws the README's pictures.
 
@@ -34,10 +34,9 @@ No program uses another's code. `make lint` fails on an import that does.
 - **Errors are for people, and never leak.** Name the program and what it was doing, never its full command line, its environment or a file's contents.
 - **A comment is true of the code as it is now.** Say what a thing is for, or how it differs from its neighbour.
 - **The runbook has every message.** A new or reworded warning or failure needs its line in
-  [the troubleshooting runbook](runbooks/troubleshooting.md), and `make test` names the ones
-  that have none.
+  [the troubleshooting runbook](runbooks/troubleshooting.md).
 - **The design pages have every command.** A new or changed command, setting, default or warning goes
-  on its [design page](design/README.md) too, and `make test` names those missing.
+  on its [design page](design/README.md) too.
 
 ## Tests
 
@@ -76,12 +75,32 @@ The one the test stands for now is the `mcs-guard` from before the first version
 
 ## What GitHub runs
 
+`.github/workflows/docs.yml` runs `foreman docs check` on every pull request. It fails on a broken link, a diagram that doesn't render, or a command that no program has. `foreman` comes from [loremason](https://github.com/andycondon/loremason).
+
 `.github/workflows/ci.yml` runs `make check` and `make test-slow` on every pull request. For a version tag, such as `v0.1.0`, it runs them again. When every one passes and the tagged commit is on `main`, it does two things, neither waiting for the other:
 
 - It builds the `mcs-guard` image and pushes it to GitHub's registry. The run's summary shows the image's line for the infra repo.
 - It publishes [the release](#what-a-release-holds) as the newest one, whole or not at all.
 
 A pull request or a merge to `main` publishes nothing.
+
+### Cut a release
+
+Only the maintainer can do this. Tag `main` with a version that starts with a `v`:
+
+```sh
+git fetch origin
+git tag <version> origin/main
+git push origin <version>
+```
+
+It is out when [the releases page](https://github.com/andycondon/mc-managed/releases) shows the version as the latest. The README's install lines then take it, and installed programs update to it. Then put the new image's line in `samples/infra-repo/server/minecraft/compose.yaml`. Every tag that starts with `v` is published this way, so don't push one to try something out.
+
+If the run fails, open it on GitHub:
+
+- **A check failed, or the tag isn't on `main`:** nothing was published. Fix that on `main`, and push a new version.
+- **A job failed for a passing reason:** run it again from the run's page. The image and the release are separate jobs, so one can be out when the other failed.
+- **A newer version is already out:** don't run an old version's `release` job again. It would make the old one the latest.
 
 ## What a release holds
 

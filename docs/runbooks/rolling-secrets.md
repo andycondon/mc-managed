@@ -68,7 +68,7 @@ This restarts the game, so pick a time when nobody is playing.
 
    You should see no output.
 
-3. On the host, restart Doco-CD:
+3. On the host, restart Doco-CD, with `sudo` in front if your login can't use Docker:
 
    ```sh
    docker compose -p doco-cd restart
