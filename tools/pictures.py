@@ -32,8 +32,9 @@ NIGHT = dict(
     trunk="#5a4468", leaf="#2f7a64", new="#e8a33a", glass="#b9dcff", wood="#6b4a35", wood_ink="#fff3df",
     light="#fff0c2", store="#1f5b58", store_ink="#e2fff8")
 
-# How light or dark the streaks in the wood are.
-WOOD = (.88, .95, 1, 1, 1.06, 1.12)
+# The streaks in the wood: where each starts, how long it is, and how light or dark.
+GRAIN = [(-162, 142, 84, .92), (-30, 140, 56, 1.06), (74, 144, 92, .92), (-108, 154, 66, 1.06), (6, 156, 104, .92),
+         (136, 158, 34, 1.06), (-168, 166, 48, .92), (-72, 168, 90, .92), (62, 168, 58, 1.06)]
 
 # Text, what is behind it.
 PAIRS = [(t, b) for t in ("ink", "soft", "go", "back") for b in ("sky0", "sky1", "card", "pill")]
@@ -198,20 +199,11 @@ def island(t, x, y, s, built=False):
 
 
 def foot(t):
-    """The wood under the glass: two planks, one on the other, in pixels of 6 with their grain running along them."""
-    cols, rows = 62, 8
-    o = '<g shape-rendering="crispEdges">'
-    for v in range(rows):
-        first = 1 if v in (0, rows - 1) else 0 # the corners are cut by a pixel
-        u = first
-        while u < cols - first:
-            run = min(3 + noise(u, v, 5) % 8, cols - first - u)
-            by = .74 if v == 3 else .84 if v == rows - 1 else WOOD[noise(u, v, 9) % len(WOOD)]
-            o += f'<rect x="{-186 + u * 6}" y="{132 + v * 5.75:g}" width="{run * 6}" height="6" fill="{shade(t["wood"], by)}"/>'
-            u += run
-        for joint in ((19, 47) if v < 3 else (9, 35) if 3 < v else ()): # where one board ends and the next starts
-            o += f'<rect x="{-186 + joint * 6}" y="{132 + v * 5.75:g}" width="6" height="6" fill="{shade(t["wood"], .74)}"/>'
-    return o + "</g>"
+    """The wood under the glass: one solid board, with a few faint streaks of grain."""
+    o = f'<rect x="-186" y="132" width="372" height="46" rx="12" fill="{t["wood"]}"/>'
+    for x, y, long, by in GRAIN:
+        o += f'<rect x="{x}" y="{y}" width="{long}" height="4" fill="{shade(t["wood"], by)}"/>'
+    return o
 
 
 def dome(t, x, y, s, label="", size=23):
@@ -306,7 +298,7 @@ def main():
     faint = [f"{name}: {a} on {b} is {contrast(t[a], t[b]):.2f} to 1"
              for name, t in themes.items() for a, b in PAIRS if contrast(t[a], t[b]) < 4.5]
     faint += [f"{name}: wood_ink on the lightest wood" for name, t in themes.items()
-              if contrast(t["wood_ink"], shade(t["wood"], max(WOOD))) < 4.5]
+              if contrast(t["wood_ink"], shade(t["wood"], max(by for *_, by in GRAIN))) < 4.5]
     if faint:
         sys.exit("Too little contrast:\n" + "\n".join(faint))
     IMAGES.mkdir(parents=True, exist_ok=True)
