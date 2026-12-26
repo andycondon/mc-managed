@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 430" width="1080" height="430" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
-<title id="t">mc-managed: automatically manages upgrades and backups for a modded Minecraft server</title>
+<title id="t">mc-managed: smooth, easy upgrades and automatic backups for a modded Minecraft server</title>
 <desc id="d">A small island with a house, a lighthouse and trees stands under a glass dome.</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#0f1734"/><stop offset="1" stop-color="#33265a"/></linearGradient>
@@ -11,8 +11,8 @@
 <g fill="#fff" fill-opacity=".38"><circle cx="672" cy="60" r="1"/><circle cx="869" cy="191" r="1.4"/><circle cx="814" cy="66" r="1"/><circle cx="1011" cy="197" r="1.4"/><circle cx="759" cy="331" r="1.8"/><circle cx="956" cy="72" r="1"/><circle cx="704" cy="206" r="1.4"/><circle cx="901" cy="337" r="1.8"/><circle cx="649" cy="81" r="1"/><circle cx="846" cy="212" r="1.4"/><circle cx="1043" cy="343" r="1.8"/><circle cx="791" cy="87" r="1"/><circle cx="988" cy="218" r="1.4"/><circle cx="736" cy="352" r="1.8"/><circle cx="933" cy="93" r="1"/><circle cx="681" cy="227" r="1.4"/><circle cx="878" cy="358" r="1.8"/><circle cx="823" cy="233" r="1.4"/><circle cx="1020" cy="364" r="1.8"/></g>
 <path d="M1016.5 40h22v5.8h-22zM1011 45.5h16.5v5.8h-16.5zM1005.5 51h16.5v5.8h-16.5zM1005.5 56.5h16.5v5.8h-16.5zM1005.5 62h16.5v5.8h-16.5zM1005.5 67.5h16.5v5.8h-16.5zM1011 73h16.5v5.8h-16.5zM1016.5 78.5h22v5.8h-22z" fill="#fff0c2"/>
 <text x="56" y="122" font-size="76" font-weight="800" fill="#f5f2ff" text-anchor="start">mc-managed</text>
-<text x="59" y="206" font-size="41" font-weight="600" fill="#79e3cd" text-anchor="start">Automatically manages</text>
-<text x="59" y="260" font-size="41" font-weight="600" fill="#79e3cd" text-anchor="start">upgrades and backups for a</text>
+<text x="59" y="206" font-size="41" font-weight="600" fill="#79e3cd" text-anchor="start">Smooth, easy upgrades</text>
+<text x="59" y="260" font-size="41" font-weight="600" fill="#79e3cd" text-anchor="start">and automatic backups for a</text>
 <text x="59" y="314" font-size="41" font-weight="600" fill="#79e3cd" text-anchor="start">modded Minecraft server</text>
 <g transform="translate(852 232) scale(0.736)" stroke-width=".7">
 <path d="M-88 -160L-250 -205V-105L-88 -130Z" fill="url(#beam)"/>
