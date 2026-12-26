@@ -3,8 +3,6 @@
 <desc id="d">On your Mac, mcsctl writes what the server runs in your private repo, and the server follows it. On each Mac that plays, mcplay asks the game for its versions and joins. On the server, mcs-guard backs up the world beside the game. mcsctl copies the backups somewhere else.</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#0f1734"/><stop offset="1" stop-color="#33265a"/></linearGradient>
-<linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d5484"/><stop offset="1" stop-color="#40396a"/></linearGradient>
-<linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f8f78"/><stop offset="1" stop-color="#2d6d61"/></linearGradient>
 <linearGradient id="beam" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#fff0c2" stop-opacity=".6"/><stop offset="1" stop-color="#fff0c2" stop-opacity="0"/></linearGradient>
 <marker id="go" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#79e3cd"/></marker>
 <marker id="back" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffc277"/></marker>

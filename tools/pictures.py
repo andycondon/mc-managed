@@ -7,6 +7,10 @@ of colours in PAIRS.
 
 The README shows the hero as wide as the page and the others 720 wide. Text in
 those is 23 or larger, so that it can be read on a phone, at half that size.
+
+The world is built of cubes, each face a grid of 4 by 4 pixels. world lays the
+cubes, and pixels says what is on a face. The textures are this script's own:
+don't copy the game's.
 """
 import sys
 from pathlib import Path
@@ -18,16 +22,14 @@ MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monos
 DAY = dict(
     night=False, sky0="#dff1fb", sky1="#fdf1df", edge="#c9dbe4", ink="#1b2a3a", soft="#43566a",
     go="#0b6b61", back="#a83a10", card="#ffffff", card_edge="#b9ccd6", pill="#ffffff",
-    grass="#86c98a", grass2="#5dab76", hill="#a9dba4", rock="#b39c86", rock2="#8c7560",
-    wall="#fff6e6", wall2="#ead9bd", roof="#d9673f", window="#7fb7d6", trunk="#8a6547",
-    leaf="#3f9468", leaf2="#58ab7c", new="#e8a33a", glass="#5d9db8", wood="#7a5638", wood_ink="#fff3df",
+    grass="#7cc06a", dirt="#a5754f", stone="#9a9a98", plank="#c99a62", brick="#f4ead8", red="#cf5a3c", window="#8fcbe8",
+    trunk="#7d5a3a", leaf="#4c9a4a", new="#e8a33a", glass="#5d9db8", wood="#7a5638", wood_ink="#fff3df",
     light="#ffd36b", store="#cfe9e4", store_ink="#0b4f48")
 NIGHT = dict(
     night=True, sky0="#0f1734", sky1="#33265a", edge="#453a75", ink="#f5f2ff", soft="#c9c3e6",
     go="#79e3cd", back="#ffc277", card="#1c2148", card_edge="#5a559a", pill="#141937",
-    grass="#3f8f78", grass2="#2d6d61", hill="#2f6f68", rock="#5d5484", rock2="#40396a",
-    wall="#d9cfe9", wall2="#a99cc9", roof="#b5523f", window="#ffd36b", trunk="#5b4660",
-    leaf="#2b7566", leaf2="#38897a", new="#e8a33a", glass="#b9dcff", wood="#6b4a35", wood_ink="#fff3df",
+    grass="#3f8a6c", dirt="#6b5078", stone="#5f5a88", plank="#94749a", brick="#cfc6e6", red="#b04f4a", window="#ffd36b",
+    trunk="#5a4468", leaf="#2f7a64", new="#e8a33a", glass="#b9dcff", wood="#6b4a35", wood_ink="#fff3df",
     light="#fff0c2", store="#1f5b58", store_ink="#e2fff8")
 
 # Text, what is behind it.
@@ -55,8 +57,6 @@ def frame(t, w, h, title, desc, body, stars_from=0):
 <desc id="d">{desc}</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="{t['sky0']}"/><stop offset="1" stop-color="{t['sky1']}"/></linearGradient>
-<linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{t['rock']}"/><stop offset="1" stop-color="{t['rock2']}"/></linearGradient>
-<linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{t['grass']}"/><stop offset="1" stop-color="{t['grass2']}"/></linearGradient>
 <linearGradient id="beam" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="{t['light']}" stop-opacity=".6"/><stop offset="1" stop-color="{t['light']}" stop-opacity="0"/></linearGradient>
 <marker id="go" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="{t['go']}"/></marker>
 <marker id="back" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="{t['back']}"/></marker>
@@ -67,51 +67,131 @@ def frame(t, w, h, title, desc, body, stars_from=0):
 
 
 def orb(t, x, y, r):
-    """The sun by day, a crescent moon by night."""
-    if t["night"]:
-        return f'<path d="M{x} {y - r}A{r} {r} 0 1 0 {x + r} {y + r * .2:g}A{r * .82:g} {r * .82:g} 0 0 1 {x} {y - r}Z" fill="{t["light"]}"/>\n'
-    return f'<circle cx="{x}" cy="{y}" r="{r * 1.6:g}" fill="{t["light"]}" fill-opacity=".25"/><circle cx="{x}" cy="{y}" r="{r}" fill="{t["light"]}"/>\n'
+    """The sun by day, a crescent moon by night, in pixels."""
+    if not t["night"]:
+        return (f'<path d="M{x - r * 1.6:g} {y - r * 1.6:g}h{r * 3.2:g}v{r * 3.2:g}h{-r * 3.2:g}z" fill="{t["light"]}" fill-opacity=".25"/>'
+                f'<path d="M{x - r} {y - r}h{2 * r}v{2 * r}h{-2 * r}z" fill="{t["light"]}"/>\n')
+    p, rows = r / 4, [(3, 7), (2, 5), (1, 4), (1, 4), (1, 4), (1, 4), (2, 5), (3, 7)]
+    return f'<path d="{"".join(f"M{x - r + a * p:g} {y - r + i * p:g}h{(b - a) * p:g}v{p + .3:g}h{-(b - a) * p:g}z" for i, (a, b) in enumerate(rows))}" fill="{t["light"]}"/>\n'
 
 
-def tree(t, x, y, s=1.0):
-    return (f'<g transform="translate({x} {y}) scale({s})"><rect x="-3" y="-16" width="6" height="18" rx="2" fill="{t["trunk"]}"/>'
-            f'<circle cx="0" cy="-30" r="17" fill="{t["leaf"]}"/><circle cx="-6" cy="-36" r="9" fill="{t["leaf2"]}"/></g>\n')
+def world(built):
+    """The cubes of the island, as {(x, y, z): what it is made of}. x runs to the
+    lower right, y to the lower left and z up; the ground's top is at z = 0."""
+    cubes = {}
+
+    def fill(xs, ys, zs, what):
+        cubes.update({(x, y, z): what for x in xs for y in ys for z in zs})
+
+    # The ground, and under it layers that get smaller.
+    for depth, size in enumerate((6.9, 6.7, 6.1, 5.2, 4.2, 3.1, 1.9, .9)):
+        for x in range(-6, 7):
+            for y in range(-6, 7):
+                if (abs(x) ** 2.6 + abs(y) ** 2.6) ** (1 / 2.6) + noise(x, y, depth) % 5 * .15 <= size:
+                    cubes[x, y, -1 - depth] = "grass" if depth == 0 else "dirt" if depth == 1 else "stone"
+    fill(range(-5, -1), range(-5, -2), [0], "grass")
+    fill(range(-4, -2), range(-5, -3), [1], "grass")
+
+    def tree(x, y, tall=2):
+        fill(range(x - 1, x + 2), range(y - 1, y + 2), [tall, tall + 1], "leaf")
+        fill([x], [y], range(tall), "trunk")
+        fill([x], [y], [tall + 2], "leaf")
+
+    # The lighthouse.
+    for z in range(6):
+        fill([-4, -3], [1, 2], [z], "red" if z in (1, 4) else "brick")
+    fill([-4, -3], [1, 2], [6], "light")
+    fill([-4, -3], [1, 2], [7], "red")
+    # The house, with steps for a roof.
+    fill(range(-1, 3), range(1, 4), range(3), "plank")
+    cubes[0, 3, 0] = cubes[0, 3, 1] = "trunk"
+    cubes[2, 3, 1] = cubes[2, 2, 1] = "window"
+    fill(range(-1, 3), range(1, 4), [3], "red")
+    fill(range(-1, 3), [2], [4], "red")
+    tree(-3, 5, 1)
+    tree(-1, -4)
+    if built:
+        # The windmill. Its sails stand clear of the tower, on the side to the lower left.
+        fill(range(3, 6), range(-5, -2), range(7), "brick")
+        fill(range(3, 6), range(-5, -2), [7], "red")
+        fill([4], [-4], [8], "red")
+        cubes[4, -3, 1] = "window"
+        cubes[4, -2, 6] = "trunk"
+        for i in (1, 2, 3):
+            for x, z in ((4 + i, 6), (4 - i, 6), (4, 6 + i), (4, 6 - i)):
+                cubes[x, -2, z] = "new"
+    else:
+        tree(4, -3, 1)
+    return cubes
 
 
-def house(t, x, y, w, h, roof, windows=2):
-    o = f'<rect x="{x}" y="{y - h}" width="{w}" height="{h}" fill="{t["wall"]}"/><rect x="{x + w * .72:g}" y="{y - h}" width="{w * .28:g}" height="{h}" fill="{t["wall2"]}"/>'
-    o += f'<path d="M{x - 7} {y - h + 1}L{x + w / 2:g} {y - h - w * .5:g}L{x + w + 7} {y - h + 1}Z" fill="{roof}" stroke="{roof}" stroke-width="4" stroke-linejoin="round"/>'
-    step = w / windows
-    for i in range(windows):
-        o += f'<rect x="{x + step * (i + .5) - 6:g}" y="{y - h + 11}" width="12" height="14" rx="2" fill="{t["window"]}"/>'
-    return o + "\n"
+def noise(*at):
+    """The same number each time for the same place, so that a picture never changes by itself."""
+    n = 7
+    for a in at:
+        n = (n ^ a + 64) * 2654435761 % 2 ** 32
+        n = (n ^ n >> 15) * 2246822519 % 2 ** 32
+        n ^= n >> 13
+    return n
 
 
-def lighthouse(t, x, y):
-    o = ""
-    if t["night"]:
-        o += f'<path d="M{x} {y - 122}L{x - 105} {y - 150}V{y - 94}Z" fill="url(#beam)"/>'
-    o += f'<path d="M{x - 15} {y}L{x - 10} {y - 110}H{x + 10}L{x + 15} {y}Z" fill="{t["wall"]}"/>'
-    o += f'<path d="M{x - 13.8:g} {y - 26}L{x - 12.7:g} {y - 50}H{x + 12.7:g}L{x + 13.8:g} {y - 26}Z M{x - 11.6:g} {y - 74}L{x - 10.6:g} {y - 97}H{x + 10.6:g}L{x + 11.6:g} {y - 74}Z" fill="{t["roof"]}"/>'
-    o += f'<rect x="{x - 14}" y="{y - 114}" width="28" height="5" rx="2" fill="{t["trunk"]}"/><rect x="{x - 8}" y="{y - 131}" width="16" height="17" fill="{t["light"]}"/>'
-    return o + f'<path d="M{x - 12} {y - 130}L{x} {y - 146}L{x + 12} {y - 130}Z" fill="{t["roof"]}"/>\n'
+def shade(colour, by):
+    return "#" + "".join(f"{min(255, round(int(colour[i:i + 2], 16) * by)):02x}" for i in (1, 3, 5))
+
+
+def pixels(t, what, face, at):
+    """The 16 colours of a cube's face, row by row. face is 0 for the top, 1 for the left, 2 for the right."""
+    light = (1.08, .92, .74)[face]
+    rows = []
+    for v in range(4):
+        for u in range(4):
+            n = noise(*at, face, u, v)
+            made, by = what, (.93, 1, 1, 1.06)[n % 4]
+            if what == "grass" and face and v > n // 7 % 2:
+                made = "dirt"
+            elif what in ("plank", "new") and face:
+                by = .86 if v == 3 else (.98, 1.03)[n % 2]
+            elif what == "brick":
+                by = .9 if v % 2 and (u + v // 2 * 2) % 4 == 0 else (1, 1.02)[n % 2]
+            elif what == "leaf":
+                by = (.8, .95, 1.05, 1.18)[n % 4]
+            elif what == "stone":
+                by = (.86, 1, 1, 1.08)[n % 4]
+            elif what == "trunk" and face:
+                by = (.85, 1.05)[u % 2]
+            elif what == "window" and face:
+                made = "plank" if u in (0, 3) or v in (0, 3) else "window"
+                by = 1.1 if u + v == 3 else 1
+            elif what == "window":
+                made = "plank"
+            glows = made == "light" or made == "window" and t["night"]
+            rows.append(shade(t[made], 1 if glows else round(light * by, 2)))
+    return rows
 
 
 def island(t, x, y, s, built=False):
-    """A world on a floating island, whose ground is at (x, y). built adds a windmill."""
-    o = f'<g transform="translate({x} {y}) scale({s})">\n'
-    o += '<path d="M-140 4C-128 40 -92 46 -76 74C-62 98 -30 92 -8 122C10 96 44 104 62 72C80 48 126 42 140 4Z" fill="url(#rock)"/>'
-    o += '<ellipse cx="0" cy="2" rx="142" ry="25" fill="url(#grass)"/>\n'
-    o += f'<path d="M-112 -6C-84 -56 -44 -52 -14 -8Z" fill="{t["hill"]}"/><path d="M-30 -8C4 -44 52 -40 84 -8Z" fill="{t["hill"]}" fill-opacity=".75"/>\n'
-    o += lighthouse(t, -78, 2) + tree(t, -112, 6, .8) + house(t, -46, 10, 58, 36, t["roof"]) + tree(t, 28, 12, .95)
-    if built:
-        o += f'<path d="M66 8L73 -50H97L104 8Z" fill="{t["wall"]}"/><path d="M69 -48L85 -68L101 -48Z" fill="{t["new"]}"/><rect x="79" y="-14" width="12" height="22" rx="5" fill="{t["trunk"]}"/>'
-        for turn in (20, 110, 200, 290):
-            o += f'<g transform="translate(85 -46) rotate({turn})"><rect x="-2" y="-48" width="4" height="48" fill="{t["trunk"]}"/><rect x="1" y="-47" width="13" height="34" rx="2" fill="{t["new"]}"/></g>'
-        o += f'<circle cx="85" cy="-46" r="4.5" fill="{t["trunk"]}"/>\n'
-    else:
-        o += tree(t, 106, 6, .7)
-    return o + "</g>\n"
+    """A world of cubes on a floating island, the middle of whose ground is at (x, y). built adds a windmill."""
+    cubes = world(built)
+    o = f'<g transform="translate({x} {y}) scale({s * .8:g})" stroke-width=".7">\n'
+    if t["night"]:
+        o += '<path d="M-88 -160L-250 -205V-105L-88 -130Z" fill="url(#beam)"/>\n'
+    # Each face: the cube that would hide it, its corner, and the steps to the next pixel along and down.
+    faces = (((0, 0, 1), (0, -8), (4, 2), (-4, 2)), ((0, 1, 0), (-16, 0), (4, 2), (0, 5)), ((1, 0, 0), (0, 8), (4, -2), (0, 5)))
+    for cx, cy, cz in sorted(cubes, key=lambda c: (sum(c), c)):
+        px, py = (cx - cy) * 16, (cx + cy) * 8 - (cz + 1) * 20
+        for face, ((nx, ny, nz), (ox, oy), (ax, ay), (dx, dy)) in enumerate(faces):
+            if (cx + nx, cy + ny, cz + nz) in cubes:
+                continue
+            grid = pixels(t, cubes[cx, cy, cz], face, (cx, cy, cz))
+            base = max(sorted(set(grid)), key=grid.count)
+            drawn = {base: f"M{px + ox} {py + oy}l{4 * ax} {4 * ay}l{4 * dx} {4 * dy}l{-4 * ax} {-4 * ay}z"}
+            for i, colour in enumerate(grid):
+                if colour != base:
+                    u, v = i % 4, i // 4
+                    drawn[colour] = drawn.get(colour, "") + f"M{px + ox + u * ax + v * dx} {py + oy + u * ay + v * dy}l{ax} {ay}l{dx} {dy}l{-ax} {-ay}z"
+            for colour, d in drawn.items():
+                o += f'<path d="{d}" fill="{colour}"' + (f' stroke="{colour}"' if colour == base else "") + "/>"
+    return o + "\n</g>\n"
 
 
 def dome(t, x, y, s, label, size=23):
@@ -151,7 +231,7 @@ def undo(t):
     o += text(362, 114, "backs up the world,", 23, t["ink"], 500, "middle") + text(362, 143, "then upgrades", 23, t["ink"], 500, "middle")
     o += island(t, lx, y, .82) + dome(t, lx, y, .82, "backup, kept safe")
     o += island(t, rx, y, .98, True)
-    o += text(627, 226, "built since", 23, t["back"], 600, "middle")
+    o += text(632, 160, "built since", 23, t["back"], 600, "middle")
     o += text(lx, 512, "Minecraft 1.21.11", 25, t["ink"], 700, "middle") + text(rx, 512, "Minecraft 26.4.1", 25, t["ink"], 700, "middle")
     o += f'<path d="M540 528C540 592 480 584 450 584H250C216 584 186 580 186 534" fill="none" stroke="{t["back"]}" stroke-width="6" marker-end="url(#back)"/>\n'
     o += pill(t, 362, 584, 214, "mcsctl undo", t["back"])
