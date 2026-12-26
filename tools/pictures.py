@@ -194,14 +194,16 @@ def island(t, x, y, s, built=False):
     return o + "\n</g>\n"
 
 
-def dome(t, x, y, s, label, size=23):
-    """The glass over an island at the same place, on a wooden foot with a label."""
+def dome(t, x, y, s, label="", size=23):
+    """The glass over an island at the same place, on a wooden foot that can have a label."""
     o = f'<g transform="translate({x} {y}) scale({s})">'
     o += f'<path d="M-166 134V-40A166 166 0 0 1 166 -40V134Z" fill="{t["glass"]}" fill-opacity=".10" stroke="{t["glass"]}" stroke-width="3.5"/>'
     o += '<path d="M-143 -52A146 146 0 0 1 -66 -168" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="7" stroke-linecap="round"/>'
     o += f'<circle cx="0" cy="-215" r="9" fill="{t["wood"]}"/>'
     o += f'<rect x="-186" y="132" width="372" height="46" rx="12" fill="{t["wood"]}"/></g>\n'
-    return o + text(x, y + 155 * s + size * .36, label, size, t["wood_ink"], 600, "middle")
+    if label:
+        o += text(x, y + 155 * s + size * .36, label, size, t["wood_ink"], 600, "middle")
+    return o
 
 
 def pill(t, x, y, w, s, colour):
@@ -218,9 +220,9 @@ def hero(t):
     o += text(59, 240, "Minecraft server, with undo", 38, t["go"], 600)
     o += text(59, 320, "The world is backed up every night", 30, t["soft"])
     o += text(59, 360, "and before each upgrade", 30, t["soft"])
-    o += island(t, 852, 232, .92) + dome(t, 852, 232, .92, "Dec 21", 30)
+    o += island(t, 852, 232, .92) + dome(t, 852, 232, .92)
     return frame(t, w, h, "mc-managed: upgrades for a modded Minecraft server, with undo",
-                 "A small island with a house, a lighthouse and trees stands under a glass dome. The date on its foot is December 21.", o, stars_from=640)
+                 "A small island with a house, a lighthouse and trees stands under a glass dome.", o, stars_from=640)
 
 
 def undo(t):
