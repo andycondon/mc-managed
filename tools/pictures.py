@@ -32,6 +32,10 @@ NIGHT = dict(
     trunk="#5a4468", leaf="#2f7a64", new="#e8a33a", glass="#b9dcff", wood="#6b4a35", wood_ink="#fff3df",
     light="#fff0c2", store="#1f5b58", store_ink="#e2fff8")
 
+# The streaks in the wood: where each starts, how long it is, and how light or dark.
+GRAIN = [(-162, 142, 84, .92), (-30, 140, 56, 1.06), (74, 144, 92, .92), (-108, 154, 66, 1.06), (6, 156, 104, .92),
+         (136, 158, 34, 1.06), (-168, 166, 48, .92), (-72, 168, 90, .92), (62, 168, 58, 1.06)]
+
 # Text, what is behind it.
 PAIRS = [(t, b) for t in ("ink", "soft", "go", "back") for b in ("sky0", "sky1", "card", "pill")]
 PAIRS += [("wood_ink", "wood"), ("store_ink", "store")]
@@ -194,14 +198,24 @@ def island(t, x, y, s, built=False):
     return o + "\n</g>\n"
 
 
-def dome(t, x, y, s, label, size=23):
-    """The glass over an island at the same place, on a wooden foot with a label."""
+def foot(t):
+    """The wood under the glass: one solid board, with a few faint streaks of grain."""
+    o = f'<rect x="-186" y="132" width="372" height="46" rx="12" fill="{t["wood"]}"/>'
+    for x, y, long, by in GRAIN:
+        o += f'<rect x="{x}" y="{y}" width="{long}" height="4" fill="{shade(t["wood"], by)}"/>'
+    return o
+
+
+def dome(t, x, y, s, label="", size=23):
+    """The glass over an island at the same place, on a wooden foot that can have a label."""
     o = f'<g transform="translate({x} {y}) scale({s})">'
     o += f'<path d="M-166 134V-40A166 166 0 0 1 166 -40V134Z" fill="{t["glass"]}" fill-opacity=".10" stroke="{t["glass"]}" stroke-width="3.5"/>'
     o += '<path d="M-143 -52A146 146 0 0 1 -66 -168" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="7" stroke-linecap="round"/>'
     o += f'<circle cx="0" cy="-215" r="9" fill="{t["wood"]}"/>'
-    o += f'<rect x="-186" y="132" width="372" height="46" rx="12" fill="{t["wood"]}"/></g>\n'
-    return o + text(x, y + 155 * s + size * .36, label, size, t["wood_ink"], 600, "middle")
+    o += foot(t) + "</g>\n"
+    if label:
+        o += text(x, y + 155 * s + size * .36, label, size, t["wood_ink"], 600, "middle")
+    return o
 
 
 def pill(t, x, y, w, s, colour):
@@ -214,13 +228,11 @@ def hero(t):
     w, h = 1080, 430
     o = orb(t, 1022, 62, 22)
     o += text(56, 122, "mc-managed", 76, t["ink"], 800)
-    o += text(59, 192, "Upgrade the server.", 40, t["go"], 600)
-    o += text(59, 242, "Keep the world.", 40, t["back"], 700)
-    o += text(59, 320, "A backup every night and before", 33, t["soft"])
-    o += text(59, 362, "each upgrade. One command to undo.", 33, t["soft"])
-    o += island(t, 852, 232, .92) + dome(t, 852, 232, .92, "Last backup: Dec 21", 30)
-    return frame(t, w, h, "mc-managed. Upgrade the server. Keep the world.",
-                 "A small island with a house, a lighthouse and trees stands under a glass dome. A label on its foot says: Last backup, December 21.", o, stars_from=640)
+    for i, line in enumerate(["Smooth, easy upgrades", "and automatic backups for a", "modded Minecraft server"]):
+        o += text(59, 206 + i * 54, line, 41, t["go"], 600)
+    o += island(t, 852, 232, .92) + dome(t, 852, 232, .92)
+    return frame(t, w, h, "mc-managed: smooth, easy upgrades and automatic backups for a modded Minecraft server",
+                 "A small island with a house, a lighthouse and trees stands under a glass dome.", o, stars_from=640)
 
 
 def undo(t):
@@ -251,23 +263,23 @@ def parts(t):
     w, h = 720, 830
     def arrow(d, colour="go", dash=""):
         return f'<path d="{d}" fill="none" stroke="{t[colour]}" stroke-width="5" {dash} marker-end="url(#{colour})"/>\n'
-    o = text(180, 52, "Your Mac", 28, t["ink"], 800, "middle") + text(540, 52, "Each Mac that plays", 28, t["ink"], 800, "middle")
+    o = text(180, 52, "The owner's Mac", 28, t["ink"], 800, "middle") + text(540, 52, "Each Mac that plays", 28, t["ink"], 800, "middle")
     o += card(t, 28, 72, 304, 126, "mcsctl", ["upgrades, undoes,", "and shows how it is"], True)
-    o += card(t, 388, 72, 304, 126, "mcplay", ["starts your game with", "the right mods"], True)
-    o += arrow("M180 200V250") + card(t, 28, 262, 304, 92, "your private repo", ["what the server runs"])
+    o += card(t, 388, 72, 304, 126, "mcplay", ["starts the game with", "the right mods"], True)
+    o += arrow("M180 200V250") + card(t, 28, 262, 304, 92, "a private repo", ["what the server runs"])
     o += arrow("M180 356V426")
     o += arrow("M540 200V426")
     o += text(558, 270, "asks for", 23, t["ink"]) + text(558, 299, "its versions,", 23, t["ink"]) + text(558, 328, "then joins", 23, t["ink"])
     o += f'<rect x="28" y="438" width="664" height="216" rx="20" fill="{t["card"]}" fill-opacity=".45" stroke="{t["go"]}" stroke-width="3"/>'
     o += text(360, 480, "The server", 28, t["ink"], 800, "middle")
     o += card(t, 48, 502, 296, 130, "mcs-guard", ["backs up the world,", "checks it, restores it"], True)
-    o += card(t, 376, 502, 296, 130, "the game", ["Minecraft, Fabric", "and your mods"])
+    o += card(t, 376, 502, 296, 130, "the game", ["Minecraft, Fabric", "and its mods"])
     o += arrow("M180 634V704", "back")
     o += text(204, 688, "mcsctl copies the backups", 23, t["ink"])
     o += f'<rect x="28" y="716" width="664" height="86" rx="16" fill="{t["store"]}"/>'
     o += text(360, 751, "A second copy, somewhere else", 26, t["store_ink"], 700, "middle") + text(360, 783, "such as a folder in iCloud Drive", 23, t["store_ink"], 400, "middle")
     return frame(t, w, h, "What runs where",
-                 "On your Mac, mcsctl writes what the server runs in your private repo, and the server follows it. On each Mac that plays, mcplay asks the game for its versions and joins. On the server, mcs-guard backs up the world beside the game. mcsctl copies the backups somewhere else.", o, stars_from=w)
+                 "On the owner's Mac, mcsctl writes what the server runs in a private repo, and the server follows it. On each Mac that plays, mcplay asks the game for its versions and joins. On the server, mcs-guard backs up the world beside the game. mcsctl copies the backups somewhere else.", o, stars_from=w)
 
 
 def luminance(colour):
@@ -285,6 +297,8 @@ def main():
     themes = {"light": DAY, "dark": NIGHT}
     faint = [f"{name}: {a} on {b} is {contrast(t[a], t[b]):.2f} to 1"
              for name, t in themes.items() for a, b in PAIRS if contrast(t[a], t[b]) < 4.5]
+    faint += [f"{name}: wood_ink on the lightest wood" for name, t in themes.items()
+              if contrast(t["wood_ink"], shade(t["wood"], max(by for *_, by in GRAIN))) < 4.5]
     if faint:
         sys.exit("Too little contrast:\n" + "\n".join(faint))
     IMAGES.mkdir(parents=True, exist_ok=True)
