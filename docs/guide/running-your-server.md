@@ -1,0 +1,62 @@
+# Running your server
+
+Once [set up](../runbooks/setup-server.md), your server backs itself up every night, and your Mac copies the backups elsewhere. [The whole system](../design/README.md) says how it works.
+
+## See how it's doing
+
+Run `mcsctl status` on your Mac. This healthy one is from `mcsctl`'s tests:
+
+```text
+How Block Party is, at Dec 22, 2026 16:30:
+  game                up
+  world               Minecraft 1.21.11
+  last backup         Dec 21, 2026 22:30
+  last offsite copy   Dec 21, 2026 09:30
+  free disk           412.3 GB
+```
+
+**Check the line above the table.** If it says "The last report is from …", the table is old, and the server may be down. The lines above say why. Below the table, "Needs attention" lists what a report found wrong.
+
+**Nothing sends you an alert,** so look regularly. Players who join see the dates of the last backup and offsite copy, but not every problem with them. Watch the free disk yourself: nothing warns you until a job refuses for lack of room.
+
+## What the warnings ask of you
+
+| It says | What to do |
+| --- | --- |
+| "the game is down", or "still starting, or stuck" | A game that is starting can show either, so look again after a few minutes. If it stays that way, see [a game that keeps crashing](../runbooks/crashing-game.md). |
+| "the game is held" | It is kept stopped for an upgrade or undo. Let a running one end. Otherwise see [a stuck hold](../runbooks/stuck-hold.md). |
+| "the newest backup is too old" | Run `mcsctl backup`. The game stops for it. |
+| "the newest offsite copy is too old" | On the Mac that makes the copies, run `mcsctl watch`. It makes a copy if one is due, or says why it can't. |
+| "the last backup failed" | Put right what the words after the colon say, then run `mcsctl backup`. |
+| "the backup store is missing" | Look for the old store, such as a disk that isn't mounted. Don't make a new one in its place. |
+
+[Troubleshooting](../runbooks/troubleshooting.md) has every message.
+
+## When to upgrade
+
+The server never moves to a new Minecraft version by itself. Upgrade when `mcsctl status` shows no warnings, the mods and players' packs are ready, and you have time to play.
+
+To see whether they are ready, run `mcsctl release <minecraft-version>` and answer `n`, which changes nothing. It refuses if a mod has no stable version yet, and warns of each pack on your Mac that isn't ready. It can't see your friends' Macs, so [send them the new files](../runbooks/client-packs.md) first.
+
+Releasing the version you already run updates the mods and Fabric.
+
+**A new Minecraft version converts the world, and `mcsctl` won't put an older version on it.** The way back is an undo, which loses everything played since the upgrade. So look round the world before everybody plays on. Follow [Make a release](../runbooks/release.md).
+
+## When an upgrade goes badly
+
+```mermaid
+flowchart TD
+  A{How did it end?}
+  A -- "it didn't go ahead, and the game isn't held" --> B["You still have the old release.<br>Fix the reason, then try again"]
+  A -- "the game stays held" --> C["Run the same command again"]
+  A -- "it went ahead, but something is wrong" --> D{"Can you lose what was<br>played since the upgrade?"}
+  D -- "yes" --> E["Undo"]
+  D -- "no" --> F["Wait for a mod's fix or take the mod out,<br>then release again"]
+```
+
+- **Fix the reason:** [when a release is refused](../runbooks/release.md#when-a-release-is-refused) lists the usual ones, and Troubleshooting the rest. If you edited the mods, [that edit stays](../runbooks/release.md#add-or-remove-a-mod) until you take it back.
+- **Held:** read [a stuck hold](../runbooks/stuck-hold.md) before you lift the hold by hand. After a failed undo, that could cost you the world.
+- **Undo:** [undo a release](../runbooks/undo.md) brings back the old release and its world. Decide early. The replaced world stays on the disk until you [delete it](../runbooks/undo.md#the-world-it-replaced).
+- **Release again:** see [make a release](../runbooks/release.md), or [a game that keeps crashing](../runbooks/crashing-game.md).
+
+If only the world is damaged, [restore a backup](../runbooks/restore.md), which keeps the release.

@@ -1,6 +1,7 @@
 # Set up the server
 
-Use this to set up a new host so that it runs the game from the infra repo. To run
+Use this to set up a new host, the server machine, so that it runs the game from
+the infra repo: your private repo that says what the host runs. To run
 `mcsctl` on another Mac, for a server that already works, see
 [Set up a Mac](setup-mac.md) instead.
 
@@ -220,7 +221,10 @@ and the keys, so start with installing `mcsctl`.
 
    You should see no output. The world is now in `<world-folder>/<LEVEL>`.
 
-2. Make the first release, which fills in the pins and lifts the hold:
+2. Make the first release, which fills in the pins and lifts the hold. For a world
+   you brought, give the Minecraft version it already runs, and upgrade with a
+   second release. An undo can't go back past the first release, so a world
+   upgraded by the first one can't be undone:
 
    ```sh
    mcsctl release <minecraft-version>
