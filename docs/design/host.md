@@ -120,7 +120,7 @@ Settings are environment variables on the service they change. The one exception
 |---|---|
 | `minecraft` | the release (above), `LEVEL`, `MEMORY`, `STOP_SERVER_ANNOUNCE_DELAY`, `STOP_DURATION`, `PAUSE_WHEN_EMPTY_SECONDS`, `RCON_CMDS_ON_CONNECT=function mcs:join` for the join message, and `RCON_PASSWORD`, a sops secret; the console's port isn't published on the host |
 | `backup` | the schedule, as the job's cron label with its time zone in it: `CRON_TZ=<time-zone> 0 4 * * *` |
-| Doco-CD | `API_KEYS` (write role), its port bound to the loopback, and the age key for the repo's sops secrets. `restart_timeout` and the deploy `timeout` are in the stack's `.doco-cd.yaml` |
+| Doco-CD | `API_KEYS_FILE` (a key with the write role), its port bound to the loopback, and the age key for the repo's sops secrets. `restart_timeout` and the deploy `timeout` are in the stack's `.doco-cd.yaml` |
 
 `mcs-guard`'s own are below. "all" is the five jobs and `restore`. An empty value counts as not set.
 

@@ -59,7 +59,7 @@ A schedule doesn't know that you're about to upgrade:
 
 By default, the last three of those backups are kept for 30 days, and the newest for longer. An upgrade that you force with `--accept-cut-stop`, to fix a game that keeps crashing, gets no backup.
 
-**It isn't for everyone.** `mcsctl` and `mcplay` run only on a Mac. The server is your own x86-64 machine with Docker, running Fabric with mods from [Modrinth](https://modrinth.com). The setup takes ssh, git, [Doco-CD](https://github.com/kimdre/doco-cd) and a private repo that says what the server runs. You write that repo yourself, from a sample of the game's part.
+**It isn't for everyone.** `mcsctl` and `mcplay` run only on a Mac. The server is your own x86-64 machine with Docker, running Fabric with mods from [Modrinth](https://modrinth.com). The setup takes ssh, git, [Doco-CD](https://github.com/kimdre/doco-cd) and a private repo that says what the server runs. You start that repo from [a sample](samples/infra-repo).
 
 ## Play on a server
 
