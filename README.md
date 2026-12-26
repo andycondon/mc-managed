@@ -1,4 +1,4 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg"><img src="docs/images/hero-light.svg" alt="mc-managed: manages upgrades and backups for a modded Minecraft server. An island under a glass dome." width="100%"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg"><img src="docs/images/hero-light.svg" alt="mc-managed: automatically manages upgrades and backups for a modded Minecraft server. An island under a glass dome." width="100%"></picture></p>
 
 <p align="center"><b><a href="#play-on-a-server">Play</a></b> · <b><a href="#run-a-server">Run a server</a></b> · <b><a href="docs/guide/running-your-server.md">Day to day</a></b> · <b><a href="docs/design/README.md">How it works</a></b></p>
 

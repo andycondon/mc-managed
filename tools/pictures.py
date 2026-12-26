@@ -216,10 +216,10 @@ def hero(t):
     w, h = 1080, 430
     o = orb(t, 1022, 62, 22)
     o += text(56, 122, "mc-managed", 76, t["ink"], 800)
-    for i, line in enumerate(["Manages upgrades and", "backups for a modded", "Minecraft server"]):
+    for i, line in enumerate(["Automatically manages", "upgrades and backups for a", "modded Minecraft server"]):
         o += text(59, 206 + i * 54, line, 41, t["go"], 600)
     o += island(t, 852, 232, .92) + dome(t, 852, 232, .92)
-    return frame(t, w, h, "mc-managed: manages upgrades and backups for a modded Minecraft server",
+    return frame(t, w, h, "mc-managed: automatically manages upgrades and backups for a modded Minecraft server",
                  "A small island with a house, a lighthouse and trees stands under a glass dome.", o, stars_from=640)
 
 
