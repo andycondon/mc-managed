@@ -218,9 +218,9 @@ def hero(t):
     o += text(59, 240, "Minecraft server, with undo", 38, t["go"], 600)
     o += text(59, 320, "The world is backed up every night", 30, t["soft"])
     o += text(59, 360, "and before each upgrade", 30, t["soft"])
-    o += island(t, 852, 232, .92) + dome(t, 852, 232, .92, "Last backup: Dec 21", 30)
+    o += island(t, 852, 232, .92) + dome(t, 852, 232, .92, "Dec 21", 30)
     return frame(t, w, h, "mc-managed: upgrades for a modded Minecraft server, with undo",
-                 "A small island with a house, a lighthouse and trees stands under a glass dome. A label on its foot says: Last backup, December 21.", o, stars_from=640)
+                 "A small island with a house, a lighthouse and trees stands under a glass dome. The date on its foot is December 21.", o, stars_from=640)
 
 
 def undo(t):
