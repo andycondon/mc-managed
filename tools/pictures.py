@@ -112,14 +112,14 @@ def world(built):
     tree(-1, -4)
     if built:
         # The windmill. Its sails stand clear of the tower, on the side to the lower left.
-        fill(range(3, 6), range(-5, -2), range(7), "brick")
-        fill(range(3, 6), range(-5, -2), [7], "red")
-        fill([4], [-4], [8], "red")
-        cubes[4, -3, 1] = "window"
-        cubes[4, -2, 6] = "trunk"
+        fill(range(2, 5), range(-4, -1), range(7), "brick")
+        fill(range(2, 5), range(-4, -1), [7], "red")
+        fill([3], [-3], [8], "red")
+        cubes[3, -2, 1] = "window"
+        cubes[3, -1, 6] = "trunk"
         for i in (1, 2, 3):
-            for x, z in ((4 + i, 6), (4 - i, 6), (4, 6 + i), (4, 6 - i)):
-                cubes[x, -2, z] = "new"
+            for x, z in ((3 + i, 6), (3 - i, 6), (3, 6 + i), (3, 6 - i)):
+                cubes[x, -1, z] = "new"
     else:
         tree(4, -3, 1)
     return cubes
