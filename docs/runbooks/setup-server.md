@@ -282,7 +282,8 @@ backup and no offsite copy. That is right until the next section is done.
 1. If you have a world already, stop its server cleanly. Then copy that server's data
    folder, which holds the world's folder and `logs`, to the host. The first release
    reads in `logs` that the last stop was clean. Leave `mods` out, since the game
-   downloads the mods you listed. On the computer that has the folder:
+   downloads the mods you listed. Bring the folder to your Mac first if it is on another
+   computer, then:
 
    ```sh
    COPYFILE_DISABLE=1 tar -C <old-data-folder> --exclude ./mods -cf - . |
@@ -291,6 +292,12 @@ backup and no offsite copy. That is right until the next section is done.
    ```
 
    You should see the path of `level.dat`. Keep the old folder until you have a backup.
+
+   If the folder is on the host already, copy it there instead, as user 1000:
+
+   ```sh
+   sudo tar -C <old-data-folder> --exclude ./mods -cf - . | tar -C <world-folder> -xf -
+   ```
 
 2. Make the first release, which fills in the pins and starts the game:
 
@@ -308,13 +315,18 @@ backup and no offsite copy. That is right until the next section is done.
    If the release is refused, the game stays down. **Leave `replicas` at 0, even if a
    message says to set it to 1**: there is no earlier release to go back to. Fix the
    cause, from [when a release is refused](release.md#when-a-release-is-refused), and
-   run the same command again. To give another version after `mcsctl` says that this one
-   is unfinished, first take back its hold:
+   run the same command again.
+
+   To give another version, or to add `--accept-cut-stop`, first take back the hold. In
+   `<compose-file>`, set each `MCS_NEXT_` setting and `MCS_ACCEPT_CUT_STOP` of the
+   `protect` job back to `""`. Then:
 
    ```sh
-   git -C <infra-clone> revert --no-edit HEAD
+   git -C <infra-clone> commit -m "Take back the hold" <compose-file>
    git -C <infra-clone> push
    ```
+
+   You should see the commit made and the push succeed.
 
 3. Make a backup, then the first offsite copy:
 
