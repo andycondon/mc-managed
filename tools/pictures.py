@@ -214,12 +214,12 @@ def hero(t):
     w, h = 1080, 430
     o = orb(t, 1022, 62, 22)
     o += text(56, 122, "mc-managed", 76, t["ink"], 800)
-    o += text(59, 192, "Upgrade the server.", 40, t["go"], 600)
-    o += text(59, 242, "Keep the world.", 40, t["back"], 700)
-    o += text(59, 320, "A backup every night and before", 33, t["soft"])
-    o += text(59, 362, "each upgrade. One command to undo.", 33, t["soft"])
+    o += text(59, 192, "Upgrades for a modded", 38, t["go"], 600)
+    o += text(59, 240, "Minecraft server, with undo", 38, t["go"], 600)
+    o += text(59, 320, "The world is backed up every night", 30, t["soft"])
+    o += text(59, 360, "and before each upgrade", 30, t["soft"])
     o += island(t, 852, 232, .92) + dome(t, 852, 232, .92, "Last backup: Dec 21", 30)
-    return frame(t, w, h, "mc-managed. Upgrade the server. Keep the world.",
+    return frame(t, w, h, "mc-managed: upgrades for a modded Minecraft server, with undo",
                  "A small island with a house, a lighthouse and trees stands under a glass dome. A label on its foot says: Last backup, December 21.", o, stars_from=640)
 
 
@@ -251,23 +251,23 @@ def parts(t):
     w, h = 720, 830
     def arrow(d, colour="go", dash=""):
         return f'<path d="{d}" fill="none" stroke="{t[colour]}" stroke-width="5" {dash} marker-end="url(#{colour})"/>\n'
-    o = text(180, 52, "Your Mac", 28, t["ink"], 800, "middle") + text(540, 52, "Each Mac that plays", 28, t["ink"], 800, "middle")
+    o = text(180, 52, "The owner's Mac", 28, t["ink"], 800, "middle") + text(540, 52, "Each Mac that plays", 28, t["ink"], 800, "middle")
     o += card(t, 28, 72, 304, 126, "mcsctl", ["upgrades, undoes,", "and shows how it is"], True)
-    o += card(t, 388, 72, 304, 126, "mcplay", ["starts your game with", "the right mods"], True)
-    o += arrow("M180 200V250") + card(t, 28, 262, 304, 92, "your private repo", ["what the server runs"])
+    o += card(t, 388, 72, 304, 126, "mcplay", ["starts the game with", "the right mods"], True)
+    o += arrow("M180 200V250") + card(t, 28, 262, 304, 92, "a private repo", ["what the server runs"])
     o += arrow("M180 356V426")
     o += arrow("M540 200V426")
     o += text(558, 270, "asks for", 23, t["ink"]) + text(558, 299, "its versions,", 23, t["ink"]) + text(558, 328, "then joins", 23, t["ink"])
     o += f'<rect x="28" y="438" width="664" height="216" rx="20" fill="{t["card"]}" fill-opacity=".45" stroke="{t["go"]}" stroke-width="3"/>'
     o += text(360, 480, "The server", 28, t["ink"], 800, "middle")
     o += card(t, 48, 502, 296, 130, "mcs-guard", ["backs up the world,", "checks it, restores it"], True)
-    o += card(t, 376, 502, 296, 130, "the game", ["Minecraft, Fabric", "and your mods"])
+    o += card(t, 376, 502, 296, 130, "the game", ["Minecraft, Fabric", "and its mods"])
     o += arrow("M180 634V704", "back")
     o += text(204, 688, "mcsctl copies the backups", 23, t["ink"])
     o += f'<rect x="28" y="716" width="664" height="86" rx="16" fill="{t["store"]}"/>'
     o += text(360, 751, "A second copy, somewhere else", 26, t["store_ink"], 700, "middle") + text(360, 783, "such as a folder in iCloud Drive", 23, t["store_ink"], 400, "middle")
     return frame(t, w, h, "What runs where",
-                 "On your Mac, mcsctl writes what the server runs in your private repo, and the server follows it. On each Mac that plays, mcplay asks the game for its versions and joins. On the server, mcs-guard backs up the world beside the game. mcsctl copies the backups somewhere else.", o, stars_from=w)
+                 "On the owner's Mac, mcsctl writes what the server runs in a private repo, and the server follows it. On each Mac that plays, mcplay asks the game for its versions and joins. On the server, mcs-guard backs up the world beside the game. mcsctl copies the backups somewhere else.", o, stars_from=w)
 
 
 def luminance(colour):
