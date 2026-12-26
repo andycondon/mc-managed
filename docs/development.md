@@ -14,10 +14,12 @@ This is how to work on the three programs. `mcs-guard` looks after the world on 
 - `image/`: the `mcs-guard` image.
 - `install/`: the scripts that install `mcplay` and `mcsctl` from a release.
 - `docs/design/`: what the system is and does, a page for each part.
+- `docs/guide/`: how the owner looks after a server from day to day.
+- `docs/images/`: the README's pictures, which `tools/pictures.py` draws in a light and a dark version. Change the script, never a picture.
 - `docs/runbooks/`: what the owner does, and what each warning and failure means.
 - `.claude/skills/`: the skills an agent in this repo follows for the owner, such as researching a set and handing it over as a file.
 - `test/`: the tests of the repo as a whole, its image included.
-- `tools/`: the scripts and pinned tools that the checks use.
+- `tools/`: the scripts and pinned tools that the checks use, and the script that draws the README's pictures.
 
 No program uses another's code. `make lint` fails on an import that does.
 
@@ -56,7 +58,7 @@ A test that runs another program, a container, a server or the network is slow. 
 - **The image** is `image/`, `.dockerignore`, `make image`, and the program inside it: `cmd/mcs-guard`, `internal/guard`, and the packages under `internal/` that they use.
 - **The deploy** is how the host runs that image: its commands, settings, user and folders, and any Compose file here that a test starts.
 - A change to `mcsctl` or `mcplay` alone touches neither.
-- **The checks** are `.golangci.yml`, `tools/` and the Makefile, all but `make release-files`. Their tests are in `test/`, so a change to them runs `go test -tags slow -run 'Lint|Check' ./test`.
+- **The checks** are `.golangci.yml`, `tools/` without `pictures.py`, and the Makefile, all but `make release-files`. Their tests are in `test/`, so a change to them runs `go test -tags slow -run 'Lint|Check' ./test`.
 - **The release's files** come from `make release-files` and `install/`. Their tests are in `test/` too, so a change to either runs `go test -tags slow -run 'Release|Install|Readme' ./test`.
 
 ### The mcs-guard on the server

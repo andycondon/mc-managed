@@ -1,0 +1,1030 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: README.md
+claims:
+    - text: mcsctl release backs up the world, then upgrades it.
+      basis: enforced
+      proofs:
+        - file: internal/guard/backup/protect.go
+          name: Protection.Run
+          lines: "\tsaved, err := p.backUp(ctx, version)\n\treturn Protected{Saved: saved}, err"
+        - file: internal/mcsctl/hold/hold.go
+          name: Finisher.Finish
+          lines: "\t\tcase got == succeeded:\n\t\t\treturn f.commit(ctx, w)"
+        - file: internal/mcsctl/hold/hold.go
+          name: Finisher.commit
+          lines: |-
+            func (f Finisher) commit(ctx context.Context, w Work) error {
+            	err := f.Repo.Lift(ctx, w.Command+": done, with the hold lifted", w.Pin)
+            	switch {
+            	case err == nil:
+            		return nil
+    - text: mcsctl undo brings back the old version and that backup, without the windmill built since.
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/undo.go
+          name: undoWork
+          lines: |-
+            func undoWork(id string, old release.Release) hold.Work {
+            	return hold.Work{
+            		Job: wire.RunUndo, For: id, Pin: infra.Pin(old), Ask: infra.UndoAsk(id, old.ID),
+            		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
+            	}
+            }
+        - file: internal/guard/backup/undo.go
+          name: Undo.putBack
+          lines: "\tif err := u.Store.Restore(ctx, id, u.Swap.Copy()); err != nil {\n\t\t// Running it again doesn't help a damaged store.\n\t\tif err = u.damaged(ctx, err); errors.Is(err, ErrDamaged) {\n\t\t\treturn err\n\t\t}\n\t\treturn undoFailed(err)\n\t}\n\tif err := u.Swap.Swap(); err != nil {\n\t\treturn undoFailed(err)\n\t}\n\treturn nil"
+    - text: '**mc-managed makes the upgrade one command, and going back another.**'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: releaseCommand
+          lines: "\t\t\t\terr = carryOut(ctx, env, out, c, places, releaseWork(next, args[0], *accept))\n\t\t\t\tif job := (hold.JobError{}); errors.As(err, &job) && job.Failure == wire.FailureCutShort {\n\t\t\t\t\tfirst := \"\"\n\t\t\t\t\tif errors.As(err, new(hold.StillHeldError)) { // until then it would be refused, as another command\n\t\t\t\t\t\tfirst = \"Once that has lifted the hold, \"\n\t\t\t\t\t}\n\t\t\t\t\treturn fmt.Errorf(\"%w\\n%s`mcsctl release %s --accept-cut-stop` goes ahead without a backup\", err, first, args[0])\n\t\t\t\t}\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tfmt.Fprintf(env.Stdout, \"The release %s is done, and the game is up.\\n\", next.ID)\n\t\t\t\treturn nil"
+        - file: cmd/mcsctl/undo.go
+          name: undoCommand
+          lines: "\t\t\t\tif err := carryOut(ctx, env, out, c, places, undoWork(id, old)); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tfmt.Fprintf(env.Stdout, \"The undo is done: the release %s is back with its world, and the game is up.\\n\", old.ID)\n\t\t\t\treturn nil"
+    - text: 'You see what will change, and nothing changes until you say yes:'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: releaseCommand
+          lines: "\t\t\t\tif err := printChanges(env.Stdout, c.DisplayName, next.Changes(current)); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif *accept {\n\t\t\t\t\thistory, err := repo.History(ctx)\n\t\t\t\t\tif err != nil {\n\t\t\t\t\t\treturn err\n\t\t\t\t\t}\n\t\t\t\t\tfmt.Fprint(env.Stdout, \"\\n\"+noBackup(now, append(history, next), out.zone))\n\t\t\t\t}\n\t\t\t\twarnWithoutSets(env, out.packs, next.Minecraft.Name, now.Held)\n\t\t\t\tif !confirm(env.Stdout, out.stdin, \"\\nGo ahead? The game stops for it.\") {\n\t\t\t\t\tfmt.Fprintln(env.Stdout, \"Nothing was changed.\")\n\t\t\t\t\treturn nil\n\t\t\t\t}\n\n\t\t\t\terr = carryOut(ctx, env, out, c, places, releaseWork(next, args[0], *accept))"
+    - text: 'This release changes on Block Party:'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: printChanges
+          lines: |-
+            func printChanges(w io.Writer, name string, changes []release.Change) error {
+            	fmt.Fprintf(w, "This release changes on %s:\n", name)
+            	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+            	for _, c := range changes {
+            		fmt.Fprintf(tw, "  %s\t   %s\n\t-> %s\n", c.What, cmp.Or(c.From, "none"), cmp.Or(c.To, "none"))
+            	}
+            	return tw.Flush()
+            }
+        - file: cmd/mcsctl/testdata/release.txt
+          lines: 'This release changes on Block Party:'
+    - text: |-
+        Minecraft            1.21.11
+                          -> 26.4.1
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: printChanges
+          lines: |-
+            func printChanges(w io.Writer, name string, changes []release.Change) error {
+            	fmt.Fprintf(w, "This release changes on %s:\n", name)
+            	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+            	for _, c := range changes {
+            		fmt.Fprintf(tw, "  %s\t   %s\n\t-> %s\n", c.What, cmp.Or(c.From, "none"), cmp.Or(c.To, "none"))
+            	}
+            	return tw.Flush()
+            }
+        - file: cmd/mcsctl/testdata/release.txt
+          lines: "  Minecraft            1.21.11\n                    -> 26.4.1"
+    - text: Go ahead? The game stops for it. [y/N] y
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: releaseCommand
+          lines: "\t\t\t\tif !confirm(env.Stdout, out.stdin, \"\\nGo ahead? The game stops for it.\") {\n\t\t\t\t\tfmt.Fprintln(env.Stdout, \"Nothing was changed.\")\n\t\t\t\t\treturn nil\n\t\t\t\t}"
+        - file: cmd/mcsctl/release.go
+          name: confirm
+          lines: |-
+            func confirm(w io.Writer, answers io.Reader, question string) bool {
+            	fmt.Fprintf(w, "%s [y/N] ", question)
+            	line, err := bufio.NewReader(answers).ReadString('\n')
+            	if err != nil {
+            		fmt.Fprintln(w) // the line that nobody ended
+            	}
+            	answer := strings.ToLower(strings.TrimSpace(line))
+            	return answer == "y" || answer == "yes"
+            }
+    - text: Holding the game. It warns the players and stops, so this can take a while.
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/hold/work.go
+          name: Worker.Do
+          lines: "\tk.Say(\"Holding the game. It warns the players and stops, so this can take a while.\")\n\tif err := k.Repo.Hold(ctx, w.Command+\": hold the game for \"+w.For, w.Job, w.Ask); err != nil {\n\t\treturn notHeld(w, err, held)\n\t}"
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: "      STOP_SERVER_ANNOUNCE_DELAY: \"300\"\n      STOP_DURATION: \"600\""
+    - text: The release 26.4.1-20261222-1645 is done, and the game is up.
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: releaseCommand
+          lines: "\t\t\t\tfmt.Fprintf(env.Stdout, \"The release %s is done, and the game is up.\\n\", next.ID)"
+        - file: internal/mcsctl/hold/work.go
+          name: Worker.Do
+          lines: "\tif up, err := k.waitUp(ctx, returnLimit, \"Committed. Waiting for the game to be up.\"); !up {\n\t\treturn fmt.Errorf(\"`%s` is committed, but the game isn't known to be up: %w\\n`mcsctl status` shows how it is\", w.Command, err)\n\t}\n\treturn nil"
+        - file: cmd/mcsctl/testdata/release.txt
+          lines: The release 26.4.1-20261222-1645 is done, and the game is up.
+    - text: If a mod isn't out for the new version yet, `mcsctl` names it and changes nothing.
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/release/plan.go
+          name: planMods
+          lines: "\t\tif err != nil {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"%s has no stable version for Minecraft %s and Fabric\", name, minecraft))\n\t\t}"
+        - file: internal/mcsctl/release/plan.go
+          name: planMods
+          lines: "\tif len(problems) > 0 {\n\t\treturn nil, fmt.Errorf(\"Minecraft %s can't be released with these mods, so nothing was changed:\\n  - %s\", minecraft, strings.Join(problems, \"\\n  - \"))\n\t}"
+        - file: cmd/mcsctl/release.go
+          name: releaseCommand
+          lines: "\t\t\t\tnext, err := release.Plan(ctx, out.catalog, current, args[0], c.AllowedLicences, out.now().In(out.zone))\n\t\t\t\tif err != nil && now.Held {\n\t\t\t\t\treturn fmt.Errorf(\"%w\\nThe game stays held. If this release can't go ahead any more, set the game's replicas back to 1 in the infra repo, and commit and push that: the current release then comes back\", err)\n\t\t\t\t}\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}"
+    - text: An undo brings the old version and the old world back together.
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/undo.go
+          name: undoWork
+          lines: |-
+            func undoWork(id string, old release.Release) hold.Work {
+            	return hold.Work{
+            		Job: wire.RunUndo, For: id, Pin: infra.Pin(old), Ask: infra.UndoAsk(id, old.ID),
+            		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
+            	}
+            }
+        - file: internal/guard/backup/undo.go
+          name: Undo.putBack
+          lines: "\tif err := u.Store.Restore(ctx, id, u.Swap.Copy()); err != nil {\n\t\t// Running it again doesn't help a damaged store.\n\t\tif err = u.damaged(ctx, err); errors.Is(err, ErrDamaged) {\n\t\t\treturn err\n\t\t}\n\t\treturn undoFailed(err)\n\t}\n\tif err := u.Swap.Swap(); err != nil {\n\t\treturn undoFailed(err)\n\t}\n\treturn nil"
+        - file: internal/mcsctl/hold/hold.go
+          name: Finisher.commit
+          lines: |-
+            // commit commits w's pins with the hold lifted.
+            func (f Finisher) commit(ctx context.Context, w Work) error {
+            	err := f.Repo.Lift(ctx, w.Command+": done, with the hold lifted", w.Pin)
+            	switch {
+            	case err == nil:
+            		return nil
+            	case w.Job == wire.RunUndo: // the world is the old release's now, so the current one must not start on it
+            		return stillHeld(w, fmt.Errorf("the undo on %s is done, but it couldn't be committed: %w", f.HostName, err))
+            	}
+    - text: '**Everything played since that backup is lost**, so `mcsctl` shows the backup''s time and asks first.'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/undo.go
+          name: undoCommand
+          lines: "\t\t\t\t\tprintUndo(env.Stdout, c.DisplayName, current.ID, undo, now, out.zone)\n\t\t\t\t\tif !confirm(env.Stdout, out.stdin, \"\\nGo ahead, and lose what was played since then? The game stops for it.\") {\n\t\t\t\t\t\tfmt.Fprintln(env.Stdout, \"Nothing was changed.\")\n\t\t\t\t\t\treturn nil\n\t\t\t\t\t}"
+        - file: cmd/mcsctl/undo.go
+          name: printUndo
+          lines: |-
+            func printUndo(w io.Writer, name, current string, undo release.Undo, r report.Report, zone *time.Location) {
+            	fmt.Fprintf(w, "This undo takes %s back from the release %s to the release %s.\n", name, current, undo.To.ID)
+            	fmt.Fprintf(w, "The world goes back to the backup made at %s. Everything played since then is lost.\n", when(undo.Backup.Time, zone))
+        - file: internal/guard/backup/undo.go
+          name: Undo.choose
+          lines: |-
+            // choose returns the ID of the newest protected backup of the release to go back to.
+            func (u Undo) choose(ctx context.Context) (string, error) {
+            	all, err := u.Store.Snapshots(ctx)
+            	if err != nil {
+            		return "", err
+            	}
+            	for _, b := range slices.Backward(all) {
+            		if b.Protected && b.Release == u.To {
+            			return b.ID, nil
+            		}
+            	}
+            	return "", refuse(wire.FailureNothingToUndo, "there is nothing to undo: the store has no protected backup of the release %s", u.To)
+            }
+    - text: '| nothing | A backup every night, with the game stopped for it. Players see its date when they join |'
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: "  backup:\n    <<: *job\n    command: [backup]\n    labels:\n      <<: *on-request\n      cd.doco.job.schedule: \"CRON_TZ=Europe/Paris 0 4 * * *\" # nightly at 4 a.m.\n      cd.doco.job.stop_services: minecraft"
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: '      RCON_CMDS_ON_CONNECT: function mcs:join'
+        - file: internal/guard/join/join.go
+          name: show
+          lines: "\tshow = `tellraw @a [{\"text\":\"Last backup: \"},{\"nbt\":\"backup\",\"storage\":\"mcs:join\"},{\"text\":\". Offsite copy: \"},{\"nbt\":\"copy\",\"storage\":\"mcs:join\"},{\"text\":\".\"},{\"nbt\":\"warnings\",\"storage\":\"mcs:join\"},{\"nbt\":\"copyWarning\",\"storage\":\"mcs:join\"}]` + \"\\n\""
+        - file: internal/guard/join/join.go
+          name: Pack.WriteBackup
+          lines: |-
+            func (p Pack) WriteBackup(good time.Time, warnings []wire.Warning) error {
+            	date := good.Format(dateLayout)
+            	if good.IsZero() {
+            		var err error
+            		if date, err = p.lastGood(); err != nil {
+            			return err
+            		}
+            	}
+            	command, err := command(backupValues{Backup: date, Warnings: sentences(warnings, false)})
+            	if err != nil {
+            		return err
+            	}
+            	for _, file := range []struct{ name, data string }{
+            		{metaFile, meta}, {loadFile, load}, {joinFile, show}, {backupFile, command + "\n"},
+            	} {
+            		if err := p.write(file.name, file.data); err != nil {
+            			return err
+            		}
+            	}
+            	return nil
+            }
+        - file: docs/runbooks/setup-server.md
+          name: '## The infra repo'
+          lines: "   That schedule means never. It is right for `protect`, `undo`, `status` and\n   `record-copy`. For `backup`, the schedule is the nightly time with its time\n   zone in it, since `TZ` doesn't set that, and one more label:\n\n   ```yaml\n   cd.doco.job.schedule: \"CRON_TZ=<time-zone> 0 4 * * *\"\n   cd.doco.job.stop_services: minecraft\n   ```"
+    - text: '| `mcsctl status` | How the server is, and what needs attention |'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/status.go
+          name: printReport
+          lines: |-
+            func printReport(w io.Writer, name string, r report.Report, zone *time.Location) error {
+            	fmt.Fprint(w, noNewReport(name, r))
+            	if r.HeldErr != nil {
+            		fmt.Fprintf(w, "mcsctl can't tell whether the game is held: %v\n", r.HeldErr)
+            	}
+            	switch {
+            	case r.Guard == nil:
+            		fmt.Fprintln(w, "There is no earlier report to show.")
+            	case r.New:
+            		fmt.Fprintf(w, "How %s is, at %s:\n", name, when(r.Guard.At, zone))
+            	default:
+            		fmt.Fprintf(w, "The last report is from %s:\n", when(r.Guard.At, zone))
+            	}
+            	if r.Guard != nil {
+            		if err := printStatus(w, *r.Guard, zone); err != nil {
+            			return err
+            		}
+            	}
+            	if warnings := r.Warnings(); len(warnings) > 0 {
+            		fmt.Fprintln(w)
+            		printWarnings(w, warnings)
+            	}
+            	return nil
+            }
+    - text: '| `mcsctl release 26.4.1` | The new Minecraft, with the newest stable version of each mod for it |'
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/release/plan.go
+          name: Plan
+          lines: |-
+            func Plan(ctx context.Context, from Catalog, current Release, minecraft string, allowed []string, now time.Time) (Release, error) {
+            	game, java, err := from.Game(ctx, minecraft)
+            	if err != nil {
+            		return Release{}, err
+            	}
+            	next := Release{ID: newID(minecraft, now), Minecraft: game}
+            	if next.Image, err = from.Image(ctx, java); err != nil {
+            		return Release{}, err
+            	}
+            	if next.FabricLoader, next.FabricLauncher, err = from.Fabric(ctx, minecraft); err != nil {
+            		return Release{}, err
+            	}
+            	if next.Mods, err = planMods(ctx, from, current.Mods, minecraft, allowed); err != nil {
+            		return Release{}, err
+            	}
+            	return next, nil
+            }
+        - file: internal/mcsctl/catalog/catalog.go
+          name: Sites.Mod
+          lines: "\tquery := url.Values{\"loaders\": {`[\"fabric\"]`}, \"game_versions\": {`[\"` + minecraft + `\"]`}}\n\tif err := s.web().JSON(ctx, what, modrinth+\"/v2/project/\"+url.PathEscape(about.ID)+\"/version?\"+query.Encode(), &versions); err != nil {\n\t\treturn release.Mod{}, err\n\t}\n\tnewest := -1\n\tfor i, v := range versions {\n\t\tif v.Type == \"release\" && (newest < 0 || v.Published.After(versions[newest].Published)) {\n\t\t\tnewest = i\n\t\t}\n\t}\n\tif newest < 0 {\n\t\treturn mod, fmt.Errorf(\"%s: %w\", what, release.ErrNoVersion)\n\t}\n\tmod.Version, mod.Number = versions[newest].ID, versions[newest].Number"
+    - text: '| `mcsctl undo` | The release before, with its world |'
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/release/undo.go
+          name: PlanUndo
+          lines: "\tline := lineage(history, current)\n\tbackup, ok := NewestProtected(slices.DeleteFunc(slices.Clone(backups), func(b wire.Snapshot) bool {\n\t\tif named != \"\" {\n\t\t\treturn b.Release != named\n\t\t}\n\t\treturn b.Release == \"\" || b.Release == current || !slices.Contains(line, b.Release) && slices.ContainsFunc(history, is(b.Release))\n\t}))"
+        - file: internal/mcsctl/release/undo.go
+          name: PlanUndo
+          lines: "\tto, err := Committed(history, backup.Release)\n\tif err != nil {\n\t\treturn Undo{}, err\n\t}\n\tundo := Undo{To: to, Backup: backup}"
+        - file: internal/guard/backup/undo.go
+          name: Undo.choose
+          lines: |-
+            // choose returns the ID of the newest protected backup of the release to go back to.
+            func (u Undo) choose(ctx context.Context) (string, error) {
+            	all, err := u.Store.Snapshots(ctx)
+            	if err != nil {
+            		return "", err
+            	}
+            	for _, b := range slices.Backward(all) {
+            		if b.Protected && b.Release == u.To {
+            			return b.ID, nil
+            		}
+            	}
+            	return "", refuse(wire.FailureNothingToUndo, "there is nothing to undo: the store has no protected backup of the release %s", u.To)
+            }
+        - file: internal/guard/backup/undo.go
+          name: Undo.putBack
+          lines: "\tif err := u.Store.Restore(ctx, id, u.Swap.Copy()); err != nil {\n\t\t// Running it again doesn't help a damaged store.\n\t\tif err = u.damaged(ctx, err); errors.Is(err, ErrDamaged) {\n\t\t\treturn err\n\t\t}\n\t\treturn undoFailed(err)\n\t}\n\tif err := u.Swap.Swap(); err != nil {\n\t\treturn undoFailed(err)\n\t}\n\treturn nil"
+    - text: '| `mcplay` | Your game, with the server''s versions and your mods, joining the server |'
+      basis: enforced
+      proofs:
+        - file: cmd/mcplay/play.go
+          name: playInLine
+          lines: |-
+            func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config, at places, name string, running pack.Running) error {
+            	set, err := addedSet(env.Stdout, packfiles.Folder(at.Packs), name, running.Minecraft)
+            	if err != nil {
+            		return err
+            	}
+            	updater, err := updaterOf(env, out, c)
+            	if err != nil {
+            		return err
+            	}
+            	want, err := wantOnServer(ctx, env, out, updater, name, set, running)
+            	if err != nil {
+            		return err
+            	}
+            	inst, err := updater.Update(ctx, name, want)
+            	if err != nil {
+            		return err
+            	}
+            	printGame(env.Stdout, name, want)
+            	if err := startGame(ctx, env, updater.Prism, inst, c.GameAddress); err != nil {
+            		return err
+            	}
+            	printJoining(env.Stdout, name)
+            	return nil
+            }
+        - file: internal/pack/want.go
+          name: Set.Follow
+          lines: |-
+            func (s Set) Follow(ctx context.Context, server Running, installed map[string]string, modrinth Modrinth) (Want, error) {
+            	items := slices.Clone(s.Items)
+            	var left []int // the shared items whose version installed doesn't tell
+            	for n, item := range items {
+            		if !item.Shared() {
+            			continue
+            		}
+            		if had := installed[item.Project]; slices.Contains(server.Mods, had) {
+            			items[n].Version = had
+            		} else {
+            			left = append(left, n)
+            		}
+            	}
+            	if len(left) > 0 {
+            		mods, err := modrinth.Mods(ctx, server.Mods)
+            		if err != nil {
+            			return Want{}, fmt.Errorf("Modrinth can't say which mods the server has, so nothing in the game was changed: %w", err)
+            		}
+            		for _, n := range left {
+            			project := items[n].Project
+            			i := slices.IndexFunc(mods, func(m ModVersion) bool { return m.ID == project || strings.EqualFold(m.Name, project) })
+            			if i < 0 {
+            				return Want{}, fmt.Errorf("the set takes the server's version of %s, and the server gives no version of it: give it a version in the set", project)
+            			}
+            			items[n].Version = mods[i].Version
+            		}
+            	}
+            	return Want{Minecraft: s.Minecraft, FabricLoader: server.FabricLoader, JavaArgs: s.JavaArgs, Items: items, StartingSettings: s.StartingSettings}, nil
+            }
+    - text: mcsctl writes what the server runs in your private repo, and the server follows it.
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/infra/lift.go
+          name: Repo.Lift
+          lines: |-
+            // Lift commits and pushes the game's compose file with the hold lifted, in one
+            // commit that holds nothing else. pin puts another release's pins in the file, in
+            // the same commit; nil leaves the current release. An error is as change's.
+            func (r Repo) Lift(ctx context.Context, message string, pin func(compose []byte) ([]byte, error)) error {
+            	return r.change(ctx, message, func(compose []byte) ([]byte, error) {
+            		compose, err := lifted(compose)
+            		if err != nil || pin == nil {
+            			return compose, err
+            		}
+            		return pin(compose)
+            	})
+            }
+        - file: docs/runbooks/setup-server.md
+          name: '## Doco-CD'
+          lines: |-
+            1. Set up [Doco-CD](https://github.com/kimdre/doco-cd) on the host so that:
+
+               - it polls the infra repo about every minute, with an ssh key of the host's that is
+                 a read-only deploy key of that repo on GitHub;
+               - `DEPLOY_CONFIG_BASE_DIR` is `/<host>`;
+    - text: mcplay asks the game for its versions, then joins.
+      basis: enforced
+      proofs:
+        - file: cmd/mcplay/play.go
+          name: playCommand
+          lines: "\t\t\t\trunning, err := out.ask(ctx, c.GameAddress)\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn startAsLeft(ctx, env, out, c, name, err)\n\t\t\t\t}\n\t\t\t\treturn playInLine(ctx, env, out, c, places, name, running)"
+        - file: cmd/mcplay/play.go
+          name: playInLine
+          lines: "\tif err := startGame(ctx, env, updater.Prism, inst, c.GameAddress); err != nil {\n\t\treturn err\n\t}\n\tprintJoining(env.Stdout, name)"
+    - text: mcs-guard backs up the world on the server, and mcsctl copies the backups elsewhere.
+      basis: enforced
+      proofs:
+        - file: cmd/mcs-guard/backup.go
+          name: backupCommand
+          lines: "\t\t\t\tsaved, err := backup.Routine{Maker: maker(out, s), Retention: s.Retention, Today: began}.Run(ctx)"
+        - file: internal/mcsctl/offsite/offsite.go
+          name: Copier.Copy
+          lines: |-
+            func (c Copier) Copy(ctx context.Context) (Made, error) {
+            	here, there, err := c.look(ctx)
+            	if err != nil {
+            		return Made{}, err
+            	}
+            	have := map[string]bool{}
+            	for _, b := range there {
+            		have[b.Origin] = true
+            	}
+            	var shared, lacking []string // IDs in the host's store
+            	for _, b := range here {
+            		if have[b.Origin] {
+            			shared = append(shared, b.ID)
+            		} else {
+            			lacking = append(lacking, b.ID)
+            		}
+            	}
+            	if len(lacking) > 0 {
+            		err := c.room(ctx, shared, lacking)
+            		if err == nil {
+            			err = c.Offsite.Copy(ctx, lacking)
+            		}
+            		if errors.Is(err, ErrInUse) {
+            			return Made{}, &Waiting{"one of the two stores is in use"}
+            		}
+            		if err != nil {
+            			return Made{}, err
+            		}
+            	}
+            	if err := c.tidy(ctx, here, there); err != nil {
+            		return Made{}, fmt.Errorf("the offsite store has every backup, but it isn't trimmed and checked: %w", err)
+            	}
+            	return Made{Added: len(lacking), Newest: newestOf(slices.Concat(here, there))}, nil
+            }
+        - file: internal/mcsctl/hourly/hourly.go
+          name: plist
+          lines: "\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{{x .Program}}</string>\n\t\t<string>watch</string>\n\t</array>\n\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>PATH</key>\n\t\t<string>{{x .Path}}</string>\n\t</dict>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>StartInterval</key>\n\t<integer>{{.Interval}}</integer>"
+    - text: The game itself is the stock [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) image.
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/catalog/catalog.go
+          name: imageName
+          lines: |-
+            // imageName is the itzg image, as Docker names it.
+            const imageName = "itzg/minecraft-server"
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: "  minecraft:\n    image: itzg/minecraft-server:2026.12.0-java21@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    - text: '`mcs-guard`, `mcsctl` and `mcplay` are what this repo adds.'
+      basis: enforced
+      proofs:
+        - file: Makefile
+          lines: '# build puts the three programs, mcs-guard, mcsctl and mcplay, in dist/.'
+        - file: Makefile
+          lines: |-
+            build:
+            	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o "$(DIST)/" ./...
+    - text: '`mcplay` starts your game with a *pack*: your choice of mods, shaders and resource packs.'
+      basis: enforced
+      proofs:
+        - file: cmd/mcplay/play.go
+          name: playInLine
+          lines: |-
+            func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config, at places, name string, running pack.Running) error {
+            	set, err := addedSet(env.Stdout, packfiles.Folder(at.Packs), name, running.Minecraft)
+            	if err != nil {
+            		return err
+            	}
+            	updater, err := updaterOf(env, out, c)
+            	if err != nil {
+            		return err
+            	}
+            	want, err := wantOnServer(ctx, env, out, updater, name, set, running)
+            	if err != nil {
+            		return err
+            	}
+            	inst, err := updater.Update(ctx, name, want)
+            	if err != nil {
+            		return err
+            	}
+            	printGame(env.Stdout, name, want)
+            	if err := startGame(ctx, env, updater.Prism, inst, c.GameAddress); err != nil {
+            		return err
+            	}
+            	printJoining(env.Stdout, name)
+            	return nil
+            }
+        - file: internal/pack/set.go
+          lines: |-
+            // The kinds of item.
+            const (
+            	Mod          Kind = "mod"
+            	Shader       Kind = "shader"
+            	ResourcePack Kind = "resource-pack"
+            )
+    - text: '| **Before an upgrade** | You remember to make one | It makes one, and keeps it from being cleaned up |'
+      basis: enforced
+      proofs:
+        - file: internal/guard/backup/protect.go
+          name: Protection.Run
+          lines: "\tsaved, err := p.backUp(ctx, version)\n\treturn Protected{Saved: saved}, err"
+        - file: internal/guard/backup/protect.go
+          name: Protection.backUp
+          lines: |-
+            func (p Protection) backUp(ctx context.Context, version wire.GameVersion) (Saved, error) {
+            	saved, err := p.Maker.Make(ctx)
+            	if err != nil {
+            		return saved, err
+            	}
+            	all, err := p.Maker.Store.Snapshots(ctx)
+            	if err != nil {
+            		return saved, err
+            	}
+            	i := slices.IndexFunc(all, func(b wire.Snapshot) bool { return b.ID == saved.ID })
+            	if i < 0 {
+            		return saved, fmt.Errorf("the store doesn't list the backup %s, which holds the world", saved.ID)
+            	}
+            	kept := all[i]
+            	// Nobody has played the world since an earlier backup of it, so it keeps its release.
+            	if kept.Release == "" {
+            		kept.Release = p.Maker.Release
+            	}
+            	kept.Version, kept.ProtectedOn = version, p.Today
+            	id, err := p.Maker.Store.Protect(ctx, kept)
+            	if err != nil {
+            		return saved, err
+            	}
+            	saved.ID = id
+            	held := all[i].ID // DeleteFunc moves the entries
+            	others := slices.DeleteFunc(all, func(b wire.Snapshot) bool {
+            		return b.ID == held || !b.Protected || b.Release != kept.Release
+            	})
+            	return saved, p.Maker.Store.Unprotect(ctx, others...)
+            }
+        - file: internal/resticcli/resticcli.go
+          name: Trim
+          lines: |-
+            // Trim returns the arguments of restic forget that trim a store to these counts and
+            // remove no protected backup. The counts are for the whole store, whatever folder each
+            // backup is of.
+            func Trim(daily, weekly, monthly int) []string {
+            	return []string{"--prune", "--group-by=", "--keep-tag=" + Protected,
+            		fmt.Sprintf("--keep-daily=%d", daily),
+            		fmt.Sprintf("--keep-weekly=%d", weekly),
+            		fmt.Sprintf("--keep-monthly=%d", monthly)}
+            }
+    - text: '| **Going back** | You find the matching versions and mods | One command brings back both |'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/undo.go
+          name: undoWork
+          lines: |-
+            func undoWork(id string, old release.Release) hold.Work {
+            	return hold.Work{
+            		Job: wire.RunUndo, For: id, Pin: infra.Pin(old), Ask: infra.UndoAsk(id, old.ID),
+            		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
+            	}
+            }
+        - file: internal/guard/backup/undo.go
+          name: Undo.putBack
+          lines: "\tif err := u.Store.Restore(ctx, id, u.Swap.Copy()); err != nil {\n\t\t// Running it again doesn't help a damaged store.\n\t\tif err = u.damaged(ctx, err); errors.Is(err, ErrDamaged) {\n\t\t\treturn err\n\t\t}\n\t\treturn undoFailed(err)\n\t}\n\tif err := u.Swap.Swap(); err != nil {\n\t\treturn undoFailed(err)\n\t}\n\treturn nil"
+    - text: '| **A world from a newer Minecraft** | The older version opens it anyway | The release is refused |'
+      basis: enforced
+      proofs:
+        - file: internal/guard/backup/protect.go
+          name: Protection.Run
+          lines: "\tcase version.DataVersion > p.Next.DataVersion:\n\t\treturn Protected{}, refuse(wire.FailureNewer, \"the world is newer than the release: Minecraft %s (data version %d) saved it, and the release has %s (data version %d)\",\n\t\t\tversion.Name, version.DataVersion, p.Next.Name, p.Next.DataVersion)"
+        - file: docs/design/README.md
+          name: '## Rules that protect the world'
+          lines: '- No release goes onto a world saved by a newer Minecraft, or one whose version can''t be read. Minecraft itself would open a newer world and report healthy.'
+    - text: By default, the last three of those backups are kept for 30 days, and the newest for longer.
+      basis: enforced
+      proofs:
+        - file: internal/guard/settings/settings.go
+          name: all
+          lines: "\t{name: \"MCS_KEEP_RELEASES\", jobs: backup, unset: \"3\", read: count(1, func(s *Settings) *int { return &s.Retention.KeepReleases })},\n\t{name: \"MCS_PROTECT_FOR\", jobs: backup, unset: \"30d\", read: length(24*time.Hour, \"1d\", func(s *Settings) *time.Duration { return &s.Retention.ProtectFor })},"
+        - file: internal/guard/backup/protect.go
+          name: lapsed
+          lines: |-
+            // lapsed returns the protected backups in all whose protection ends today. The one
+            // protected last always stays. Of the others, one stays only as the latest of its
+            // release, among the keep.KeepReleases latest releases, and for keep.ProtectFor from
+            // the day it was protected.
+            func lapsed(all []wire.Snapshot, keep settings.Retention, today time.Time) []wire.Snapshot {
+            	var protected []wire.Snapshot
+            	for _, one := range all {
+            		if one.Protected {
+            			protected = append(protected, one)
+            		}
+            	}
+            	slices.SortStableFunc(protected, func(a, b wire.Snapshot) int {
+            		return cmp.Or(b.ProtectedOn.Compare(a.ProtectedOn), b.Time.Compare(a.Time))
+            	})
+            	// ProtectedOn is a day at 00:00 UTC, so today is too: days are compared, not hours.
+            	year, month, day := today.Date()
+            	date := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+            	var ended []wire.Snapshot
+            	stays := map[string]bool{} // the releases that have a backup that stays
+            	for i, one := range protected {
+            		if i > 0 && (stays[one.Release] || len(stays) >= keep.KeepReleases || date.Sub(one.ProtectedOn) > keep.ProtectFor) {
+            			ended = append(ended, one)
+            			continue
+            		}
+            		stays[one.Release] = true
+            	}
+            	return ended
+            }
+    - text: An upgrade that you force with `--accept-cut-stop`, to fix a game that keeps crashing, gets no backup.
+      basis: enforced
+      proofs:
+        - file: internal/guard/backup/protect.go
+          name: Protection.Run
+          lines: "\tcase stop != wire.StopClean:\n\t\treturn Protected{None: \"the last stop was cut short, so the world may be only half saved\"}, nil"
+        - file: cmd/mcsctl/release.go
+          name: noBackup
+          lines: |-
+            func noBackup(r report.Report, history []release.Release, zone *time.Location) string {
+            	said := "This release takes no backup of the world as it is now, because of --accept-cut-stop.\n"
+    - text: '`mcsctl` and `mcplay` run only on a Mac.'
+      basis: enforced
+      proofs:
+        - file: install/install-mcsctl.sh
+          lines: "\tos=$(uname -s)\n\t[ \"$os\" = Darwin ] || fail \"this is $os, not a Mac\""
+        - file: install/install-mcplay.sh
+          lines: "\tos=$(uname -s)\n\t[ \"$os\" = Darwin ] || fail \"this is $os, not a Mac\""
+        - file: Makefile
+          lines: "\tfor program in mcplay mcsctl; do \\\n\t\tfor chip in arm64 amd64; do \\\n\t\t\tCGO_ENABLED=0 GOOS=darwin GOARCH=$$chip go build -trimpath -ldflags \"-X main.version=$(VERSION) -X main.released=yes\" \\\n\t\t\t\t-o \"$(DIST)/release/$$program-darwin-$$chip\" ./cmd/$$program || exit 1; \\\n\t\tdone; \\\n\tdone"
+    - text: curl -fsSL https://github.com/andycondon/mc-managed/releases/latest/download/install-mcplay.sh | sh
+      basis: enforced
+      proofs:
+        - file: Makefile
+          lines: "\tcp install/install-mcplay.sh install/install-mcsctl.sh \"$(DIST)/release/\""
+        - file: .github/workflows/ci.yml
+          lines: '        run: gh release create "$GITHUB_REF_NAME" dist/release/* --verify-tag --latest --title "$GITHUB_REF_NAME" --generate-notes'
+        - file: install/install-mcplay.sh
+          lines: "\tprograms='mcplay'\n\tbase=${MC_MANAGED_RELEASE:-https://github.com/andycondon/mc-managed/releases/latest/download}"
+    - text: You also need [Prism Launcher](https://prismlauncher.org), signed in, and a pack's file from your friend.
+      basis: enforced
+      proofs:
+        - file: internal/mcplay/prism/prism.go
+          name: Launcher.instance
+          lines: "\t\treturn Instance{}, errors.New(\"Prism Launcher has no folder on this Mac: install it, open it once and sign in, then launch again\")"
+        - file: internal/pack/pack.go
+          name: Packs.Check
+          lines: |-
+            // Check fails when there is no pack of that name, or the pack has no set for
+            // that Minecraft version.
+            func (p Packs) Check(name, minecraft string) error {
+            	versions, ok := p[name]
+            	if !ok {
+            		hint := suggest.Hint(suggest.Near(name, slices.Sorted(maps.Keys(p))))
+            		return fmt.Errorf("this Mac has no pack called %q: add a set's file that you were sent with `mcplay add`, or make one as %s says%s", name, Runbook, hint)
+            	}
+    - text: Add it with `mcplay add <pack> <file>`, then type `mcplay`.
+      basis: enforced
+      proofs:
+        - file: cmd/mcplay/add.go
+          name: addCommand
+          lines: "\t\t\t\tset, replaced, err := packfiles.Folder(places.Packs).Add(name, args[1])\n\t\t\t\tif pack.MayNeedNewer(err) {\n\t\t\t\t\treturn fmt.Errorf(\"%w\\nthe file may need a newer mcplay: run `mcplay update` and add it again\", err)\n\t\t\t\t}\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif replaced {\n\t\t\t\t\tfmt.Fprintf(env.Stdout, \"The set of %s for Minecraft %s was replaced.\\n\", name, set.Minecraft)\n\t\t\t\t} else {\n\t\t\t\t\tfmt.Fprintf(env.Stdout, \"%s now has a set for Minecraft %s.\\n\", name, set.Minecraft)\n\t\t\t\t}\n\t\t\t\tchanged, first, err := values.FirstPack(name)\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif !first {\n\t\t\t\t\treturn nil\n\t\t\t\t}\n\t\t\t\tif err := writeConfig(places.Config, changed); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tfmt.Fprintf(env.Stdout, \"`mcplay` alone now starts %s.\\n\", name)"
+    - text: curl -fsSL https://github.com/andycondon/mc-managed/releases/latest/download/install-mcsctl.sh | sh
+      basis: enforced
+      proofs:
+        - file: Makefile
+          lines: "\tcp install/install-mcplay.sh install/install-mcsctl.sh \"$(DIST)/release/\""
+        - file: .github/workflows/ci.yml
+          lines: '        run: gh release create "$GITHUB_REF_NAME" dist/release/* --verify-tag --latest --title "$GITHUB_REF_NAME" --generate-notes'
+        - file: install/install-mcsctl.sh
+          lines: "\tprograms='mcsctl mcplay'\n\tbase=${MC_MANAGED_RELEASE:-https://github.com/andycondon/mc-managed/releases/latest/download}"
+    - text: '[MIT licence](LICENSE).'
+      basis: enforced
+      proofs:
+        - file: LICENSE
+          lines: MIT License
+    - text: It backs up the world first, and starts each player's game with the server's versions.
+      basis: enforced
+      proofs:
+        - file: internal/guard/backup/protect.go
+          name: Protection.Run
+          lines: "\tsaved, err := p.backUp(ctx, version)\n\treturn Protected{Saved: saved}, err"
+        - file: internal/mcsctl/hold/hold.go
+          name: Finisher.Finish
+          lines: "\t\tcase got == succeeded:\n\t\t\treturn f.commit(ctx, w)"
+        - file: cmd/mcplay/play.go
+          name: playInLine
+          lines: |-
+            func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config, at places, name string, running pack.Running) error {
+            	set, err := addedSet(env.Stdout, packfiles.Folder(at.Packs), name, running.Minecraft)
+            	if err != nil {
+            		return err
+            	}
+            	updater, err := updaterOf(env, out, c)
+            	if err != nil {
+            		return err
+            	}
+            	want, err := wantOnServer(ctx, env, out, updater, name, set, running)
+            	if err != nil {
+            		return err
+            	}
+            	inst, err := updater.Update(ctx, name, want)
+            	if err != nil {
+            		return err
+            	}
+            	printGame(env.Stdout, name, want)
+            	if err := startGame(ctx, env, updater.Prism, inst, c.GameAddress); err != nil {
+            		return err
+            	}
+            	printJoining(env.Stdout, name)
+            	return nil
+            }
+        - file: internal/pack/want.go
+          name: Set.Follow
+          lines: |-
+            func (s Set) Follow(ctx context.Context, server Running, installed map[string]string, modrinth Modrinth) (Want, error) {
+            	items := slices.Clone(s.Items)
+            	var left []int // the shared items whose version installed doesn't tell
+            	for n, item := range items {
+            		if !item.Shared() {
+            			continue
+            		}
+            		if had := installed[item.Project]; slices.Contains(server.Mods, had) {
+            			items[n].Version = had
+            		} else {
+            			left = append(left, n)
+            		}
+            	}
+            	if len(left) > 0 {
+            		mods, err := modrinth.Mods(ctx, server.Mods)
+            		if err != nil {
+            			return Want{}, fmt.Errorf("Modrinth can't say which mods the server has, so nothing in the game was changed: %w", err)
+            		}
+            		for _, n := range left {
+            			project := items[n].Project
+            			i := slices.IndexFunc(mods, func(m ModVersion) bool { return m.ID == project || strings.EqualFold(m.Name, project) })
+            			if i < 0 {
+            				return Want{}, fmt.Errorf("the set takes the server's version of %s, and the server gives no version of it: give it a version in the set", project)
+            			}
+            			items[n].Version = mods[i].Version
+            		}
+            	}
+            	return Want{Minecraft: s.Minecraft, FabricLoader: server.FabricLoader, JavaArgs: s.JavaArgs, Items: items, StartingSettings: s.StartingSettings}, nil
+            }
+    - text: 'A schedule doesn''t know that you''re about to upgrade:'
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: '      cd.doco.job.schedule: "CRON_TZ=Europe/Paris 0 4 * * *" # nightly at 4 a.m.'
+        - file: docs/design/README.md
+          name: '## A release, step by step'
+          lines: We wrote this part because the itzg image opens whatever world it finds, without reading its version. A scheduled backup can't know that a release is coming, or put back a world and its release together.
+    - text: The server is your own x86-64 machine with Docker, running Fabric with mods from [Modrinth](https://modrinth.com).
+      basis: enforced
+      proofs:
+        - file: Makefile
+          lines: |-
+            image:
+            	docker build --platform linux/amd64 -f image/Dockerfile --build-arg VERSION="$(VERSION)" -t "$(IMAGE)" .
+        - file: .github/workflows/ci.yml
+          lines: "      - name: build the image\n        run: make image IMAGE=\"$IMAGE\" VERSION=\"$GITHUB_REF_NAME\""
+        - file: internal/mcsctl/infra/pins.go
+          name: pinned
+          lines: "\tif !isSet(\"TYPE\", \"FABRIC\") || !isSet(\"MODRINTH_DOWNLOAD_DEPENDENCIES\", \"none\") {\n\t\treturn release.Release{}, errors.New(\"the game's compose file in the infra repo has to set TYPE to FABRIC, and MODRINTH_DOWNLOAD_DEPENDENCIES to none\")\n\t}"
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: "      TYPE: FABRIC\n      FABRIC_LOADER_VERSION: 0.18.4\n      FABRIC_LAUNCHER_VERSION: 1.1.0\n      # Each mod as project:version, on one line. To add one, write its project\n      # alone, commit it, and run a release.\n      MODRINTH_PROJECTS: \"distanthorizons:dhOld001,stairs:stOld001\"\n      MODRINTH_DOWNLOAD_DEPENDENCIES: none"
+    - text: You write that repo yourself, from a sample of the game's part.
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/infra/testdata/compose.yaml
+          lines: |-
+            # A sample of the game's compose project. mcsctl changes only the release's pins,
+            # the second line of the game's description, the game's replicas, and the settings
+            # of protect and undo that start out empty. Everything else, these comments
+            # included, is the owner's.
+        - file: docs/runbooks/setup-server.md
+          name: '## The infra repo'
+          lines: |-
+            1. Start `<host>` as a copy of another host's folder: its `.doco-cd.yaml`, and the
+               folders of Doco-CD and the game. In a new infra repo, start the game's compose file
+               from [the sample](../../internal/mcsctl/infra/testdata/compose.yaml).
+    - text: '**Make your first release the version that world runs now, and upgrade after it**, because an undo can''t go back past the first release.'
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/release/undo.go
+          name: PlanUndo
+          lines: "\tline := lineage(history, current)\n\tbackup, ok := NewestProtected(slices.DeleteFunc(slices.Clone(backups), func(b wire.Snapshot) bool {\n\t\tif named != \"\" {\n\t\t\treturn b.Release != named\n\t\t}\n\t\treturn b.Release == \"\" || b.Release == current || !slices.Contains(line, b.Release) && slices.ContainsFunc(history, is(b.Release))\n\t}))"
+        - file: internal/mcsctl/release/undo.go
+          name: PlanUndo
+          lines: "\tcase !ok:\n\t\treturn Undo{}, ErrNoBackup"
+        - file: internal/guard/backup/protect.go
+          name: Protection.backUp
+          lines: "\t// Nobody has played the world since an earlier backup of it, so it keeps its release.\n\tif kept.Release == \"\" {\n\t\tkept.Release = p.Maker.Release\n\t}\n\tkept.Version, kept.ProtectedOn = version, p.Today\n\tid, err := p.Maker.Store.Protect(ctx, kept)"
+        - file: docs/runbooks/setup-server.md
+          name: '## The infra repo'
+          lines: "   - `MCS_RELEASE`, `VERSION`, `MCS_DATA_VERSION`, `FABRIC_LOADER_VERSION` and\n     `FABRIC_LAUNCHER_VERSION` to `\"\"`;"
+    - text: 'Each upgrade is a *release*: the exact versions of Minecraft, Fabric and every mod.'
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/release/release.go
+          name: Release
+          lines: |-
+            // Release is everything that decides which game runs.
+            type Release struct {
+            	ID             string // its Minecraft version and when it was made
+            	Minecraft      wire.GameVersion
+            	Image          Image
+            	FabricLoader   string
+            	FabricLauncher string
+            	Mods           []ModPin
+            }
+        - file: internal/mcsctl/infra/pins.go
+          name: Pin
+          lines: "\tpins := []struct{ setting, value string }{\n\t\t{\"\", to.Image.String()},\n\t\t{\"MCS_RELEASE\", to.ID},\n\t\t{\"VERSION\", to.Minecraft.Name},\n\t\t{\"MCS_DATA_VERSION\", strconv.Itoa(to.Minecraft.DataVersion)},\n\t\t{\"FABRIC_LOADER_VERSION\", to.FabricLoader},\n\t\t{\"FABRIC_LAUNCHER_VERSION\", to.FabricLauncher},\n\t\t{\"MODRINTH_PROJECTS\", strings.Join(mods, \",\")},\n\t}"
+    - text: (From this repo's tests, shortened.)
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release_test.go
+          name: owner.released
+          lines: "\tgolden(o.t, \"release.txt\", stdout)"
+        - file: cmd/mcsctl/testdata/release.txt
+          hash: 2270da7b72eff3e6
+    - text: 'Packs are files on each Mac: one *set* per Minecraft version, and `mcplay add` adds one.'
+      basis: enforced
+      proofs:
+        - file: internal/packfiles/packfiles.go
+          name: Folder.file
+          lines: |-
+            func (f Folder) file(name, minecraft string) string {
+            	return filepath.Join(string(f), name, minecraft+extension)
+            }
+        - file: internal/packfiles/packfiles.go
+          name: Folder.add
+          lines: |-
+            func (f Folder) add(name, file string) (pack.Set, bool, error) {
+            	data, set, err := readFile(file)
+            	if err != nil {
+            		return pack.Set{}, false, err
+            	}
+            	if err := f.checkCapitals(name); err != nil {
+            		return pack.Set{}, false, err
+            	}
+            	target := f.file(name, set.Minecraft)
+            	if err := checkVersionCapitals(target, set.Minecraft); err != nil {
+            		return pack.Set{}, false, err
+            	}
+            	_, err = os.Lstat(target)
+            	replaced := err == nil
+            	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+            		return pack.Set{}, false, err
+            	}
+            	if err := atomicfile.Replace(target, data); err != nil {
+            		return pack.Set{}, false, err
+            	}
+            	return set, replaced, nil
+            }
+        - file: cmd/mcplay/add.go
+          name: addCommand
+          lines: "\t\t\t\tset, replaced, err := packfiles.Folder(places.Packs).Add(name, args[1])\n\t\t\t\tif pack.MayNeedNewer(err) {\n\t\t\t\t\treturn fmt.Errorf(\"%w\\nthe file may need a newer mcplay: run `mcplay update` and add it again\", err)\n\t\t\t\t}\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif replaced {\n\t\t\t\t\tfmt.Fprintf(env.Stdout, \"The set of %s for Minecraft %s was replaced.\\n\", name, set.Minecraft)\n\t\t\t\t} else {\n\t\t\t\t\tfmt.Fprintf(env.Stdout, \"%s now has a set for Minecraft %s.\\n\", name, set.Minecraft)\n\t\t\t\t}"
+    - text: You [make a set](docs/runbooks/client-packs.md) by asking Claude Code, such as "I want a set for a new pack, cosy, with shaders and a minimap", and try it before you keep it.
+      basis: told
+      proofs:
+        - file: .claude/skills/propose-set/SKILL.md
+          lines: |-
+            name: propose-set
+            description: Research a set of mods, shaders and resource packs for a pack and a Minecraft version, and hand it over as a file on the owner's Mac. Use it when the owner asks for a set of a pack, or says what went wrong when they tried a proposed one.
+        - file: .claude/skills/propose-set/SKILL.md
+          name: '# Propose a set'
+          lines: The input is a pack and a Minecraft version, or what went wrong in a try of a proposed set. You research a set, write it to a file on the owner's Mac and reply. The owner tries it, and keeps it if it works. For what went wrong, see [Propose the next option](#propose-the-next-option).
+        - file: .claude/skills/propose-set/SKILL.md
+          name: '## Rules'
+          lines: '- Only the owner starts a game, tries and keeps a set, and changes the server. Run none of what starts a game, keeps a set or changes the server: `mcplay`, with or without a pack or `--try`, `mcplay add` and `mcsctl release`.'
+        - file: .claude/skills/propose-set/SKILL.md
+          name: '### Where to start'
+          lines: The pack's current sets are the files on this Mac, `~/Library/Application Support/mcplay/packs/<pack>/<minecraft-version>.json`. Only read them. When the pack has no sets yet, the owner says what it should have, and the rest is the same.
+        - file: .claude/skills/propose-set/SKILL.md
+          name: '## Reply to the owner'
+          lines: |-
+            - the command to try the set, in a block of its own
+
+            ```sh
+            mcplay <pack> --try <file>
+            ```
+    - text: Until your friends add the set for a new version, `mcplay` won't start their game, so send it before you upgrade.
+      basis: enforced
+      proofs:
+        - file: cmd/mcplay/play.go
+          name: playInLine
+          lines: |-
+            func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config, at places, name string, running pack.Running) error {
+            	set, err := addedSet(env.Stdout, packfiles.Folder(at.Packs), name, running.Minecraft)
+            	if err != nil {
+            		return err
+            	}
+        - file: cmd/mcplay/play.go
+          name: addedSet
+          lines: |-
+            func addedSet(w io.Writer, added packfiles.Folder, name, minecraft string) (pack.Set, error) {
+            	packs, err := added.Packs()
+            	if err != nil {
+            		return pack.Set{}, err
+            	}
+            	if err := packs.Check(name, minecraft); err != nil {
+            		return pack.Set{}, err
+            	}
+        - file: internal/pack/pack.go
+          name: Packs.Check
+          lines: "\tif !slices.Contains(versions, minecraft) {\n\t\treturn fmt.Errorf(\"%s has no set for Minecraft %s, which the server runs, so the game wasn't started. It is time to make one: follow %s\", name, minecraft, Runbook)\n\t}"
+    - text: '`mcsctl` warns of packs that aren''t ready, but only goes by the packs on the owner''s Mac.'
+      basis: enforced
+      proofs:
+        - file: cmd/mcsctl/release.go
+          name: releaseCommand
+          lines: "\t\t\t\twarnWithoutSets(env, out.packs, next.Minecraft.Name, now.Held)\n\t\t\t\tif !confirm(env.Stdout, out.stdin, \"\\nGo ahead? The game stops for it.\") {"
+        - file: cmd/mcsctl/release.go
+          name: warnWithoutSets
+          lines: |-
+            func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft string, held bool) {
+            	packs, err := read()
+            	if err != nil {
+            		env.Warnf("it can't be told which packs have no set for Minecraft %s: %v", minecraft, err)
+            		return
+            	}
+            	without := packs.Without(minecraft)
+            	switch {
+            	case len(without) == 0:
+            	case held:
+            		env.Warnf("packs with no set for Minecraft %s: %s. Nobody can play with a pack named here after the release until its set is made. The game is held, so make it after the release, by following %s",
+            			minecraft, strings.Join(without, ", "), pack.Runbook)
+            	default:
+            		env.Warnf("packs with no set for Minecraft %s: %s. Nobody can play with a pack named here after the release until its set is made. To make it first, answer no and follow %s",
+            			minecraft, strings.Join(without, ", "), pack.Runbook)
+            	}
+            }
+        - file: cmd/mcsctl/main.go
+          name: realOutside
+          lines: "\t\tpacks: func() (pack.Packs, error) {\n\t\t\tsettings, err := os.UserConfigDir()\n\t\t\tif err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\treturn packfiles.Under(settings).Packs()\n\t\t},"
+        - file: internal/packfiles/packfiles.go
+          name: Folder.Packs
+          lines: |-
+            // Packs returns the Minecraft versions each pack has a set for. No folder is no
+            // packs.
+            func (f Folder) Packs() (pack.Packs, error) {
+            	packs := pack.Packs{}
+            	names, err := visible(string(f), fs.FileMode.IsDir)
+            	if errors.Is(err, fs.ErrNotExist) {
+            		return packs, nil
+            	}
+            	for _, name := range names {
+            		var sets []string
+            		if sets, err = visible(filepath.Join(string(f), name), fs.FileMode.IsRegular); err != nil {
+            			break
+            		}
+            		for _, set := range sets {
+            			if version, ok := strings.CutSuffix(set, extension); ok {
+            				packs[name] = append(packs[name], version)
+            			}
+            		}
+            	}
+            	if err != nil {
+            		return nil, fmt.Errorf("the packs on this Mac can't be read: %w", err)
+            	}
+            	return packs, nil
+            }
+    - text: The setup takes ssh, git, [Doco-CD](https://github.com/kimdre/doco-cd) and a private repo that says what the server runs.
+      basis: enforced
+      proofs:
+        - file: internal/mcsctl/config/config.go
+          name: Settings
+          lines: "\t\t{Key: \"ssh-name\", About: \"the `name` ssh reaches the host by\", read: readSSHName},"
+        - file: internal/mcsctl/config/config.go
+          name: Settings
+          lines: "\t\t{Key: \"infra-clone\", About: \"the `folder` with this machine's clone of the infra repo\", read: readInfraClone},\n\t\t{Key: \"compose-file\", About: \"the game's compose `file`, as a path inside the clone\", read: readComposeFile},"
+        - file: internal/mcsctl/infra/infra.go
+          name: Repo.committed
+          lines: |-
+            // committed returns the compose file as last committed in the clone.
+            func (r Repo) committed(ctx context.Context) ([]byte, error) {
+            	ctx, cancel := context.WithTimeout(ctx, gitLimit)
+            	defer cancel()
+            	// The ./ makes git take the path from the clone's folder.
+            	got, err := r.Runner.Run(ctx, run.Command{Name: "git", Args: []string{"-C", r.Clone, "show", "HEAD:./" + r.ComposeFile}})
+            	if err != nil {
+            		return nil, err
+            	}
+            	if got.ExitCode != 0 {
+            		return nil, errors.New("git can't read the game's compose file, as last committed, in the infra repo's clone: check the infra-clone and compose-file settings")
+            	}
+            	return got.Stdout, nil
+            }
+        - file: internal/mcsctl/host/job.go
+          name: Host.start
+          lines: |-
+            func (h Host) start(ctx context.Context, kind wire.RunKind) (id string, err error) {
+            	code, body, err := h.ask(ctx, "POST", "/v1/api/job/"+h.Stack+"-"+string(kind)+"-1/run?wait=false")
+            	if err != nil {
+            		return "", err
+            	}
+            	if code != "202" {
+            		return "", fmt.Errorf("Doco-CD on it wouldn't start the %s job (HTTP %s)", kind, code)
+            	}
+            	var answer struct {
+        - file: docs/runbooks/setup-server.md
+          name: '## Doco-CD'
+          lines: |-
+            1. Set up [Doco-CD](https://github.com/kimdre/doco-cd) on the host so that:
+
+               - it polls the infra repo about every minute, with an ssh key of the host's that is
+                 a read-only deploy key of that repo on GitHub;
+               - `DEPLOY_CONFIG_BASE_DIR` is `/<host>`;
+               - it has the host's age key;
+               - its API key is the one in the secrets file, with the write role, copied into a
+                 file on the host: Doco-CD can't read its own from the repo;
+               - its API's port is on the loopback only.
+    - text: 'For both `mcsctl` and `mcplay`, paste this into Terminal:'
+      basis: enforced
+      proofs:
+        - file: install/install-mcsctl.sh
+          lines: "\tprograms='mcsctl mcplay'"

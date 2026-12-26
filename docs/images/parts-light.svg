@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 830" width="720" height="830" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">What runs where</title>
+<desc id="d">On your Mac, mcsctl writes what the server runs in your private repo, and the server follows it. On each Mac that plays, mcplay asks the game for its versions and joins. On the server, mcs-guard backs up the world beside the game. mcsctl copies the backups somewhere else.</desc>
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#dff1fb"/><stop offset="1" stop-color="#fdf1df"/></linearGradient>
+<linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b39c86"/><stop offset="1" stop-color="#8c7560"/></linearGradient>
+<linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86c98a"/><stop offset="1" stop-color="#5dab76"/></linearGradient>
+<linearGradient id="beam" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#ffd36b" stop-opacity=".6"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></linearGradient>
+<marker id="go" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0b6b61"/></marker>
+<marker id="back" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a83a10"/></marker>
+</defs>
+<rect x="1" y="1" width="718" height="828" rx="22" fill="url(#sky)" stroke="#c9dbe4" stroke-width="2"/>
+<text x="180" y="52" font-size="28" font-weight="800" fill="#1b2a3a" text-anchor="middle">Your Mac</text>
+<text x="540" y="52" font-size="28" font-weight="800" fill="#1b2a3a" text-anchor="middle">Each Mac that plays</text>
+<rect x="28" y="72" width="304" height="126" rx="16" fill="#ffffff" stroke="#b9ccd6" stroke-width="2"/><text x="180" y="112" font-size="26" font-weight="700" fill="#0b6b61" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">mcsctl</text>
+<text x="180" y="146" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">upgrades, undoes,</text>
+<text x="180" y="176" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">and shows how it is</text>
+
+<rect x="388" y="72" width="304" height="126" rx="16" fill="#ffffff" stroke="#b9ccd6" stroke-width="2"/><text x="540" y="112" font-size="26" font-weight="700" fill="#0b6b61" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">mcplay</text>
+<text x="540" y="146" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">starts your game with</text>
+<text x="540" y="176" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">the right mods</text>
+
+<path d="M180 200V250" fill="none" stroke="#0b6b61" stroke-width="5"  marker-end="url(#go)"/>
+<rect x="28" y="262" width="304" height="92" rx="16" fill="#ffffff" stroke="#b9ccd6" stroke-width="2"/><text x="180" y="302" font-size="26" font-weight="700" fill="#1b2a3a" text-anchor="middle">your private repo</text>
+<text x="180" y="336" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">what the server runs</text>
+
+<path d="M180 356V426" fill="none" stroke="#0b6b61" stroke-width="5"  marker-end="url(#go)"/>
+<path d="M540 200V426" fill="none" stroke="#0b6b61" stroke-width="5"  marker-end="url(#go)"/>
+<text x="558" y="270" font-size="23" font-weight="400" fill="#1b2a3a" text-anchor="start">asks for</text>
+<text x="558" y="299" font-size="23" font-weight="400" fill="#1b2a3a" text-anchor="start">its versions,</text>
+<text x="558" y="328" font-size="23" font-weight="400" fill="#1b2a3a" text-anchor="start">then joins</text>
+<rect x="28" y="438" width="664" height="216" rx="20" fill="#ffffff" fill-opacity=".45" stroke="#0b6b61" stroke-width="3"/><text x="360" y="480" font-size="28" font-weight="800" fill="#1b2a3a" text-anchor="middle">The server</text>
+<rect x="48" y="502" width="296" height="130" rx="16" fill="#ffffff" stroke="#b9ccd6" stroke-width="2"/><text x="196" y="542" font-size="26" font-weight="700" fill="#0b6b61" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">mcs-guard</text>
+<text x="196" y="576" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">backs up the world,</text>
+<text x="196" y="606" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">checks it, restores it</text>
+
+<rect x="376" y="502" width="296" height="130" rx="16" fill="#ffffff" stroke="#b9ccd6" stroke-width="2"/><text x="524" y="542" font-size="26" font-weight="700" fill="#1b2a3a" text-anchor="middle">the game</text>
+<text x="524" y="576" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">Minecraft, Fabric</text>
+<text x="524" y="606" font-size="23" font-weight="400" fill="#43566a" text-anchor="middle">and your mods</text>
+
+<path d="M180 634V704" fill="none" stroke="#a83a10" stroke-width="5"  marker-end="url(#back)"/>
+<text x="204" y="688" font-size="23" font-weight="400" fill="#1b2a3a" text-anchor="start">mcsctl copies the backups</text>
+<rect x="28" y="716" width="664" height="86" rx="16" fill="#cfe9e4"/><text x="360" y="751" font-size="26" font-weight="700" fill="#0b4f48" text-anchor="middle">A second copy, somewhere else</text>
+<text x="360" y="783" font-size="23" font-weight="400" fill="#0b4f48" text-anchor="middle">such as a folder in iCloud Drive</text>
+</svg>

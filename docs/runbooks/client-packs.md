@@ -1,9 +1,9 @@
 # Make a set for a pack
 
 Use this when `mcplay` says that a pack has no set for the server's
-Minecraft version, or that there is no such pack. An agent gives you the set as a
-file. You try it, add it to your Mac and send it to the other Macs that play the
-pack.
+Minecraft version, or that there is no such pack, or when you want a new pack. An
+agent gives you the set as a file. You try it, add it to your Mac and send it to
+the other Macs that play the pack.
 
 Follow it on your own Mac, also when a Mac that only plays showed the message.
 It needs a clone of this repo, [Claude Code](https://claude.com/claude-code),

@@ -35,7 +35,7 @@ in it. For anything that goes wrong that isn't listed here, see
 ## Change only the mods
 
 Run the release above with the Minecraft version that runs now. It is `VERSION`
-in `<compose-file>`. Each mod then moves to its newest stable version for it.
+in `<compose-file>`. Each mod then moves to its newest stable version for it, and so does Fabric.
 
 ## The server's description
 
