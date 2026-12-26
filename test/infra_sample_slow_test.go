@@ -63,6 +63,7 @@ func TestTheSampleInfraReposCheckRefuses(t *testing.T) {
 		"a stop with too little time":           {sampleCompose, "stop_grace_period: 20m", "stop_grace_period: 15m", "stop_grace_period has to be longer"},
 		"a stop with no announced delay":        {sampleCompose, `STOP_DURATION: "600"`, `STOP_DURATION: ""`, "needs STOP_SERVER_ANNOUNCE_DELAY and STOP_DURATION"},
 		"a restart shorter than the stop":       {sampleDeploy, "restart_timeout: 25m", "restart_timeout: 20m", "restart_timeout"},
+		"a start before the first release":      {sampleCompose, "replicas: 0", "replicas: 1", "has no Minecraft version yet"},
 		"a store that Docker would make":        {sampleCompose, "bind: {create_host_path: false}", "bind: {create_host_path: true}", "backup has to mount /backups"},
 		"a store with Docker's own way to make": {sampleCompose, ", bind: {create_host_path: false}", "", "backup has to mount /backups"},
 	} {

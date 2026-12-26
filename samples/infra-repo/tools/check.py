@@ -4,6 +4,8 @@
 - A secrets file is encrypted.
 - The Minecraft version changes only in the commit after a hold, which is the
   game at 0 replicas. ALLOW_VERSION_CHANGE=1 lets it through.
+- The game never starts without a Minecraft version, as when the first release is
+  refused: its image would run the newest, and convert the world to it.
 - The game has the time to stop cleanly, and a job never makes an empty store.
 """
 
@@ -81,7 +83,10 @@ def store_faults(name, project):
 
 
 def version_faults(name, project, scratch):
-    """A version changed by hand, which would skip the protected backup."""
+    """A start on no chosen version, or a version changed by hand, which would skip
+    the protected backup."""
+    if not version(project) and not held(project):
+        yield f"{name}: the game has no Minecraft version yet, so it has to stay at 0 replicas: `mcsctl release` starts it"
     if os.environ.get("ALLOW_VERSION_CHANGE") == "1":
         return
     last = run("git", "show", f"HEAD:{name}")

@@ -60,7 +60,9 @@ it again. For other problems, see [troubleshooting](troubleshooting.md).
    ssh <ssh-name> id -u
    ```
 
-   It should show 1000. Use that user, because restic lets only the owner of the
+   It should show 1000, without asking for a password: `mcsctl` can't type one. If it
+   asks, run `ssh-copy-id <ssh-name>`, after `ssh-keygen` if you have no ssh key. If it
+   shows another number, log in as user 1000, because restic lets only the owner of the
    store's files read them.
 
 ## The infra repo
@@ -277,17 +279,18 @@ backup and no offsite copy. That is right until the next section is done.
 
 ## The world and the first release
 
-1. If you have a world already, stop its server cleanly, then copy its data
-   folder whole into `<world-folder>`. Copy its `logs` folder too: the first release
-   reads there that the last stop was clean. On the host:
+1. If you have a world already, stop its server cleanly. Then copy that server's data
+   folder, which holds the world's folder and `logs`, to the host. The first release
+   reads in `logs` that the last stop was clean. Leave `mods` out, since the game
+   downloads the mods you listed. On the computer that has the folder:
 
    ```sh
-   sudo cp -a <old-data-folder>/. <world-folder>/
-   sudo chown -R 1000:1000 <world-folder>
+   COPYFILE_DISABLE=1 tar -C <old-data-folder> --exclude ./mods -cf - . |
+     ssh <ssh-name> tar -C <world-folder> -xf -
+   ssh <ssh-name> ls <world-folder>/<LEVEL>/level.dat
    ```
 
-   You should see no output. The world is now in `<world-folder>/<LEVEL>`. Keep the old
-   folder until you have a backup.
+   You should see the path of `level.dat`. Keep the old folder until you have a backup.
 
 2. Make the first release, which fills in the pins and starts the game:
 
@@ -299,9 +302,19 @@ backup and no offsite copy. That is right until the next section is done.
    with a second release. An undo can't go back past the first one.
 
    Check what it shows and answer `y`. You should see "The release <release> is done,
-   and the game is up." If it is refused, see
-   [when a release is refused](release.md#when-a-release-is-refused). If the game
-   doesn't come up, see [a game that keeps crashing](crashing-game.md).
+   and the game is up." If the game doesn't come up, see
+   [a game that keeps crashing](crashing-game.md).
+
+   If the release is refused, the game stays down. **Leave `replicas` at 0, even if a
+   message says to set it to 1**: there is no earlier release to go back to. Fix the
+   cause, from [when a release is refused](release.md#when-a-release-is-refused), and
+   run the same command again. To give another version after `mcsctl` says that this one
+   is unfinished, first take back its hold:
+
+   ```sh
+   git -C <infra-clone> revert --no-edit HEAD
+   git -C <infra-clone> push
+   ```
 
 3. Make a backup, then the first offsite copy:
 
@@ -313,7 +326,8 @@ backup and no offsite copy. That is right until the next section is done.
    You should see "The backup was made at <time>." and that the offsite copy is
    made, or that none is due.
 
-4. Run `mcsctl status`. It should show the game up, and nothing that needs attention.
+4. Run `mcsctl status` until it shows the game up and nothing that needs attention. The
+   backup stopped the game, so this can take several minutes.
 
 [Running your server](../guide/running-your-server.md) says how to look after it from
 here.

@@ -45,7 +45,7 @@ The infra repo has one light check, `make check`. It runs on the owner's Mac bef
 
 First, every compose file has to parse.
 
-A commit that changes the Minecraft version is refused unless the commit before it is a hold, because a change made by hand skips the protected backup. The owner can override this. The check proves only that a hold came first, not that the backup ran.
+A commit that changes the Minecraft version is refused unless the commit before it is a hold, because a change made by hand skips the protected backup. The owner can override this. The check proves only that a hold came first, not that the backup ran. The game can't start without a version either, so a refused first release leaves it down.
 
 Three settings protect the Minecraft world, and the check names the one to fix when a commit breaks its rule:
 - the game's `stop_grace_period` is longer than `STOP_SERVER_ANNOUNCE_DELAY` plus `STOP_DURATION`;
