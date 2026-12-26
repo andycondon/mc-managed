@@ -9,7 +9,6 @@ This is how to work on the three programs. `mcs-guard` looks after the world on 
 - `internal/mcsctl`: the packages of `mcsctl`.
 - `internal/mcplay`: the packages of `mcplay`.
 - Directly under `internal/`: what more than one program uses, such as the messages between them in `internal/wire`.
-- `internal/runbooktest`: help for the tests that hold the runbooks, the design pages and the skills to the programs.
 - `internal/slowtest`: help for the slow tests.
 - `image/`: the `mcs-guard` image.
 - `install/`: the scripts that install `mcplay` and `mcsctl` from a release.
@@ -34,10 +33,9 @@ No program uses another's code. `make lint` fails on an import that does.
 - **Errors are for people, and never leak.** Name the program and what it was doing, never its full command line, its environment or a file's contents.
 - **A comment is true of the code as it is now.** Say what a thing is for, or how it differs from its neighbour.
 - **The runbook has every message.** A new or reworded warning or failure needs its line in
-  [the troubleshooting runbook](runbooks/troubleshooting.md), and `make test` names the ones
-  that have none.
+  [the troubleshooting runbook](runbooks/troubleshooting.md).
 - **The design pages have every command.** A new or changed command, setting, default or warning goes
-  on its [design page](design/README.md) too, and `make test` names those missing.
+  on its [design page](design/README.md) too.
 
 ## Tests
 

@@ -29,6 +29,19 @@ func builtRelease(t *testing.T, version string) map[string][]byte {
 	return releaseWith(t, programs)
 }
 
+// readmeLine returns the first sh line of the README's section under heading.
+func readmeLine(t *testing.T, heading string) string {
+	t.Helper()
+	_, section, found := strings.Cut(text(t, "README.md"), "\n"+heading+"\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	_, block, inSh := strings.Cut(section, "```sh\n")
+	line, _, _ := strings.Cut(block, "\n")
+	if !found || !inSh || line == "" {
+		t.Fatalf("README.md has no line to paste under %q", heading)
+	}
+	return line
+}
+
 // pasteReadme pastes the README's line under heading, which must be the line for
 // that program's script, and returns what it printed.
 func pasteReadme(t *testing.T, m mac, heading, program, release string) string {

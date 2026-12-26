@@ -1,0 +1,52 @@
+name: docs
+
+# `foreman docs check` on every pull request, by the rules in .loremason.yaml: a
+# broken link, a diagram that doesn't render, or a command or flag that a page
+# names and no program has fails it. A change to the code alone can break a page
+# too, so nothing is skipped.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # This file is listed so that this job's cache has a name of its own.
+          cache-dependency-path: |
+            **/go.sum
+            .github/workflows/docs.yml
+      - name: install lychee, for the links
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz
+          echo "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  lychee-x86_64-unknown-linux-gnu.tar.gz" | sha256sum --check
+          tar -xzf lychee-x86_64-unknown-linux-gnu.tar.gz
+          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+      - name: install Vale, for the style warnings
+        run: go install github.com/vale-cli/vale/v3/cmd/vale@v3.33.1
+      # Chrome's sandbox doesn't start on GitHub's Ubuntu runners, so the mmdc
+      # first on the PATH runs the real one without it.
+      - name: install Mermaid's command, for the diagrams
+        run: |
+          npm install -g @mermaid-js/mermaid-cli@12.2.0
+          mkdir "$RUNNER_TEMP/mmdc"
+          echo '{"args": ["--no-sandbox"]}' > "$RUNNER_TEMP/mmdc/puppeteer.json"
+          printf '#!/bin/sh\nexec "%s" -p "%s" "$@"\n' "$(npm prefix -g)/bin/mmdc" "$RUNNER_TEMP/mmdc/puppeteer.json" > "$RUNNER_TEMP/mmdc/mmdc"
+          chmod +x "$RUNNER_TEMP/mmdc/mmdc"
+          echo "$RUNNER_TEMP/mmdc" >> "$GITHUB_PATH"
+      - name: install foreman
+        run: go install github.com/andycondon/loremason/cmd/foreman@d7a30f778892
+      - name: check the docs
+        run: foreman docs check

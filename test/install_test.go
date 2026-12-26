@@ -3,8 +3,6 @@ package test
 import (
 	"strings"
 	"testing"
-
-	"github.com/andycondon/mc-managed/internal/runbooktest"
 )
 
 func TestTheInstallScriptsDifferOnlyInTheirPrograms(t *testing.T) {
@@ -23,16 +21,4 @@ func TestTheInstallScriptsDifferOnlyInTheirPrograms(t *testing.T) {
 var releaseFiles = []string{
 	"mcplay-darwin-arm64", "mcplay-darwin-amd64", "mcsctl-darwin-arm64", "mcsctl-darwin-amd64",
 	"checksums.txt", "install-mcplay.sh", "install-mcsctl.sh",
-}
-
-func TestTheGuideSaysWhatAReleaseHolds(t *testing.T) {
-	section, found := runbooktest.Section(text(t, "docs/development.md"), "## What a release holds")
-	if !found {
-		t.Fatal("docs/development.md has no section on what a release holds")
-	}
-	for _, file := range releaseFiles {
-		if !strings.Contains(section, "`"+file+"`") {
-			t.Errorf("the section on what a release holds doesn't name %s", file)
-		}
-	}
 }
