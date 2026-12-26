@@ -32,6 +32,9 @@ NIGHT = dict(
     trunk="#5a4468", leaf="#2f7a64", new="#e8a33a", glass="#b9dcff", wood="#6b4a35", wood_ink="#fff3df",
     light="#fff0c2", store="#1f5b58", store_ink="#e2fff8")
 
+# How light or dark the streaks in the wood are.
+WOOD = (.88, .95, 1, 1, 1.06, 1.12)
+
 # Text, what is behind it.
 PAIRS = [(t, b) for t in ("ink", "soft", "go", "back") for b in ("sky0", "sky1", "card", "pill")]
 PAIRS += [("wood_ink", "wood"), ("store_ink", "store")]
@@ -194,13 +197,30 @@ def island(t, x, y, s, built=False):
     return o + "\n</g>\n"
 
 
+def foot(t):
+    """The wood under the glass: two planks, one on the other, in pixels of 6 with their grain running along them."""
+    cols, rows = 62, 8
+    o = '<g shape-rendering="crispEdges">'
+    for v in range(rows):
+        first = 1 if v in (0, rows - 1) else 0 # the corners are cut by a pixel
+        u = first
+        while u < cols - first:
+            run = min(3 + noise(u, v, 5) % 8, cols - first - u)
+            by = .74 if v == 3 else .84 if v == rows - 1 else WOOD[noise(u, v, 9) % len(WOOD)]
+            o += f'<rect x="{-186 + u * 6}" y="{132 + v * 5.75:g}" width="{run * 6}" height="6" fill="{shade(t["wood"], by)}"/>'
+            u += run
+        for joint in ((19, 47) if v < 3 else (9, 35) if 3 < v else ()): # where one board ends and the next starts
+            o += f'<rect x="{-186 + joint * 6}" y="{132 + v * 5.75:g}" width="6" height="6" fill="{shade(t["wood"], .74)}"/>'
+    return o + "</g>"
+
+
 def dome(t, x, y, s, label="", size=23):
     """The glass over an island at the same place, on a wooden foot that can have a label."""
     o = f'<g transform="translate({x} {y}) scale({s})">'
     o += f'<path d="M-166 134V-40A166 166 0 0 1 166 -40V134Z" fill="{t["glass"]}" fill-opacity=".10" stroke="{t["glass"]}" stroke-width="3.5"/>'
     o += '<path d="M-143 -52A146 146 0 0 1 -66 -168" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="7" stroke-linecap="round"/>'
     o += f'<circle cx="0" cy="-215" r="9" fill="{t["wood"]}"/>'
-    o += f'<rect x="-186" y="132" width="372" height="46" rx="12" fill="{t["wood"]}"/></g>\n'
+    o += foot(t) + "</g>\n"
     if label:
         o += text(x, y + 155 * s + size * .36, label, size, t["wood_ink"], 600, "middle")
     return o
@@ -285,6 +305,8 @@ def main():
     themes = {"light": DAY, "dark": NIGHT}
     faint = [f"{name}: {a} on {b} is {contrast(t[a], t[b]):.2f} to 1"
              for name, t in themes.items() for a, b in PAIRS if contrast(t[a], t[b]) < 4.5]
+    faint += [f"{name}: wood_ink on the lightest wood" for name, t in themes.items()
+              if contrast(t["wood_ink"], shade(t["wood"], max(WOOD))) < 4.5]
     if faint:
         sys.exit("Too little contrast:\n" + "\n".join(faint))
     IMAGES.mkdir(parents=True, exist_ok=True)
