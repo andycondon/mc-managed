@@ -44,6 +44,7 @@ func two() []wire.Snapshot {
 func TestProtectRefusesAndBacksNothingUp(t *testing.T) {
 	type given = func(*backup.Protection, *backuptest.World, *backuptest.Store)
 	newer := func(w *backuptest.World) { w.SavedBy = wire.GameVersion{Name: "26.4", DataVersion: 5100} }
+	const noWorld = "there is no world, and the server has had a release, so there should be one"
 	for name, tt := range map[string]struct {
 		given   given
 		failure wire.Failure
@@ -63,6 +64,23 @@ func TestProtectRefusesAndBacksNothingUp(t *testing.T) {
 			wire.FailureCutShort, "the last stop was cut short"},
 		"the world's version can't be read": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { w.SavedBy = wire.GameVersion{} },
 			wire.FailureUnknown, "it can't tell which Minecraft saved the world"},
+		"the last stop was cut short, and the world's version can't be read": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) {
+			w.Stop, w.SavedBy = wire.StopCut, wire.GameVersion{}
+		}, wire.FailureUnknown, "it can't tell which Minecraft saved the world"},
+		"an accepted cut-short stop, and the world's version can't be read": {func(p *backup.Protection, w *backuptest.World, _ *backuptest.Store) {
+			p.AcceptCutStop, w.Stop, w.SavedBy = true, wire.StopCut, wire.GameVersion{}
+		}, wire.FailureUnknown, "it can't tell which Minecraft saved the world"},
+		"the world is missing after a release": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { w.Missing = true },
+			wire.FailureNoWorld, noWorld},
+		"the world is missing, and the last stop was cut short": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) {
+			w.Missing, w.Stop = true, wire.StopCut
+		}, wire.FailureNoWorld, noWorld},
+		"the world is missing, and a cut-short stop is accepted": {func(p *backup.Protection, w *backuptest.World, _ *backuptest.Store) {
+			p.AcceptCutStop, w.Missing, w.Stop = true, true, wire.StopCut
+		}, wire.FailureNoWorld, noWorld},
+		"the world is missing, and the game has no log": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) {
+			w.Missing, w.Stop = true, ""
+		}, wire.FailureNoWorld, noWorld},
 		"the world is newer": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { newer(w) },
 			wire.FailureNewer, "the world is newer than the release: Minecraft 26.4 (data version 5100) saved it, and the release has 26.3 (data version 5000)"},
 		"an accepted cut-short stop, and the world is newer": {func(p *backup.Protection, w *backuptest.World, _ *backuptest.Store) {
@@ -78,6 +96,9 @@ func TestProtectRefusesAndBacksNothingUp(t *testing.T) {
 			var problem *backup.Problem
 			if !errors.As(err, &problem) || problem.Failure != tt.failure || !strings.HasPrefix(err.Error(), tt.says) {
 				t.Errorf("got %v (%+v), want a refusal, %s, that starts %q", err, problem, tt.failure, tt.says)
+			}
+			if tt.failure == wire.FailureNoWorld && !errors.Is(err, backup.ErrNoWorld) {
+				t.Errorf("got %v, want ErrNoWorld in it", err)
 			}
 			if done != (backup.Protected{}) || len(store.Saved) != 0 || !reflect.DeepEqual(store.Backups, two()) {
 				t.Errorf("it went on: got %+v, and the backups %+v", done, store.Backups)
@@ -102,7 +123,7 @@ func TestAnAcceptedCutStopTakesNoBackup(t *testing.T) {
 	}
 }
 
-func TestNoWorldIsNothingToBackUp(t *testing.T) {
+func TestNoWorldBeforeTheFirstReleaseIsNothingToBackUp(t *testing.T) {
 	for name, stop := range map[string]wire.StopKind{
 		"the game never ran":          "",
 		"the last stop was clean":     wire.StopClean,
@@ -110,7 +131,7 @@ func TestNoWorldIsNothingToBackUp(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			job, world, store := protection()
-			world.Missing, world.Stop = true, stop
+			job.Maker.Release, world.Missing, world.Stop = "", true, stop
 			done, err := job.Run(t.Context())
 			if err != nil || done.None == "" || done.Saved != (backup.Saved{}) || len(store.Backups) != 0 || world.Locked {
 				t.Errorf("got %+v, %v, the backups %+v and the lock taken: %t, want no backup, and why", done, err, store.Backups, world.Locked)
@@ -191,84 +212,31 @@ func TestAFailureToProtectKeepsTheBackupsID(t *testing.T) {
 	}
 }
 
+// What ends a protection is internal/protection's to prove. Here the settings aren't
+// the defaults, so that each of them, and the day, has to reach it.
 func TestAProtectedBackupLosesItsProtection(t *testing.T) {
-	ago := func(days int) time.Time { return today.AddDate(0, 0, -days) }
-	// on is a backup made and protected that many days ago.
+	routine, _, store := night()
+	routine.Retention.KeepReleases, routine.Retention.ProtectFor = 5, 10*24*time.Hour
 	on := func(id, release string, days int) wire.Snapshot {
 		one := kept(id, release, true)
-		one.Time, one.ProtectedOn = ago(days), ago(days)
+		one.ProtectedOn = today.AddDate(0, 0, -days)
 		return one
 	}
-	// late is a backup protected some time after it was made.
-	late := func(id, release string, made, protected int) wire.Snapshot {
-		one := on(id, release, protected)
-		one.Time = ago(made)
-		return one
+	// "one" has had its time. "two" is a fourth release, which stays.
+	store.Backups = []wire.Snapshot{on("a", "one", 11), on("b", "two", 4), on("c", "three", 3), on("d", "four", 2), on("e", "five", 1)}
+	if _, err := routine.Run(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	for name, test := range map[string]struct {
-		releases int           // MCS_KEEP_RELEASES, when the owner sets it
-		keepFor  time.Duration // MCS_PROTECT_FOR, when the owner sets it
-		backups  []wire.Snapshot
-		want     []string // the releases of the backups still protected, the oldest first
-	}{
-		"a fourth release": {
-			backups: []wire.Snapshot{on("a", "one", 20), on("b", "two", 15), on("c", "three", 10), on("d", "four", 1)},
-			want:    []string{"two", "three", "four"},
-		},
-		"one older than 30 days": {
-			backups: []wire.Snapshot{on("a", "one", 31), on("b", "two", 5)},
-			want:    []string{"two"},
-		},
-		"one of exactly 30 days": {
-			backups: []wire.Snapshot{on("a", "one", 30), on("b", "two", 5)},
-			want:    []string{"one", "two"},
-		},
-		"the newest never runs out": {
-			backups: []wire.Snapshot{on("a", "one", 90)},
-			want:    []string{"one"},
-		},
-		"the owner sets other numbers": {
-			releases: 2, keepFor: 10 * 24 * time.Hour,
-			backups: []wire.Snapshot{on("a", "one", 12), on("b", "two", 5), on("c", "three", 1)},
-			want:    []string{"two", "three"},
-		},
-		"two of one release": {
-			backups: []wire.Snapshot{on("a", "one", 20), on("b", "two", 15), on("c", "three", 10), on("d", "three", 1)},
-			want:    []string{"one", "two", "three"},
-		},
-		"the days count from the release, not from the backup": {
-			backups: []wire.Snapshot{late("a", "one", 45, 5), on("b", "two", 1)},
-			want:    []string{"one", "two"},
-		},
-		"the newest is the one protected last": {
-			backups: []wire.Snapshot{late("a", "one", 60, 35), late("b", "two", 41, 40)},
-			want:    []string{"one"},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			routine, _, store := night()
-			if test.releases != 0 {
-				routine.Retention.KeepReleases = test.releases
-			}
-			if test.keepFor != 0 {
-				routine.Retention.ProtectFor = test.keepFor
-			}
-			store.Backups = slices.Clone(test.backups)
-			if _, err := routine.Run(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			var got []string
-			for _, one := range store.Backups {
-				if one.Protected {
-					got = append(got, one.Release)
-				}
-			}
-			if !slices.Equal(got, test.want) {
-				t.Errorf("the protected releases are %q, want %q", got, test.want)
-			}
-			if want := len(test.backups) + 1; len(store.Backups) != want { // the night's own too
-				t.Errorf("the store has %d backups, want %d", len(store.Backups), want)
-			}
-		})
+	var got []string
+	for _, one := range store.Backups {
+		if one.Protected {
+			got = append(got, one.Release)
+		}
+	}
+	if want := []string{"two", "three", "four", "five"}; !slices.Equal(got, want) {
+		t.Errorf("the protected releases are %q, want %q", got, want)
+	}
+	if len(store.Backups) != 6 { // the night's own too
+		t.Errorf("the store has %d backups, want 6", len(store.Backups))
 	}
 }

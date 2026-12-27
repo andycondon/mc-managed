@@ -13,7 +13,7 @@ import "time"
 
 // The format each message is written in, and the newest its reader knows.
 const (
-	StatusFormat = 1
+	StatusFormat = 2
 	CopiedFormat = 1
 )
 
@@ -114,6 +114,7 @@ const (
 	FailureCutShort      Failure = "cut-short"       // the last stop didn't end in a clean save
 	FailureUnknown       Failure = "unknown"         // the world's version can't be read or isn't known
 	FailureNewer         Failure = "newer"           // a newer Minecraft saved the world
+	FailureNoWorld       Failure = "no-world"        // there is no world, though the server has had a release
 	FailureNothingToUndo Failure = "nothing-to-undo" // the release to go back to has no protected backup
 	FailureOutOfRoom     Failure = "out-of-room"     // it would leave too little free disk
 	FailureDamaged       Failure = "damaged"         // the store is damaged

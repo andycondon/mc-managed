@@ -16,17 +16,26 @@ const (
 	ExitInUse   = 11
 )
 
-// The tags of a protected backup, in the host's store and in the offsite one.
+// The tags of a backup, in the host's store and in the offsite one: the release it was
+// last played on, and those of a protected one.
 const (
+	Release     = "release="      // the release it was last played on follows, when it has one
 	Protected   = "protected"     // no trim removes a backup with this one
 	ProtectedOn = "protected-on=" // the day it was protected follows, as in 2026-12-22
 )
 
 // Trim returns the arguments of restic forget that trim a store to these counts and
-// remove no protected backup. The counts are for the whole store, whatever folder each
-// backup is of.
+// remove no protected backup.
 func Trim(daily, weekly, monthly int) []string {
-	return []string{"--prune", "--group-by=", "--keep-tag=" + Protected,
+	args := append([]string{"--prune"}, Counts(daily, weekly, monthly)...)
+	return append(args, "--keep-tag="+Protected)
+}
+
+// Counts returns the arguments of restic forget that keep backups by these counts. The
+// counts are for the whole store, whatever folder each backup is of, so they group
+// nothing. It saves no protected backup: Trim adds the tag that does.
+func Counts(daily, weekly, monthly int) []string {
+	return []string{"--group-by=",
 		fmt.Sprintf("--keep-daily=%d", daily),
 		fmt.Sprintf("--keep-weekly=%d", weekly),
 		fmt.Sprintf("--keep-monthly=%d", monthly)}

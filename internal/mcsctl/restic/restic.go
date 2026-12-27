@@ -96,6 +96,9 @@ func (s Store) Backups(ctx context.Context) ([]offsite.Backup, error) {
 			b.Origin = one.ID
 		}
 		for _, tag := range one.Tags {
+			if release, ok := strings.CutPrefix(tag, resticcli.Release); ok {
+				b.Release = release
+			}
 			if tag == resticcli.Protected || strings.HasPrefix(tag, resticcli.ProtectedOn) {
 				b.Protection = append(b.Protection, tag)
 			}
@@ -145,6 +148,45 @@ func (s Offsite) Protect(ctx context.Context, id string, add, remove []string) e
 func (s Offsite) Trim(ctx context.Context, keep offsite.Retention) error {
 	_, err := s.restic(ctx, append([]string{"forget", "--quiet", "--retry-lock=" + lockWait}, resticcli.Trim(keep.Daily, keep.Weekly, keep.Monthly)...)...)
 	return err
+}
+
+// KeptByCounts is offsite.Offsite's. restic decides, by a dry run of a trim that keeps no
+// backup for its tags.
+func (s Offsite) KeptByCounts(ctx context.Context, keep offsite.Retention) ([]string, error) {
+	// forget allows --no-lock only in a dry run.
+	got, err := s.restic(ctx, append([]string{"forget", "--dry-run", "--no-lock"}, resticcli.Counts(keep.Daily, keep.Weekly, keep.Monthly)...)...)
+	if err != nil {
+		return nil, err
+	}
+	// restic prints nothing at all for a store that has no backup.
+	if len(bytes.TrimSpace(got)) == 0 {
+		if all, err := s.Backups(ctx); err == nil && len(all) == 0 {
+			return nil, nil
+		}
+	}
+	unreadable := errors.New("the backups that restic forget would keep can't be read")
+	var groups []struct {
+		Keep []struct {
+			ID string `json:"id"`
+		} `json:"keep"`
+	}
+	if err := json.Unmarshal(got, &groups); err != nil {
+		return nil, unreadable
+	}
+	var ids []string
+	for _, group := range groups {
+		for _, one := range group.Keep {
+			if one.ID == "" {
+				return nil, unreadable
+			}
+			ids = append(ids, one.ID)
+		}
+	}
+	// restic refuses to remove every backup, so an answer that keeps none is not one.
+	if len(ids) == 0 {
+		return nil, unreadable
+	}
+	return ids, nil
 }
 
 // Check is offsite.Offsite's.

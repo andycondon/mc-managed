@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -95,5 +97,53 @@ func TestProtectAcceptedCutShortStopTakesNoBackup(t *testing.T) {
 	}
 	if want := []string{"cat"}; !slices.Equal(restic.ran, want) {
 		t.Errorf("restic ran %q, want %q", restic.ran, want)
+	}
+}
+
+// missing is stopped for a server that has had a release, with nothing at all in the
+// data folder.
+func missing(t *testing.T, runner run.Runner) outside {
+	t.Helper()
+	out := stopped(t, runner, protectSettings)
+	out.data = t.TempDir()
+	return out
+}
+
+func TestProtectRefusesAMissingWorldAfterTheFirstRelease(t *testing.T) {
+	restic := &fakeRestic{}
+	out := missing(t, restic)
+	code, stdout, stderr := protect(out)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "there is no world in ") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 saying there is no world", code, stdout, stderr)
+	}
+	if want := []string{"cat"}; !slices.Equal(restic.ran, want) {
+		t.Errorf("restic ran %q, want %q", restic.ran, want)
+	}
+	last, err := runs.In(out.data).Last()
+	if want := (wire.Run{For: protectSettings["MCS_NEXT_RELEASE"], At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureNoWorld}); err != nil || last[wire.RunProtect] != want {
+		t.Errorf("recorded %+v, %v, want %+v", last[wire.RunProtect], err, want)
+	}
+}
+
+// The bare mount point of a disk that isn't mounted is root's, so the run can't be
+// recorded there. A link that leads nowhere stops root too: it reads as no record, and
+// can't be written through.
+func TestAMissingWorldIsToldWithoutARecord(t *testing.T) {
+	out := missing(t, &fakeRestic{})
+	out.exchange = t.TempDir()
+	out.ping = func(context.Context) error { return errors.New("no game is running") }
+	if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), filepath.Join(out.data, "mcs")); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := protect(out)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "there is no world in ") || !strings.Contains(stderr, "couldn't be recorded") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 saying there is no world and the run isn't recorded", code, stdout, stderr)
+	}
+	if code, _, stderr := report(out); code != 0 || stderr != "" {
+		t.Fatalf("status: exit %d, stderr %q", code, stderr)
+	}
+	got := readReport(t, out)
+	if run, ran := got.LastRun[wire.RunProtect]; got.World.Version != nil || ran {
+		t.Errorf("got the version %+v and the protect run %+v, want neither", got.World.Version, run)
 	}
 }

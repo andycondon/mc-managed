@@ -5,16 +5,30 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"time"
 
 	"github.com/andycondon/mc-managed/internal/cli"
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
 // logLimit is how big the log of the hourly runs may get, in bytes.
 const logLimit = 1_000_000
+
+// lastTrim is when the host's backup job, which trims its store, last ended well by
+// the report, or zero when that isn't known.
+func lastTrim(now report.Report) time.Time {
+	if now.Guard == nil {
+		return time.Time{}
+	}
+	if last := now.Guard.LastRun[wire.RunBackup]; last.Outcome == wire.OutcomeDone {
+		return last.At
+	}
+	return time.Time{}
+}
 
 // watchCommand updates mcsctl, then makes an offsite copy when one is due, and tells the
 // host. A copy that has to wait for the next run is no failure. Each run cuts the log
@@ -24,7 +38,8 @@ func watchCommand(out outside) *cli.Command {
 	configured := needsOwner(out.places, func(*flag.FlagSet) configuredAction {
 		return func(env *cli.Env, _ []string, c config.Config, places files.Places) error {
 			ctx := context.Background()
-			if _, err := reachedReport(ctx, env, out, c, places); err != nil {
+			now, err := reachedReport(ctx, env, out, c, places)
+			if err != nil {
 				return err
 			}
 			key, err := readAPIKey(places.APIKey)
@@ -35,7 +50,7 @@ func watchCommand(out outside) *cli.Command {
 			if err != nil {
 				return fmt.Errorf("the offsite copy failed: %w", err)
 			}
-			copier := offsite.Copier{Stores: out.stores(c, from.Folder), From: from, OffsiteID: c.OffsiteStoreID}
+			copier := offsite.Copier{Stores: out.stores(c, from.Folder), From: from, OffsiteID: c.OffsiteStoreID, LastTrim: lastTrim(now)}
 			due, newest, err := copier.Due(ctx, out.now(), c.CopyInterval)
 			if err != nil {
 				return fmt.Errorf("the offsite copy failed: %w", err)
@@ -55,6 +70,10 @@ func watchCommand(out outside) *cli.Command {
 				return fmt.Errorf("the offsite copy failed: %w", err)
 			}
 			fmt.Fprintf(env.Stdout, "The offsite copy is made, with %d more in the offsite store. The newest backup there was made at %s.\n", made.Added, when(made.Newest, out.zone))
+			// Before the host is told, so that it shows even when that fails.
+			if made.Lost != 0 {
+				env.Warnf("nothing was taken away from the offsite store since the host's store has lost %d of the backups that should still be in it", made.Lost)
+			}
 
 			// In the owner's time zone, since the join message shows the date as it is written.
 			err = out.host(c, key).RecordCopy(ctx, wire.Copied{At: out.now().In(out.zone), BackupAt: made.Newest})

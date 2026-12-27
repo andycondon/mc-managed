@@ -98,6 +98,8 @@ This layer is kept tight: it decides nothing about releases, undos or warnings, 
 **When it can't go on,** `mcsctl` says why and commits the hold's lifting, so the current release comes back. The game stays held only when:
 
 - an `undo` failed partway, left no record of how it went, didn't start again after it may have run, or is recorded as done but Doco-CD says its job failed
+- a `protect` refused because there is no world (`no-world`) or because it can't tell which Minecraft saved it (`unknown`), also when that was an earlier attempt's and the hold isn't applied in time, or the job then doesn't start or leaves no record. The message then says to put a missing world back before the game starts, and to look at an unreadable one first
+- a `protect` left no record and the report has no world version, as when the world's disk isn't mounted and `mcs-guard` can't write its record there. The message then says to put the world back, or look at it, first
 - `mcsctl` was stopped, or lost contact with the host three tries in a row, before it knew the result
 - an earlier undo already changed the world, and this attempt can't go on
 - an `undo` was done but its pins couldn't be committed
@@ -158,7 +160,7 @@ classDiagram
 7. Runs the `protect` job (see [Running a job](#running-a-job)).
 8. Commits and pushes the new pins, and the [versions line](host.md#the-release) of the server's description, with the hold lifted, in one commit, and waits until the game is `Up`.
 
-After a cut-short stop, `protect` refuses and the old release comes back. If the game then runs well, its next stop is clean, and running the release again works. A game that keeps crashing never stops cleanly, so `--accept-cut-stop` is how a fix reaches it. That release takes no backup. `mcsctl` says so when it asks the owner's yes, and names the backup an undo would use.
+After a cut-short stop over a world that can be read, `protect` refuses and the old release comes back. If the game then runs well, its next stop is clean, and running the release again works. A game that keeps crashing never stops cleanly, so `--accept-cut-stop` is how a fix reaches it. That release takes no backup. `mcsctl` says so when it asks the owner's yes, and names the backup an undo would use.
 
 ## Undo
 
@@ -182,6 +184,7 @@ classDiagram
         +Stores: Stores
         +From: HostStore
         +OffsiteID: string
+        +LastTrim: Time
     }
     class Stores {
         +Host: Store
@@ -192,6 +195,8 @@ classDiagram
         +Folder: string
         +ID: string
         +Keep: Retention
+        +KeepReleases: int
+        +ProtectFor: Duration
     }
     class Retention {
         +Daily: int
@@ -203,13 +208,15 @@ classDiagram
     HostStore --> Retention
 ```
 
-The host's store is read over ssh. Its folder, ID and daily, weekly and monthly counts come from the `backup` job in the infra repo's compose file. The offsite store is any location restic accepts, such as a folder synced to a cloud drive. **Its location and expected ID are set in `mcsctl`'s config, as `offsite-store` and `offsite-store-id`. A missing store, or one with another ID, is an error; `mcsctl` never makes a new one in its place.**
+The host's store is read over ssh. Its folder, ID, daily, weekly and monthly counts, `MCS_KEEP_RELEASES` and `MCS_PROTECT_FOR` come from the `backup` job in the infra repo's compose file. The offsite store is any location restic accepts, such as a folder synced to a cloud drive. **Its location and expected ID are set in `mcsctl`'s config, as `offsite-store` and `offsite-store-id`. A missing store, or one with another ID, is an error; `mcsctl` never makes a new one in its place.**
 
 A copy is due when the newest backup in the offsite store is older than `copy-interval`, or there is none. Then `watch`:
 
 1. Copies every backup the offsite store lacks, tags included, so protected backups always arrive.
-2. Sets the `protected` tags there to match the host's, trims the store with the same counts as the host's, and checks it.
+2. Sets the `protected` tags there to match the host's, trims the store with the same counts as the host's, and checks it. When the host's store has [lost backups](../runbooks/troubleshooting.md#the-hosts-store-has-lost-backups), it takes no tag off and trims nothing: it only gives the host's tags to backups that have none, and checks the store.
 3. Writes the record of the copy to the exchange folder and runs the `record-copy` job, so players see the new date at once. The copy counts even if the job can't run; players then see the date after the next backup.
+
+A backup that was in the offsite store and is gone from the host's is lost when restic's own dry run of the counts, over all known backups, still keeps it. A protected one is also lost when the host's [rule for ending protection](mcs-guard.md#before-a-release), as of its last trim, wouldn't have ended its protection. The time of a protection is judged as of the last backup job that ended well, and none has run out when the last job didn't end well or isn't known.
 
 A copy that meets a store in use waits for the next run. So does one that needs more room than a local offsite folder has free. The newest copy's time is read from the offsite store, not saved.
 

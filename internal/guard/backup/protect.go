@@ -1,14 +1,12 @@
 package backup
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"time"
 
-	"github.com/andycondon/mc-managed/internal/guard/settings"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -31,6 +29,15 @@ type Protected struct {
 // Run checks the world against the next release and makes its backup the protected one
 // of the release it was last played on, and the only one. The backup it returns after a
 // failure has the last ID known. A stop that was cut short never adds a backup.
+//
+// A missing world is right only on the server's first release, which it knows by the
+// server's pins naming no release yet (Maker.Release). After that one it is refused,
+// whatever the last stop: the game would make a new world in the old one's place.
+//
+// A missing world, or one whose version can't be read, is refused for that, before a
+// cut-short stop and whether or not one is accepted: mcsctl keeps the game held for
+// those reasons, so a crash that also lost or damaged the world mustn't be reported as
+// just a cut-short stop.
 func (p Protection) Run(ctx context.Context) (Protected, error) {
 	if p.NextRelease == "" {
 		return Protected{}, refuse(wire.FailureNotAsked, "nothing was asked for: no next release is set")
@@ -40,14 +47,17 @@ func (p Protection) Run(ctx context.Context) (Protected, error) {
 		return Protected{}, err
 	}
 	defer unlock()
-	version, err := p.Maker.version()
+	// Not Maker.version: a refusal over a missing world has the World's own words.
+	version, err := p.Maker.World.Version()
 	switch {
-	case errors.Is(err, ErrNoWorld):
+	case errors.Is(err, ErrNoWorld) && p.Maker.Release == "":
 		return Protected{None: "there is no world yet"}, nil
+	case errors.Is(err, ErrNoWorld):
+		return Protected{}, refuse(wire.FailureNoWorld, "%w, and the server has had a release, so there should be one", err)
+	case err != nil:
+		return Protected{}, unreadable(err)
 	case stop != wire.StopClean && !p.AcceptCutStop:
 		return Protected{}, cutShort()
-	case err != nil:
-		return Protected{}, err
 	case version.DataVersion > p.Next.DataVersion:
 		return Protected{}, refuse(wire.FailureNewer, "the world is newer than the release: Minecraft %s (data version %d) saved it, and the release has %s (data version %d)",
 			version.Name, version.DataVersion, p.Next.Name, p.Next.DataVersion)
@@ -89,33 +99,4 @@ func (p Protection) backUp(ctx context.Context, version wire.GameVersion) (Saved
 		return b.ID == held || !b.Protected || b.Release != kept.Release
 	})
 	return saved, p.Maker.Store.Unprotect(ctx, others...)
-}
-
-// lapsed returns the protected backups in all whose protection ends today. The one
-// protected last always stays. Of the others, one stays only as the latest of its
-// release, among the keep.KeepReleases latest releases, and for keep.ProtectFor from
-// the day it was protected.
-func lapsed(all []wire.Snapshot, keep settings.Retention, today time.Time) []wire.Snapshot {
-	var protected []wire.Snapshot
-	for _, one := range all {
-		if one.Protected {
-			protected = append(protected, one)
-		}
-	}
-	slices.SortStableFunc(protected, func(a, b wire.Snapshot) int {
-		return cmp.Or(b.ProtectedOn.Compare(a.ProtectedOn), b.Time.Compare(a.Time))
-	})
-	// ProtectedOn is a day at 00:00 UTC, so today is too: days are compared, not hours.
-	year, month, day := today.Date()
-	date := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-	var ended []wire.Snapshot
-	stays := map[string]bool{} // the releases that have a backup that stays
-	for i, one := range protected {
-		if i > 0 && (stays[one.Release] || len(stays) >= keep.KeepReleases || date.Sub(one.ProtectedOn) > keep.ProtectFor) {
-			ended = append(ended, one)
-			continue
-		}
-		stays[one.Release] = true
-	}
-	return ended
 }

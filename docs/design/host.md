@@ -131,7 +131,7 @@ Settings are environment variables on the service they change. The one exception
 | `MCS_MIN_FREE_DISK` | `backup`, `protect`, `undo`, `restore` | none; has to be set | the free disk a job needs, as a number above 0 and `M`, `G` or `T`, such as `500M` or `20G` |
 | `MCS_WARN_IF_NO_BACKUP_FOR` | `backup`, `status` | none; has to be set | how old the newest backup may get before a warning: a length such as `30d` or `36h`, 1 hour or more |
 | `MCS_WARN_IF_NO_COPY_FOR` | `backup`, `status`, `record-copy` | none; has to be set | how old the newest offsite copy may get before a warning: a length such as `72h`, 1 hour or more |
-| `MCS_RELEASE` | all | none; optional | the running release's ID: letters, digits, `.`, `_` and `-`, with a letter or digit first |
+| `MCS_RELEASE` | all | none; optional | the running release's ID: letters, digits, `.`, `_` and `-`, with a letter or digit first. It is empty until the server's first release, and while it is empty, `protect` takes a missing world as a new server's |
 | `MCS_DATA_VERSION` | all | none; optional | the world format the release writes: Minecraft's data version, a positive whole number such as `4671` |
 | `MCS_KEEP_DAILY` | `backup` | none; has to be set | how many daily backups to keep: a whole number from 1 to 65535 |
 | `MCS_KEEP_WEEKLY` | `backup` | none; has to be set | how many weekly backups to keep: a whole number from 0 to 65535 |

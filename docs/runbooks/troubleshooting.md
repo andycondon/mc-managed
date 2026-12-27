@@ -236,20 +236,24 @@ it has an array of less than nothing
 
 **Means:** The world's `level.dat` is missing or can't be understood.
 
-**Do:** Check `<world>/level.dat`. If it is damaged, restore the world from a backup: see
-[restore.md](restore.md).
+**Do:** After a release, the game stays held. Look at the world before the game starts on it: see
+[stuck-hold.md](stuck-hold.md#look-at-the-world-first). Otherwise check `<world>/level.dat`. If it is
+damaged, restore the world from a backup: see [restore.md](restore.md).
 
 ### There is no world
 
 ```text
 there is no world
+there is no world in …, and the server has had a release, so there should be one
 there is no world in … to put the join message in
 ```
 
-**Means:** The world's folder is empty or not there.
+**Means:** The world's folder is not there, is empty, or holds only the join message's datapack and
+the lock file.
 
-**Do:** On a new server, start the game once. Otherwise check the folder the job is given, and
-see [restore.md](restore.md).
+**Do:** On a server that has never had a world, start the game once. After a refused release, don't
+start the game: see [stuck-hold.md](stuck-hold.md#look-at-the-world-first) first. Otherwise check the
+folder the job is given, and see [restore.md](restore.md).
 
 ### A newer Minecraft saved the world (`newer`)
 
@@ -518,6 +522,9 @@ nothing was committed, and the game isn't held
 ```text
 `…` is unfinished and has the game held, so nothing was changed: run it again to finish it
 The game stays held. Run `…` again to finish it
+The game stays held. Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run `…` again to finish it
+The game stays held. Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `…` again to finish it
+The game stays held. Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `…` again to finish it
 The game stays held. If this release can't go ahead any more, set the game's replicas back to 1 in the infra repo, and commit and push that: the current release then comes back
 The game stays held. Once they are in that history, run `mcsctl undo …` again to finish it
 An earlier undo has already changed the world, so the current release must not start on it
@@ -525,7 +532,7 @@ An earlier undo has already changed the world, so the current release must not s
 
 **Means:** The game is stopped on purpose until the named command ends well.
 
-**Do:** Put the cause right and run the same command again: see [stuck-hold.md](stuck-hold.md), which also says how to lift the hold by hand. Do that only for a release that can't be finished, or for an undo that was refused. Never lift it by hand after an undo that failed part way, whose result isn't known, that didn't start again, that is done but couldn't be committed, or with "An earlier undo has already changed the world", nor for a refused undo when an earlier run of it ended in one of these ways.
+**Do:** Put the cause right and run the same command again: see [stuck-hold.md](stuck-hold.md), which also says how to lift the hold by hand. Do that only for a release that can't be finished, or for an undo that was refused. Never lift it by hand after an undo that failed part way, whose result isn't known, that didn't start again, that is done but couldn't be committed, or with "An earlier undo has already changed the world", nor for a refused undo when an earlier run of it ended in one of these ways. When the message says to look at the world, or to put it back, [do that first](stuck-hold.md#look-at-the-world-first), and lift the hold only once a good world is in place.
 
 ### The hold may or may not be in place
 
@@ -548,6 +555,7 @@ it isn't known how … went
 didn't start
 didn't start again
 left no record of how it went: Doco-CD's log there may say why
+left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why
 ran for an earlier attempt
 is done, but Doco-CD there says that the job failed: its log says why
 mcsctl was stopped before the job was done
@@ -556,7 +564,7 @@ mcsctl was stopped
 
 **Means:** The job didn't start, failed after it ran, or its result isn't known.
 
-**Do:** Read Doco-CD's log on the host, check `mcsctl status`, and run the same command again. After an undo, don't lift the hold by hand: see [stuck-hold.md](stuck-hold.md).
+**Do:** Read Doco-CD's log on the host, check `mcsctl status`, and run the same command again. After "there is no world, or it can't be read", the world has to be back before that, unless the server has never had one: see [stuck-hold.md](stuck-hold.md#look-at-the-world-first). After an undo, don't lift the hold by hand: see [stuck-hold.md](stuck-hold.md).
 
 ### A step was done, and what follows it failed
 
@@ -661,6 +669,7 @@ MODRINTH_PROJECTS in the game's compose file in the infra repo has …: write ea
 the … service in the game's compose file in the infra repo has to mount the store at … from a folder on the host, written as its full path
 the … service in the game's compose file in the infra repo doesn't set MCS_STORE_ID
 of the … service in the game's compose file in the infra repo is …: use a whole number from … to
+of the … service in the game's compose file in the infra repo is …: use a length of time of 1d or more
 mcsctl can't hold the game: write `replicas: 1` in the game's own deploy section, in its compose file in the infra repo
 mcsctl can't lift the hold in the game's compose file in the infra repo: write the game's replicas in its own deploy section
 the … service in the game's compose file in the infra repo has no … of its own: write `…: ""` in its environment section
@@ -988,14 +997,17 @@ then launch again. Install Prism Launcher when it can't be opened.
 ```text
 the offsite copy failed
 the offsite store has every backup, but it isn't trimmed and checked
+the backups that restic forget would keep can't be read
 the host's store has no backup to copy
 is missing: check
 isn't the expected one: its ID is …, and … is
 ```
 
-**Means:** The message says which store is at fault and how far the copy got.
+**Means:** The message says which store is at fault and how far the copy got. When it ends in `the backups that restic forget would keep can't be read`, the backups were copied, but restic's answer about the offsite store wasn't in the form `mcsctl` expects. `mcsctl` then can't tell whether the host's store has lost backups, so it took nothing away from the offsite store, and didn't check it.
 
 **Do:** Check that the store named is there and reachable, and the `offsite-store` and `offsite-store-id` settings. With no backup on the host, run `mcsctl backup` first.
+
+When restic's answer can't be read, the next copy that is due tries again. If that one says the same, compare `restic version` on the Mac that makes the copies with the version `mcsctl` is tested with, in [tools/restic/go.mod](../../tools/restic/go.mod): another version may answer differently. Until it is put right, run `restic -r <offsite-store> --insecure-no-password check` yourself to look for damage.
 
 ### The copy has to wait
 
@@ -1008,6 +1020,25 @@ the offsite store's disk has … GB free, and the copy needs … GB
 **Means:** Another job holds a store, or the offsite disk has too little room.
 
 **Do:** Nothing for a store in use: the next run tries again. For a full disk, free space on it.
+
+### The host's store has lost backups
+
+```text
+nothing was taken away from the offsite store since the host's store has lost … of the backups that should still be in it
+nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed
+```
+
+**Means:** Backups that should still be in the host's store are gone from it. Nothing was taken away from the offsite store. With the first message, it still has all it had, and got what is new. With the second, something also went wrong with the offsite store, which may itself be damaged.
+
+Both messages show only in the output of `mcsctl watch`, which for the hourly run is `~/Library/Application Support/mcsctl/watch.log`. `mcsctl status` and the join message don't show them. After the first message the copy counts as made, so no warning that it is too old follows either. To look for them, run this on the Mac that makes the copies. The log itself shows when one was written, since each run there starts with a line that has its date:
+
+```sh
+grep 'store has lost' ~/Library/Application\ Support/mcsctl/watch.log
+```
+
+**Do:** Find out what happened to the host's store before anything else. Each copy goes on like this until the lost backups are back, or are so old that the host would have trimmed them by now. From then on the copies trim them offsite too, so bring back whatever you want from them before that. Raising a count or the length of a protection can bring the warning on for a while with nothing lost. So can a backup job that failed or was refused, since `mcsctl` then can't tell when the host last trimmed its store: if nothing was lost, a good `mcsctl backup` clears it at the next copy.
+
+With the second message, the end of it says what failed. Run `restic -r <offsite-store> --insecure-no-password check` to see whether the offsite store is damaged, and when it is, keep both stores as they are until you know what each still has.
 
 ### The copy is made, but the host doesn't show its date
 

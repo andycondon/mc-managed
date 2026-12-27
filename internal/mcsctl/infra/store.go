@@ -1,16 +1,20 @@
 package infra
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/andycondon/mc-managed/internal/duration"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/protection"
 )
 
 // The backup job's service in the compose file, and the folder in its container that the
@@ -64,20 +68,27 @@ func hostStore(compose []byte) (offsite.HostStore, error) {
 	}
 	for _, count := range []struct {
 		setting string
+		unset   string // the value when it isn't set, or ""
 		least   int
 		to      *int
 	}{
-		{"MCS_KEEP_DAILY", 1, &store.Keep.Daily},
-		{"MCS_KEEP_WEEKLY", 0, &store.Keep.Weekly},
-		{"MCS_KEEP_MONTHLY", 0, &store.Keep.Monthly},
+		{"MCS_KEEP_DAILY", "", 1, &store.Keep.Daily},
+		{"MCS_KEEP_WEEKLY", "", 0, &store.Keep.Weekly},
+		{"MCS_KEEP_MONTHLY", "", 0, &store.Keep.Monthly},
+		{"MCS_KEEP_RELEASES", protection.DefaultKeepReleases, 1, &store.KeepReleases},
 	} {
 		// These are mcs-guard's own limits. restic takes -1 as all of them.
-		value := read(count.setting)
+		value := cmp.Or(read(count.setting), count.unset)
 		n, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || int(n) < count.least {
 			return offsite.HostStore{}, fmt.Errorf("%s of the %s service in the game's compose file in the infra repo is %q: use a whole number from %d to %d", count.setting, backupJob, value, count.least, math.MaxUint16)
 		}
 		*count.to = int(n)
+	}
+	// This is mcs-guard's own limit too.
+	value := cmp.Or(read("MCS_PROTECT_FOR"), protection.DefaultProtectFor)
+	if store.ProtectFor, err = duration.Parse(value); err != nil || store.ProtectFor < 24*time.Hour {
+		return offsite.HostStore{}, fmt.Errorf("MCS_PROTECT_FOR of the %s service in the game's compose file in the infra repo is %q: use a length of time of 1d or more, written like 30d or 36h", backupJob, value)
 	}
 	return store, nil
 }

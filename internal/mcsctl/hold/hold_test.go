@@ -147,33 +147,41 @@ func TestAJobThatDoesNotSucceed(t *testing.T) {
 	releaseAgain := release
 	releaseAgain.Resumed = true
 	notStarted := jobtest.Host{Err: errors.New("no such job")}
-	noRecord := func(succeeded bool) jobtest.Host {
-		return jobtest.Host{Ended: job.Ended{Succeeded: succeeded, Started: time.Now()}}
+	noRecord := func(succeeded bool, world *wire.GameVersion) jobtest.Host {
+		return jobtest.Host{Ended: job.Ended{Succeeded: succeeded, Started: time.Now(), Status: wire.Status{World: wire.World{Version: world}}}}
 	}
+	world := &wire.GameVersion{Name: "1.21.11"}
+	const noWorld = "left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why"
 	for name, tt := range map[string]struct {
 		work hold.Work
 		ends jobtest.Host
 		held bool
 		want string
 	}{
-		"release: the world is newer":            {release, refused(wire.RunProtect, "new", wire.FailureNewer), false, "the protected backup on Block Party refused: a newer Minecraft saved the world"},
-		"release: the last stop was cut short":   {release, refused(wire.RunProtect, "new", wire.FailureCutShort), false, "refused: the game's last stop was cut short"},
-		"release: it refuses with no name":       {release, refused(wire.RunProtect, "", wire.FailureNoStore), false, "refused: the backup store is missing"},
-		"release: it fails while backing up":     {release, failed(wire.RunProtect, "new", wire.FailureOther), false, "the protected backup on Block Party failed: the job's log there says why"},
-		"release: done, but the job failed":      {release, over(wire.RunProtect, false, wire.Run{For: "new", Outcome: wire.OutcomeDone}), false, "is done, but Doco-CD there says that the job failed"},
-		"release: it left no record":             {release, noRecord(false), false, "left no record of how it went"},
-		"release: it succeeded without a record": {release, noRecord(true), false, "left no record of how it went"},
-		"release: it never started":              {release, notStarted, false, "the protected backup on Block Party didn't start: no such job"},
-		"release: it never started again":        {releaseAgain, notStarted, false, "didn't start: no such job"},
-		"release: contact is lost":               {release, lost, true, "it isn't known how the protected backup on Block Party went: contact was lost while the job ran"},
-		"undo: there isn't enough room":          {undo, refused(wire.RunUndo, "undo-2", wire.FailureOutOfRoom), false, "the undo on Block Party refused: there isn't enough free disk"},
-		"undo: it never started":                 {undo, notStarted, false, "the undo on Block Party didn't start: no such job"},
-		"undo: it never started again":           {again, notStarted, true, "the undo on Block Party didn't start again: no such job"},
-		"undo: it fails part way":                {undo, failed(wire.RunUndo, "undo-2", wire.FailureUndoFailed), true, "the undo on Block Party failed part way: the job's log there says why"},
-		"undo: an earlier one fails part way":    {undo, failed(wire.RunUndo, "undo-1", wire.FailureUndoFailed), true, "the undo on Block Party failed part way"},
-		"undo: done, but the job failed":         {undo, over(wire.RunUndo, false, wire.Run{For: "undo-2", Outcome: wire.OutcomeDone}), true, "is done, but Doco-CD there says that the job failed"},
-		"undo: it left no record":                {undo, noRecord(false), true, "left no record of how it went"},
-		"undo: contact is lost":                  {undo, lost, true, "it isn't known how the undo on Block Party went: contact was lost while the job ran"},
+		"release: the world is newer":                   {release, refused(wire.RunProtect, "new", wire.FailureNewer), false, "the protected backup on Block Party refused: a newer Minecraft saved the world"},
+		"release: the last stop was cut short":          {release, refused(wire.RunProtect, "new", wire.FailureCutShort), false, "refused: the game's last stop was cut short"},
+		"release: the world can't be read":              {release, refused(wire.RunProtect, "new", wire.FailureUnknown), true, "the protected backup on Block Party refused: it can't tell which Minecraft saved the world"},
+		"release: its world is missing":                 {release, refused(wire.RunProtect, "new", wire.FailureNoWorld), true, "the protected backup on Block Party refused: there is no world"},
+		"release: it failed with no record or world":    {release, noRecord(false, nil), true, noWorld},
+		"release: it succeeded with no record or world": {release, noRecord(true, nil), true, noWorld},
+		"release: there is too little room":             {release, refused(wire.RunProtect, "new", wire.FailureOutOfRoom), false, "refused: there isn't enough free disk"},
+		"undo: the world can't be read":                 {undo, refused(wire.RunUndo, "undo-2", wire.FailureUnknown), false, "refused: it can't tell which Minecraft saved the world"},
+		"release: it refuses with no name":              {release, refused(wire.RunProtect, "", wire.FailureNoStore), false, "refused: the backup store is missing"},
+		"release: it fails while backing up":            {release, failed(wire.RunProtect, "new", wire.FailureOther), false, "the protected backup on Block Party failed: the job's log there says why"},
+		"release: done, but the job failed":             {release, over(wire.RunProtect, false, wire.Run{For: "new", Outcome: wire.OutcomeDone}), false, "is done, but Doco-CD there says that the job failed"},
+		"release: it left no record":                    {release, noRecord(false, world), false, "left no record of how it went"},
+		"release: it succeeded without a record":        {release, noRecord(true, world), false, "left no record of how it went"},
+		"release: it never started":                     {release, notStarted, false, "the protected backup on Block Party didn't start: no such job"},
+		"release: it never started again":               {releaseAgain, notStarted, false, "didn't start: no such job"},
+		"release: contact is lost":                      {release, lost, true, "it isn't known how the protected backup on Block Party went: contact was lost while the job ran"},
+		"undo: there isn't enough room":                 {undo, refused(wire.RunUndo, "undo-2", wire.FailureOutOfRoom), false, "the undo on Block Party refused: there isn't enough free disk"},
+		"undo: it never started":                        {undo, notStarted, false, "the undo on Block Party didn't start: no such job"},
+		"undo: it never started again":                  {again, notStarted, true, "the undo on Block Party didn't start again: no such job"},
+		"undo: it fails part way":                       {undo, failed(wire.RunUndo, "undo-2", wire.FailureUndoFailed), true, "the undo on Block Party failed part way: the job's log there says why"},
+		"undo: an earlier one fails part way":           {undo, failed(wire.RunUndo, "undo-1", wire.FailureUndoFailed), true, "the undo on Block Party failed part way"},
+		"undo: done, but the job failed":                {undo, over(wire.RunUndo, false, wire.Run{For: "undo-2", Outcome: wire.OutcomeDone}), true, "is done, but Doco-CD there says that the job failed"},
+		"undo: it left no record":                       {undo, noRecord(false, nil), true, "left no record of how it went"},
+		"undo: contact is lost":                         {undo, lost, true, "it isn't known how the undo on Block Party went: contact was lost while the job ran"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -181,6 +189,14 @@ func TestAJobThatDoesNotSucceed(t *testing.T) {
 				commits, ending := back(tt.work), "The hold is lifted, so the current release comes back by itself"
 				if tt.held {
 					commits, ending = nil, "The game stays held. Run `"+tt.work.Command+"` again to finish it"
+				}
+				switch {
+				case tt.ends.Ended.Status.LastRun[wire.RunProtect].Failure == wire.FailureUnknown:
+					ending = lookFirst
+				case tt.ends.Ended.Status.LastRun[wire.RunProtect].Failure == wire.FailureNoWorld:
+					ending = putBack
+				case tt.want == noWorld:
+					ending = putBackOrLook
 				}
 				err := finish(t.Context(), s, r, tt.work)
 				if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.HasSuffix(err.Error(), "\n"+ending) {
@@ -198,6 +214,101 @@ func TestAJobThatDoesNotSucceed(t *testing.T) {
 				}
 				if len(s.ran) != ran {
 					t.Errorf("ran the job %d times, want %d", len(s.ran), ran)
+				}
+			})
+		})
+	}
+}
+
+// How the error ends for a release that the world keeps held: one that couldn't
+// read it, one that found it missing, and one whose job left no record or world.
+const (
+	lookFirst     = "The game stays held. Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run `mcsctl release 1.21.11` again to finish it"
+	putBack       = "The game stays held. Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `mcsctl release 1.21.11` again to finish it"
+	putBackOrLook = "The game stays held. Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `mcsctl release 1.21.11` again to finish it"
+)
+
+func TestAnEarlierReleaseThatCouldNotReadTheWorld(t *testing.T) {
+	unread := refused(wire.RunProtect, "older", wire.FailureUnknown)
+	early := refused(wire.RunProtect, "", wire.FailureNotAsked)
+	notStarted := jobtest.Host{Err: errors.New("no such job")}
+	noRecord := jobtest.Host{Ended: job.Ended{Started: time.Now()}}
+	const before = "\nBefore that, the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst
+	for name, tt := range map[string]struct {
+		turns   []jobtest.Host
+		commits []holdtest.Commit
+		want    string // how the error ends; none when the release is committed
+	}{
+		"then never applied": {[]jobtest.Host{unread}, nil,
+			"the hold wasn't applied in time: the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst},
+		"then another answer": {[]jobtest.Host{unread, early}, back(release),
+			"nothing was asked of it\nThe hold is lifted, so the current release comes back by itself"},
+		"then no start": {[]jobtest.Host{unread, notStarted}, nil, "didn't start: no such job" + before},
+		"then no record": {[]jobtest.Host{unread, noRecord}, nil,
+			"left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why" + before},
+		"then a lost one, then no start": {[]jobtest.Host{unread, lost, notStarted}, nil,
+			"didn't start: no such job" + before},
+		"then another answer, then no start": {[]jobtest.Host{unread, early, notStarted}, back(release),
+			"didn't start: no such job\nThe hold is lifted, so the current release comes back by itself"},
+		"then this one succeeds": {[]jobtest.Host{unread, done(wire.RunProtect, "new")}, committed(release), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &holdtest.Repo{}
+				err := finish(t.Context(), &server{turns: tt.turns}, r, release)
+				switch {
+				case tt.want == "" && err != nil:
+					t.Errorf("got %v", err)
+				case tt.want != "" && (err == nil || !strings.HasSuffix(err.Error(), tt.want)):
+					t.Errorf("got %v, want %q", err, tt.want)
+				}
+				var got hold.JobError
+				// A job that didn't start has no JobError of its own, so one that
+				// is held for the earlier refusal has that refusal's.
+				switch {
+				case tt.want == "":
+				case tt.commits == nil && (!errors.As(err, &got) || got.Failure != wire.FailureUnknown):
+					t.Errorf("got %v, want the refusal's JobError in it", err)
+				case tt.turns[len(tt.turns)-1].Err == nil && !errors.As(err, &got):
+					t.Errorf("got %v, want a JobError in it", err)
+				}
+				if !slices.Equal(r.Commits, tt.commits) {
+					t.Errorf("pushed %q, want %q", r.Commits, tt.commits)
+				}
+			})
+		})
+	}
+}
+
+func TestAnEarlierReleaseThatFoundNoWorld(t *testing.T) {
+	missing := refused(wire.RunProtect, "older", wire.FailureNoWorld)
+	notStarted := jobtest.Host{Err: errors.New("no such job")}
+	noRecord := jobtest.Host{Ended: job.Ended{Started: time.Now(), Status: wire.Status{World: wire.World{Version: &wire.GameVersion{Name: "1.21.11"}}}}}
+	const refusal = "the protected backup on Block Party ran for an earlier attempt, and refused: there is no world\n"
+	const before = "\nBefore that, " + refusal + putBack
+	for name, tt := range map[string]struct {
+		turns   []jobtest.Host
+		commits []holdtest.Commit
+		want    string // how the error ends; none when the release is committed
+	}{
+		"then never applied": {[]jobtest.Host{missing}, nil, "the hold wasn't applied in time: " + refusal + putBack},
+		"then no start":      {[]jobtest.Host{missing, notStarted}, nil, "didn't start: no such job" + before},
+		// The refusal counts for more than a report that has a world.
+		"then no record":         {[]jobtest.Host{missing, noRecord}, nil, "left no record of how it went: Doco-CD's log there may say why" + before},
+		"then this one succeeds": {[]jobtest.Host{missing, done(wire.RunProtect, "new")}, committed(release), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &holdtest.Repo{}
+				err := finish(t.Context(), &server{turns: tt.turns}, r, release)
+				switch {
+				case tt.want == "" && err != nil:
+					t.Errorf("got %v", err)
+				case tt.want != "" && (err == nil || !strings.HasSuffix(err.Error(), tt.want)):
+					t.Errorf("got %v, want %q", err, tt.want)
+				}
+				if !slices.Equal(r.Commits, tt.commits) {
+					t.Errorf("pushed %q, want %q", r.Commits, tt.commits)
 				}
 			})
 		})

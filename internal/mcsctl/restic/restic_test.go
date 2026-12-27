@@ -67,3 +67,21 @@ func TestAFailureNeverHasTheHostsSSHName(t *testing.T) {
 		t.Errorf("copying from it: got %v, want %q", err, "restic copy"+why)
 	}
 }
+
+// Real restic gives no such answer, and reading one as "nothing is kept" would be wrong.
+func TestAnAnswerAboutWhatIsKeptThatCantBeReadIsAnError(t *testing.T) {
+	for name, stdout := range map[string]string{
+		"nothing, where there may be backups": "",
+		"no JSON":                             "keep 1 snapshots:",
+		"no groups":                           "[]",
+		"a group that keeps none":             `[{"keep":null}]`,
+		"a backup with no ID":                 `[{"keep":[{"short_id":"1f0c"}]}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &answer{result: run.Result{Stdout: []byte(stdout)}}
+			if ids, err := stores(a).KeptByCounts(t.Context(), offsite.Retention{Daily: 1}); err == nil {
+				t.Errorf("got %q, want an error", ids)
+			}
+		})
+	}
+}

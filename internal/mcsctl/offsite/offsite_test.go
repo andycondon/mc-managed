@@ -3,6 +3,7 @@ package offsite_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,10 +25,36 @@ func newCopier() (c offsite.Copier, host, away *offsitetest.Store) {
 	oldest.ID = "copy-of-a"
 	away = &offsitetest.Store{StoreID: awayID, From: host, All: []offsite.Backup{oldest}}
 	return offsite.Copier{
-		Stores:    offsite.Stores{Host: host, Offsite: away, FreeDisk: func() (int64, error) { return 9e9, nil }}, // just enough for three
-		From:      offsite.HostStore{ID: hostID, Keep: offsite.Retention{Daily: 7, Weekly: 4, Monthly: 6}},
+		Stores: offsite.Stores{Host: host, Offsite: away, FreeDisk: func() (int64, error) { return 9e9, nil }}, // just enough for three
+		From: offsite.HostStore{ID: hostID, Keep: offsite.Retention{Daily: 7, Weekly: 4, Monthly: 6},
+			KeepReleases: 3, ProtectFor: 30 * 24 * time.Hour},
 		OffsiteID: awayID,
 	}, host, away
+}
+
+// mirrored is newCopier with every backup of the host's store in the offsite one too.
+func mirrored() (c offsite.Copier, host, away *offsitetest.Store) {
+	c, host, away = newCopier()
+	c.FreeDisk = nil
+	away.All = slices.Clone(host.All)
+	for i := range away.All {
+		away.All[i].ID = "copy-of-" + away.All[i].ID
+	}
+	return c, host, away
+}
+
+// lose removes the backups with those Origins from a store.
+func lose(s *offsitetest.Store, origins ...string) {
+	s.All = slices.DeleteFunc(slices.Clone(s.All), func(b offsite.Backup) bool { return slices.Contains(origins, b.Origin) })
+}
+
+// protections returns each backup's protection in a store, by its Origin.
+func protections(s *offsitetest.Store) map[string]string {
+	is := map[string]string{}
+	for _, b := range s.All {
+		is[b.Origin] = strings.Join(b.Protection, " ")
+	}
+	return is
 }
 
 // protected says of each backup in a store, by its Origin, whether it is protected.
@@ -110,7 +137,6 @@ func TestProtectionOffsiteFollowsTheHosts(t *testing.T) {
 		want   []string // the oldest backup's protection offsite, after the copy
 	}{
 		"it lost its protection": {func(host, _ *offsitetest.Store) { host.All[0].ID, host.All[0].Protection = "a2", nil }, nil},
-		"it is gone":             {func(host, _ *offsitetest.Store) { host.All = host.All[1:] }, nil},
 		"it is protected anew": {func(host, _ *offsitetest.Store) { host.All[0].Protection = offsitetest.Protection("2026-12-22") },
 			offsitetest.Protection("2026-12-22")},
 		"it is there twice, and one is protected": {func(host, _ *offsitetest.Store) {
@@ -184,5 +210,134 @@ func TestACopyToADamagedStoreFails(t *testing.T) {
 	away.Damage = errors.New("the store is damaged")
 	if made, err := c.Copy(t.Context()); !errors.Is(err, away.Damage) || !strings.Contains(err.Error(), "isn't trimmed and checked") {
 		t.Errorf("got %+v, %v, want the damage", made, err)
+	}
+}
+
+func TestACopyTakesNothingAwayAfterALoss(t *testing.T) {
+	damage := errors.New("the store is damaged")
+	for name, tt := range map[string]struct {
+		change func(c *offsite.Copier, host, away *offsitetest.Store)
+		lost   int
+	}{
+		"a protected backup whose protection hasn't run out":   {func(_ *offsite.Copier, host, _ *offsitetest.Store) { lose(host, "b") }, 1},
+		"an ordinary backup that the host's counts still keep": {func(_ *offsite.Copier, host, _ *offsitetest.Store) { lose(host, "d") }, 1},
+		"every backup it had": {func(_ *offsite.Copier, host, _ *offsitetest.Store) { lose(host, "a", "b", "c", "d") }, 4},
+		"a protection that has run out since the host's last trim": {func(c *offsite.Copier, host, away *offsitetest.Store) {
+			lose(host, "a")
+			away.All[0].Protection = offsitetest.Protection("2026-11-25")
+			c.LastTrim = offsitetest.Night(24)
+		}, 1},
+		"a protection that ran out after the last trim, with a newer backup since": {func(c *offsite.Copier, host, away *offsitetest.Store) {
+			lose(host, "a")
+			away.All[0].Protection = offsitetest.Protection("2026-11-22")
+			c.LastTrim = offsitetest.Night(22) // the newer backup, e, is from the 23rd
+		}, 1},
+		"a protection past its time, with no last trim known": {func(c *offsite.Copier, host, away *offsitetest.Store) {
+			lose(host, "a")
+			away.All[0].Protection = offsitetest.Protection("2026-11-22")
+			c.LastTrim = time.Time{}
+		}, 1},
+		"a check that fails": {func(_ *offsite.Copier, host, away *offsitetest.Store) {
+			lose(host, "b")
+			away.Damage = damage
+		}, 1},
+	} {
+		c, host, away := mirrored()
+		c.From.Keep = offsite.Retention{Daily: 3}
+		// One that the next trim offsite would remove, and one that is new on the host.
+		away.All = append(away.All, offsite.Backup{ID: "copy-of-old", Origin: "old", Time: offsitetest.Night(2)})
+		host.All = append(host.All, offsite.Backup{ID: "e", Origin: "e", Time: offsitetest.Night(23)})
+		tt.change(&c, host, away)
+		want := protections(away)
+		want["e"] = ""
+		made, err := c.Copy(t.Context())
+		if away.Damage != nil {
+			const why = "nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed: "
+			if !errors.Is(err, damage) || !strings.Contains(err.Error(), why) || strings.Contains(err.Error(), "isn't trimmed") {
+				t.Errorf("%s: got %v, want the damage, and %q", name, err, why)
+			}
+		} else if err != nil || made.Added != 1 || made.Lost != tt.lost {
+			t.Errorf("%s: got %+v, %v, want 1 more backup and %d lost", name, made, err, tt.lost)
+		}
+		if got := protections(away); len(away.All) != len(want) || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: the offsite store has the protection %q, want %q", name, got, want)
+		}
+		if len(away.Trims) != 0 || away.Checked != 1 {
+			t.Errorf("%s: trimmed to %+v and checked %d times, want only checked, once", name, away.Trims, away.Checked)
+		}
+	}
+}
+
+func TestALossKeepsTheProtectionOfTheOthers(t *testing.T) {
+	c, host, away := mirrored()
+	lose(host, "b")
+	host.All[0].Protection = nil // a is protected only offsite
+	host.All[1].Protection = offsitetest.Protection("2026-12-22")
+	want := protections(away)
+	want["c"] = strings.Join(offsitetest.Protection("2026-12-22"), " ") // c had none
+	if made, err := c.Copy(t.Context()); err != nil || made.Lost != 1 {
+		t.Errorf("got %+v, %v, want 1 lost", made, err)
+	}
+	if got := protections(away); !reflect.DeepEqual(got, want) {
+		t.Errorf("the offsite store has the protection %q, want %q", got, want)
+	}
+}
+
+func TestACopyThatCannotTellALossTakesNothingAway(t *testing.T) {
+	c, host, away := mirrored()
+	lose(host, "a")
+	away.KeptErr = errors.New("restic failed")
+	want := slices.Clone(away.All)
+	if made, err := c.Copy(t.Context()); !errors.Is(err, away.KeptErr) || !strings.Contains(err.Error(), "isn't trimmed and checked") {
+		t.Errorf("got %+v, %v, want the failure", made, err)
+	}
+	if !reflect.DeepEqual(away.All, want) || len(away.Trims) != 0 {
+		t.Errorf("the offsite store has %+v and was trimmed to %+v, want it as it was", away.All, away.Trims)
+	}
+}
+
+func TestACopyFollowsTheHostsTrims(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(c *offsite.Copier, host, away *offsitetest.Store)
+		gone   string // the Origin of the backup that the host trimmed
+	}{
+		"the counts no longer keep it": {func(c *offsite.Copier, host, _ *offsitetest.Store) {
+			c.From.Keep = offsite.Retention{Daily: 2}
+			lose(host, "c")
+			host.All = append(host.All, offsite.Backup{ID: "e", Origin: "e", Time: offsitetest.Night(23)})
+		}, "c"},
+		"the owner lowered a count": {func(c *offsite.Copier, host, _ *offsitetest.Store) {
+			c.From.Keep = offsite.Retention{Daily: 1}
+			lose(host, "c")
+		}, "c"},
+		"its protection ended after later releases": {func(c *offsite.Copier, host, _ *offsitetest.Store) {
+			c.From.Keep = offsite.Retention{Daily: 3}
+			c.From.KeepReleases = 1
+			lose(host, "a")
+		}, "a"},
+		"its protection ended with its time, by the host's last trim": {func(c *offsite.Copier, host, away *offsitetest.Store) {
+			c.From.Keep = offsite.Retention{Daily: 3}
+			c.LastTrim = offsitetest.Night(27)
+			away.All[0].Protection = offsitetest.Protection("2026-11-23")
+			lose(host, "a")
+		}, "a"},
+		"a later backup of its release was protected, which the host has twice": {func(c *offsite.Copier, host, away *offsitetest.Store) {
+			c.From.Keep = offsite.Retention{Daily: 3}
+			away.All[0].Release = host.All[1].Release
+			lose(host, "a")
+			twice := host.All[0]
+			twice.ID, twice.Protection = "b", nil
+			host.All = append([]offsite.Backup{twice}, host.All...)
+		}, "a"},
+	} {
+		c, host, away := mirrored()
+		tt.change(&c, host, away)
+		made, err := c.Copy(t.Context())
+		if err != nil || made.Lost != 0 {
+			t.Errorf("%s: got %+v, %v, want none lost", name, made, err)
+		}
+		if _, there := protections(away)[tt.gone]; there {
+			t.Errorf("%s: the offsite store has %+v, want %s gone", name, away.All, tt.gone)
+		}
 	}
 }

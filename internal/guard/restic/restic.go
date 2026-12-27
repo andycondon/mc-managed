@@ -39,12 +39,11 @@ const lockWait = "5m"
 // name of its own.
 const host = "minecraft"
 
-// The tags of every backup, each followed by its value. A protected one also has those of
-// package resticcli.
+// The tags of every backup, each followed by its value. The release's tag is in package
+// resticcli, with the protection's.
 const (
 	versionTag     = "version="
 	dataVersionTag = "data-version="
-	releaseTag     = "release="
 )
 
 // exitSkipped is restic's exit code when some of the world couldn't be read, and the
@@ -101,7 +100,7 @@ func (s Store) Snapshots(ctx context.Context) ([]wire.Snapshot, error) {
 		}
 		snapshot := wire.Snapshot{
 			ID: one.ID, Time: one.Time, Version: wire.GameVersion{Name: tagged(versionTag)},
-			Release: tagged(releaseTag), Protected: slices.Contains(one.Tags, resticcli.Protected),
+			Release: tagged(resticcli.Release), Protected: slices.Contains(one.Tags, resticcli.Protected),
 		}
 		snapshot.Version.DataVersion, _ = strconv.Atoi(tagged(dataVersionTag))
 		snapshot.ProtectedOn, _ = time.Parse(time.DateOnly, tagged(resticcli.ProtectedOn))
@@ -261,7 +260,7 @@ func (s Store) backup(ctx context.Context, b backup.Backup, more ...string) (run
 func worldTags(version wire.GameVersion, release string) []string {
 	tags := []string{versionTag + version.Name, fmt.Sprintf("%s%d", dataVersionTag, version.DataVersion)}
 	if release != "" {
-		tags = append(tags, releaseTag+release)
+		tags = append(tags, resticcli.Release+release)
 	}
 	return tags
 }

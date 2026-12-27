@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/duration"
+	"github.com/andycondon/mc-managed/internal/protection"
 )
 
 // Job is one of mcs-guard's jobs on the host, by the name of its command.
@@ -100,8 +101,8 @@ var all = []setting{
 	{name: "MCS_KEEP_DAILY", jobs: backup, needs: backup, read: count(1, func(s *Settings) *int { return &s.Retention.Daily })},
 	{name: "MCS_KEEP_WEEKLY", jobs: backup, needs: backup, read: count(0, func(s *Settings) *int { return &s.Retention.Weekly })},
 	{name: "MCS_KEEP_MONTHLY", jobs: backup, needs: backup, read: count(0, func(s *Settings) *int { return &s.Retention.Monthly })},
-	{name: "MCS_KEEP_RELEASES", jobs: backup, unset: "3", read: count(1, func(s *Settings) *int { return &s.Retention.KeepReleases })},
-	{name: "MCS_PROTECT_FOR", jobs: backup, unset: "30d", read: length(24*time.Hour, "1d", func(s *Settings) *time.Duration { return &s.Retention.ProtectFor })},
+	{name: "MCS_KEEP_RELEASES", jobs: backup, unset: protection.DefaultKeepReleases, read: count(1, func(s *Settings) *int { return &s.Retention.KeepReleases })},
+	{name: "MCS_PROTECT_FOR", jobs: backup, unset: protection.DefaultProtectFor, read: length(24*time.Hour, "1d", func(s *Settings) *time.Duration { return &s.Retention.ProtectFor })},
 
 	{name: "MCS_NEXT_RELEASE", jobs: protect, read: id(func(s *Settings) *string { return &s.NextRelease })},
 	{name: "MCS_NEXT_VERSION", jobs: protect, with: "MCS_NEXT_RELEASE", read: id(func(s *Settings) *string { return &s.NextVersion })},
