@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/protection"
-	"github.com/andycondon/mc-managed/internal/resticcli"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -26,8 +24,27 @@ type Backup struct {
 	ID         string    // its ID in this store, which changes when its tags do
 	Origin     string    // the ID it had when it was made, which its copies keep
 	Time       time.Time // when it was made
-	Protection []string  // the tags that say it is protected and since when, or none
-	Release    string    // the release it was last played on, or "" when its tags name none
+	Protection Protection
+	Release    string // the release it was last played on, or "" when the store doesn't say
+}
+
+// Protection says whether a backup is protected from every trim. The zero one says it isn't.
+type Protection struct {
+	On    bool
+	Since time.Time // the day it was protected, at 00:00 UTC, or zero when it isn't, or when that can't be read
+}
+
+// or returns the protection of a backup that is there twice: it is protected if either
+// is, since the later day.
+func (p Protection) or(other Protection) Protection {
+	if !p.On || other.On && other.Since.After(p.Since) {
+		return other
+	}
+	return p
+}
+
+func (p Protection) equal(other Protection) bool {
+	return p.On == other.On && p.Since.Equal(other.Since)
 }
 
 // Store is a backup store, as a copy asks about it. It is never made here: one that
@@ -49,8 +66,8 @@ type Offsite interface {
 	// Copy brings over the backups with those IDs in the host's store, tags included.
 	// When either store is locked it copies nothing, and returns an ErrInUse.
 	Copy(ctx context.Context, ids []string) error
-	// Protect adds and removes tags of one backup's Protection.
-	Protect(ctx context.Context, id string, add, remove []string) error
+	// Protect gives a backup of this store that protection in place of the one it has.
+	Protect(ctx context.Context, b Backup, as Protection) error
 	// Trim removes the backups that keep's counts don't keep, and no protected one.
 	Trim(ctx context.Context, keep Retention) error
 	// KeptByCounts returns the IDs of the backups in the store that keep's daily, weekly
@@ -313,55 +330,44 @@ func (c Copier) lost(ctx context.Context, here, there []Backup) (int, error) {
 }
 
 // snapshots returns the backups as the rule that ends protection takes them: each Origin
-// once, as its ID, protected if any of them is, since the latest day that any says.
+// once, as its ID, with the protection that its backups have together.
 func snapshots(backups []Backup) []wire.Snapshot {
+	together := protections(backups)
 	var all []wire.Snapshot
-	at := map[string]int{} // where in all each Origin is
+	seen := map[string]bool{}
 	for _, b := range backups {
-		i, seen := at[b.Origin]
-		if !seen {
-			i, at[b.Origin] = len(all), len(all)
-			all = append(all, wire.Snapshot{ID: b.Origin, Time: b.Time, Release: b.Release})
+		if seen[b.Origin] {
+			continue
 		}
-		for _, tag := range b.Protection {
-			if tag == resticcli.Protected {
-				all[i].Protected = true
-			}
-			if day, found := strings.CutPrefix(tag, resticcli.ProtectedOn); found {
-				// A day that can't be read is none, as it is to the host.
-				if on, err := time.Parse(time.DateOnly, day); err == nil && on.After(all[i].ProtectedOn) {
-					all[i].ProtectedOn = on
-				}
-			}
-		}
+		seen[b.Origin] = true
+		is := together[b.Origin]
+		all = append(all, wire.Snapshot{ID: b.Origin, Time: b.Time, Release: b.Release, Protected: is.On, ProtectedOn: is.Since})
 	}
 	return all
 }
 
+// protections returns the protection of each backup, by its Origin. A store can have a
+// backup twice, when a change of its protection was cut off.
+func protections(backups []Backup) map[string]Protection {
+	by := map[string]Protection{}
+	for _, b := range backups {
+		by[b.Origin] = by[b.Origin].or(b.Protection)
+	}
+	return by
+}
+
 // tidy gives each backup that was there before the copy the protection it has on the
 // host now, then trims the offsite store and checks it. One that is gone from the host
-// has none. The host's store can have a backup twice, when a change of its tags was cut
-// off: it is then protected if either is. After a loss on the host, it takes nothing
-// away: a backup that has protection offsite keeps exactly that, only one with none gets
-// the host's, and nothing is trimmed.
+// has none. After a loss on the host, it takes nothing away: a backup that is protected
+// offsite keeps exactly that, only one that isn't gets the host's, and nothing is trimmed.
 func (c Copier) tidy(ctx context.Context, here, there []Backup, loss bool) error {
-	protection := map[string][]string{}
-	for _, b := range here {
-		protection[b.Origin] = append(protection[b.Origin], without(b.Protection, protection[b.Origin])...)
-	}
+	onHost := protections(here)
 	for _, b := range there {
-		want := protection[b.Origin]
-		add, remove := without(want, b.Protection), without(b.Protection, want)
-		if loss {
-			remove = nil
-			if len(b.Protection) > 0 {
-				add = nil
-			}
-		}
-		if len(add)+len(remove) == 0 {
+		want := onHost[b.Origin]
+		if want.equal(b.Protection) || loss && b.Protection.On {
 			continue
 		}
-		if err := c.Offsite.Protect(ctx, b.ID, add, remove); err != nil {
+		if err := c.Offsite.Protect(ctx, b, want); err != nil {
 			return err
 		}
 	}
@@ -371,17 +377,6 @@ func (c Copier) tidy(ctx context.Context, here, there []Backup, loss bool) error
 		}
 	}
 	return c.Offsite.Check(ctx)
-}
-
-// without returns the tags that aren't among others.
-func without(tags, others []string) []string {
-	var left []string
-	for _, tag := range tags {
-		if !slices.Contains(others, tag) {
-			left = append(left, tag)
-		}
-	}
-	return left
 }
 
 // Host is the machine the game runs on, as a copy tells it.

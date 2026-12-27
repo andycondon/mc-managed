@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite/offsitetest"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -351,13 +353,13 @@ func TestOlderGuardsBackupsAreRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", olderGuardFault, err)
 	}
-	protection, releases := map[string][]string{}, map[string]string{}
+	protection, releases := map[string]offsite.Protection{}, map[string]string{}
 	for _, backup := range backups {
 		protection[backup.Origin], releases[backup.Origin] = backup.Protection, backup.Release
 	}
-	want := map[string][]string{"1f0c2d3e": {"protected", "protected-on=2026-12-21"}, "9a8b7c6d": nil}
-	if !maps.EqualFunc(protection, want, slices.Equal) {
-		t.Errorf("%s: backups protected by %q, want %q", olderGuardFault, protection, want)
+	want := map[string]offsite.Protection{"1f0c2d3e": offsitetest.Protection("2026-12-21"), "9a8b7c6d": {}}
+	if !maps.Equal(protection, want) {
+		t.Errorf("%s: backups protected as %+v, want %+v", olderGuardFault, protection, want)
 	}
 	played := map[string]string{"1f0c2d3e": "1.21.11-20261201-1530", "9a8b7c6d": "1.21.11-20261221-1530"}
 	if !maps.Equal(releases, played) {

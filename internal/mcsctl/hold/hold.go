@@ -85,13 +85,6 @@ type StillHeldError struct {
 	first   string // what to do, in words that lead up to the command; empty when running it is all
 }
 
-// What a release says to do when the world keeps the game held.
-const (
-	lookAtWorld   = "Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run"
-	putWorldBack  = "Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run"
-	putBackOrLook = "Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run"
-)
-
 func (e StillHeldError) Error() string {
 	first := e.first
 	if first == "" {
@@ -111,68 +104,93 @@ const applyLimit = 30 * time.Minute
 // went. A job can run again for the same work, so one lost connection ends nothing.
 const lostTries = 3
 
-// verdict is what one run of the job means for the work.
-type verdict int
+// progress is how far one run of the job got the work.
+type progress int
 
 const (
-	succeeded        verdict = iota // it did this work
-	tooEarly                        // the host hasn't applied the hold yet
-	earlierUndo                     // the same, and the job did an earlier undo, so the world has changed
-	earlierOverWorld                // the same, and the job refused an earlier release over the world
-	lost                            // nobody can say how it went, but it can run again
-	untouched                       // it can't do the work, and it left the world as it was
-	overWorld                       // the same for a release, over a world that is missing or can't be read, so the game must not start
-	unrecorded                      // a release's job left no record, and the report has no version of a world
-	unsure                          // the world may not be as it was, or mcsctl was stopped
+	succeeded progress = iota // the job did this work
+	notYet                    // the host hasn't applied the hold yet, so it has to run again
+	lost                      // nobody can say how it went, but it can run again
+	over                      // it can't do the work
 )
 
+// world is what is known of the world after a run of the job, for whether the current
+// release may start on it.
+type world int
+
+const (
+	fit        world = iota // nothing is known against it
+	unseen                  // the job left no record, and the report has no version of a world
+	unreadable              // a release couldn't tell which Minecraft saved it
+	missing                 // a release found none
+	changed                 // an earlier undo has put another in its place
+	inDoubt                 // it may not be as it was, or nobody can know
+)
+
+// first is what the owner does about the world before the same command goes ahead, in
+// words that lead up to it, or "" when running the command is all.
+func (is world) first() string {
+	switch is {
+	case unreadable:
+		return "Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run"
+	case missing:
+		return "Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run"
+	case unseen:
+		return "Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run"
+	}
+	return ""
+}
+
+// finding is what one run of the job says of the work and of the world. What that means
+// for the game is giveUp's to decide.
+type finding struct {
+	work     progress
+	world    world
+	answered bool  // the job left a record of this run
+	why      error // what kept it from succeeding, or nil
+}
+
+// remember returns the finding against the world that still counts after next, or the zero
+// one. A job that answers has looked at the world again, so its answer replaces an earlier
+// refusal. Nothing takes back that an undo has changed the world.
+func (f finding) remember(next finding) finding {
+	switch {
+	case next.world == unreadable || next.world == missing || next.world == changed:
+		return next
+	case next.answered && f.world != changed:
+		return finding{}
+	}
+	return f
+}
+
 // Finish runs the job until it has done w, then commits w's pins with the hold
-// lifted. When the job can't do it, the hold is lifted with nothing else changed,
-// so the current release comes back. The game stays held instead when a release's
-// job found the world missing or couldn't read which Minecraft saved it, when it
-// left no record and the report after it has no version of a world, when nobody
-// can know that the world is safe, when ctx ends, or when the commit that would
-// bring the release back can't be made. The same command then finishes the work. Unless w is
-// committed, Finish returns an error that says why, and whether the game is held.
+// lifted. When the job can't do it, giveUp says whether the current release comes
+// back or the game stays held. The game also stays held when ctx ends. The same
+// command then finishes the work. Unless w is committed, Finish returns an error that
+// says why, and whether the game is held.
 func (f Finisher) Finish(ctx context.Context, w Work) error {
-	inARow, changed := 0, false // how many tries were lost, and whether an earlier undo changed the world
-	var worldBefore error       // why an earlier attempt's job refused over the world, until the job answers again
+	inARow := 0        // how many tries were lost
+	var before finding // against the world, from this run of the job or an earlier one
 	// Only the waits count, so an earlier attempt's long backup uses up none of
 	// the limit, nor does a machine that slept.
 	for waited := time.Duration(0); ; waited += f.Poll {
-		got, answered, why := f.try(ctx, w)
-		if answered {
-			worldBefore = nil
-		}
-		if got == earlierOverWorld {
-			worldBefore = why
-		}
-		if got == lost {
+		found := f.try(ctx, w)
+		before = before.remember(found)
+		if found.work == lost {
 			inARow++
 			w.Resumed = true // the lost job may have started
 		} else {
 			inARow = 0
 		}
-		changed = changed || got == earlierUndo
-		late := waited >= applyLimit && (got == tooEarly || got == earlierUndo || got == earlierOverWorld)
+		late := found.work == notYet && waited >= applyLimit
 		if late {
-			why = fmt.Errorf("the hold wasn't applied in time: %w", why)
+			found.why = fmt.Errorf("the hold wasn't applied in time: %w", found.why)
 		}
 		switch {
-		case got == succeeded:
+		case found.work == succeeded:
 			return f.commit(ctx, w)
-		case got == unsure || inARow == lostTries:
-			return stillHeld(w, why)
-		case (got == untouched || late) && changed:
-			return stillHeld(w, fmt.Errorf("%w\nAn earlier undo has already changed the world, so the current release must not start on it", why))
-		case got == overWorld || late && got == earlierOverWorld:
-			return heldOverWorld(w, why)
-		case (got == untouched || got == unrecorded) && !answered && worldBefore != nil:
-			return heldOverWorld(w, fmt.Errorf("%w\nBefore that, %w", why, worldBefore))
-		case got == unrecorded:
-			return StillHeldError{why: why, command: w.Command, first: putBackOrLook}
-		case got == untouched || late:
-			return f.bringBack(ctx, w, why)
+		case found.work == over || late || inARow == lostTries:
+			return f.giveUp(ctx, w, found, before)
 		}
 		select {
 		case <-ctx.Done():
@@ -182,12 +200,35 @@ func (f Finisher) Finish(ctx context.Context, w Work) error {
 	}
 }
 
+// giveUp ends work that the job can't do. The current release comes back, unless
+// something is known against the world it would start on: then the game stays held. last
+// is what the last run of the job found, and before is what still counts against the
+// world. What last knows of the world comes first, but a job that left no record knows
+// less than an earlier refusal.
+func (f Finisher) giveUp(ctx context.Context, w Work, last, before finding) error {
+	switch last.world {
+	case inDoubt:
+		return stillHeld(w, last.why)
+	case unreadable, missing:
+		return heldOver(w, last.world, last.why)
+	}
+	switch before.world {
+	case changed:
+		return stillHeld(w, fmt.Errorf("%w\nAn earlier undo has already changed the world, so the current release must not start on it", last.why))
+	case unreadable, missing:
+		return heldOver(w, before.world, fmt.Errorf("%w\nBefore that, %w", last.why, before.why))
+	}
+	if last.world == unseen {
+		return heldOver(w, unseen, last.why)
+	}
+	return f.bringBack(ctx, w, last.why)
+}
+
 // errStopped is why the game stays held when ctx ends.
 var errStopped = errors.New("mcsctl was stopped before the job was done")
 
-// try runs the job once. answered says whether the job left a record of this run,
-// and why says what kept it from succeeding.
-func (f Finisher) try(ctx context.Context, w Work) (got verdict, answered bool, why error) {
+// try runs the job once.
+func (f Finisher) try(ctx context.Context, w Work) finding {
 	name := "the protected backup"
 	if w.Job == wire.RunUndo {
 		name = "the undo"
@@ -197,75 +238,69 @@ func (f Finisher) try(ctx context.Context, w Work) (got verdict, answered bool, 
 	ended, err := f.Host.RunJob(ctx, w.Job)
 	switch {
 	case ctx.Err() != nil:
-		return unsure, false, errStopped
+		return finding{work: over, world: inDoubt, why: errStopped}
 	case errors.Is(err, job.ErrUnknown):
-		return lost, false, fmt.Errorf("it isn't known how %s went: %w", name, err)
+		return finding{work: lost, world: inDoubt, why: fmt.Errorf("it isn't known how %s went: %w", name, err)}
 	case err != nil && w.Job == wire.RunUndo && w.Resumed: // an earlier run of the job may have stopped part way
-		return unsure, false, fmt.Errorf("%s didn't start again: %w", name, err)
+		return finding{work: over, world: inDoubt, why: fmt.Errorf("%s didn't start again: %w", name, err)}
 	case err != nil:
-		return untouched, false, fmt.Errorf("%s didn't start: %w", name, err)
+		return finding{work: over, why: fmt.Errorf("%s didn't start: %w", name, err)}
 	}
-	_, answered = ended.Run(w.Job)
-	if got, why = w.judge(ended); why != nil {
-		why = fmt.Errorf("%s %w", name, why)
+	found := w.judge(ended)
+	if found.why != nil {
+		found.why = fmt.Errorf("%s %w", name, found.why)
 	}
-	return got, answered, why
+	return found
 }
 
-// judge says what a job that is over means for w. why, to follow the job's name,
-// is how it went when it didn't succeed. Only an undo changes the world, so nothing
-// that a protect does leaves it in doubt. A protect that refuses over a world that
-// is missing or can't be read leaves it untouched too, but not fit for the game to
-// start on. One that leaves no record may have met such a world, when the report
-// has no version of one.
-func (w Work) judge(ended job.Ended) (got verdict, why error) {
-	inDoubt, earlier := untouched, tooEarly
+// judge says what a job that is over found. Its why is to follow the job's name. Only an
+// undo changes the world, so nothing that a release's job does leaves it in doubt.
+func (w Work) judge(ended job.Ended) finding {
+	run, answered := ended.Run(w.Job)
+	found := func(work progress, is world, why error) finding { return finding{work, is, answered, why} }
+	left, earlier := fit, fit // the world after a job that didn't end well, and after one that did an earlier attempt's work
 	if w.Job == wire.RunUndo {
-		inDoubt, earlier = unsure, earlierUndo
+		left, earlier = inDoubt, changed
 	}
-	run, ok := ended.Run(w.Job)
+	refusedOver := w.refusedOver(run)
 	switch {
-	case !ok && w.Job == wire.RunProtect && ended.Status.World.Version == nil:
-		return unrecorded, errors.New("left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why")
-	case !ok:
-		return inDoubt, errors.New("left no record of how it went: Doco-CD's log there may say why")
+	case !answered && w.Job == wire.RunProtect && ended.Status.World.Version == nil:
+		return found(over, unseen, errors.New("left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why"))
+	case !answered:
+		return found(over, left, errors.New("left no record of how it went: Doco-CD's log there may say why"))
 	case run.Outcome == wire.OutcomeFailed && w.Job == wire.RunUndo: // whichever undo it was for
-		return unsure, JobError{run.Failure, "failed part way"}
+		return found(over, inDoubt, JobError{run.Failure, "failed part way"})
 	case run.Failure == wire.FailureNotAsked || run.Failure == wire.FailureRunning:
-		return tooEarly, JobError{run.Failure, "refused"}
+		return found(notYet, fit, JobError{run.Failure, "refused"})
 	case run.For != w.For && run.Outcome == wire.OutcomeDone:
-		return earlier, errors.New("ran for an earlier attempt")
-	case run.For != w.For && run.For != "" && w.refusedOverWorld(run):
-		return earlierOverWorld, JobError{run.Failure, "ran for an earlier attempt, and refused"}
+		return found(notYet, earlier, errors.New("ran for an earlier attempt"))
+	case run.For != w.For && run.For != "" && refusedOver != fit:
+		return found(notYet, refusedOver, JobError{run.Failure, "ran for an earlier attempt, and refused"})
 	case run.For != w.For && run.For != "":
-		return tooEarly, errors.New("ran for an earlier attempt")
-	case w.refusedOverWorld(run):
-		return overWorld, JobError{run.Failure, "refused"}
+		return found(notYet, fit, errors.New("ran for an earlier attempt"))
 	case run.Outcome == wire.OutcomeRefused:
-		return untouched, JobError{run.Failure, "refused"}
+		return found(over, refusedOver, JobError{run.Failure, "refused"})
 	case run.Outcome != wire.OutcomeDone:
-		return inDoubt, JobError{run.Failure, "failed"}
+		return found(over, left, JobError{run.Failure, "failed"})
 	case !ended.Succeeded:
-		return inDoubt, errors.New("is done, but Doco-CD there says that the job failed: its log says why")
+		return found(over, left, errors.New("is done, but Doco-CD there says that the job failed: its log says why"))
 	}
-	return succeeded, nil
+	return found(succeeded, fit, nil)
 }
 
-// refusedOverWorld says whether run is a release's job refusing because there is
-// no world, or because it can't tell which Minecraft saved it.
-func (w Work) refusedOverWorld(run wire.Run) bool {
-	return w.Job == wire.RunProtect && run.Outcome == wire.OutcomeRefused &&
-		(run.Failure == wire.FailureUnknown || run.Failure == wire.FailureNoWorld)
-}
-
-// heldOverWorld is the error for a release that stays held for a refusal over the
-// world. why has that refusal's JobError in it.
-func heldOverWorld(w Work, why error) error {
-	first := lookAtWorld
-	if said := (JobError{}); errors.As(why, &said) && said.Failure == wire.FailureNoWorld {
-		first = putWorldBack
+// refusedOver returns what a release's job found wrong with the world when it refused for
+// that, or fit when run is anything else.
+func (w Work) refusedOver(run wire.Run) world {
+	if w.Job != wire.RunProtect || run.Outcome != wire.OutcomeRefused {
+		return fit
 	}
-	return StillHeldError{why: why, command: w.Command, first: first}
+	switch run.Failure {
+	case wire.FailureUnknown:
+		return unreadable
+	case wire.FailureNoWorld:
+		return missing
+	}
+	return fit
 }
 
 // commit commits w's pins with the hold lifted.
@@ -297,3 +332,9 @@ func (f Finisher) bringBack(ctx context.Context, w Work, why error) error {
 }
 
 func stillHeld(w Work, why error) error { return StillHeldError{why: why, command: w.Command} }
+
+// heldOver is the error for a game that stays held, with what the owner does about the
+// world first.
+func heldOver(w Work, is world, why error) error {
+	return StillHeldError{why: why, command: w.Command, first: is.first()}
+}

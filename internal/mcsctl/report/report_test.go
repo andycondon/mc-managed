@@ -36,6 +36,27 @@ func TestFetchKeepsTheLastStatusUntilThereIsANewOne(t *testing.T) {
 	}
 }
 
+func TestTheLastTrimIsTheLastGoodBackupJob(t *testing.T) {
+	at := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
+	backup := func(o wire.Outcome) report.Report {
+		return report.Report{Guard: &wire.Status{LastRun: map[wire.RunKind]wire.Run{wire.RunBackup: {At: at, Outcome: o}}}}
+	}
+	for name, tt := range map[string]struct {
+		report report.Report
+		want   time.Time
+	}{
+		"it was done":        {backup(wire.OutcomeDone), at},
+		"it failed":          {backup(wire.OutcomeFailed), time.Time{}},
+		"it refused":         {backup(wire.OutcomeRefused), time.Time{}},
+		"it never ran":       {report.Report{Guard: &wire.Status{}}, time.Time{}},
+		"never a report yet": {report.Report{}, time.Time{}},
+	} {
+		if got := tt.report.LastTrim(); !got.Equal(tt.want) {
+			t.Errorf("%s: got %s, want %s", name, got, tt.want)
+		}
+	}
+}
+
 func TestWarnings(t *testing.T) {
 	old := wire.Warning{ID: wire.WarningBackupOld, Text: "the newest backup is too old"}
 	down := wire.Warning{ID: report.GameDown, Text: "the game is down"}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
-	"github.com/andycondon/mc-managed/internal/resticcli"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -65,11 +64,10 @@ func (s *Store) Copy(_ context.Context, ids []string) error {
 }
 
 // Protect is offsite.Offsite's.
-func (s *Store) Protect(_ context.Context, id string, add, remove []string) error {
-	for i, b := range s.All {
-		if b.ID == id {
-			kept := slices.DeleteFunc(slices.Clone(b.Protection), func(tag string) bool { return slices.Contains(remove, tag) })
-			s.All[i].ID, s.All[i].Protection = id+"-changed", append(kept, add...)
+func (s *Store) Protect(_ context.Context, b offsite.Backup, as offsite.Protection) error {
+	for i := range s.All {
+		if s.All[i].ID == b.ID {
+			s.All[i].ID, s.All[i].Protection = b.ID+"-changed", as
 			return nil
 		}
 	}
@@ -85,7 +83,7 @@ func (s *Store) Trim(ctx context.Context, keep offsite.Retention) error {
 		return err
 	}
 	s.All = slices.DeleteFunc(slices.Clone(s.All), func(b offsite.Backup) bool {
-		return !slices.Contains(kept, b.ID) && !slices.Contains(b.Protection, resticcli.Protected)
+		return !slices.Contains(kept, b.ID) && !b.Protection.On
 	})
 	return nil
 }
@@ -113,7 +111,13 @@ func (s *Store) Check(context.Context) error {
 
 // Protection is the Protection of a backup that was protected on a day, as in
 // 2026-12-22.
-func Protection(day string) []string { return []string{"protected", "protected-on=" + day} }
+func Protection(day string) offsite.Protection {
+	on, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		panic(err)
+	}
+	return offsite.Protection{On: true, Since: on}
+}
 
 // Night is when the backup of that day of December was made.
 func Night(day int) time.Time { return time.Date(2026, 12, day, 4, 0, 0, 0, time.UTC) }
@@ -177,8 +181,8 @@ func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.
 		}
 		here := oldest(t, host, 4)
 		for i, want := range Backups() {
-			if b := here[i]; !b.Time.Equal(want.Time) || !slices.Equal(b.Protection, want.Protection) || b.Release != want.Release {
-				t.Errorf("backup %d is %+v, want it made at %s, with the protection %q and the release %s", i, b, want.Time, want.Protection, want.Release)
+			if b := here[i]; !b.Time.Equal(want.Time) || b.Protection != want.Protection || b.Release != want.Release {
+				t.Errorf("backup %d is %+v, want it made at %s, with the protection %+v and the release %s", i, b, want.Time, want.Protection, want.Release)
 			}
 		}
 		ids := []string{here[0].ID, here[2].ID}
@@ -193,8 +197,8 @@ func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.
 			t.Fatalf("copying two: %v", err)
 		}
 		// copied checks that the offsite store has the two, the first with that
-		// protection, and returns the first one's ID there.
-		copied := func(protection []string) string {
+		// protection, and returns the first one there.
+		copied := func(protection offsite.Protection) offsite.Backup {
 			t.Helper()
 			there := oldest(t, away, 2)
 			for i, from := range []offsite.Backup{here[0], here[2]} {
@@ -202,17 +206,17 @@ func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.
 					t.Errorf("got %+v offsite, want the copy of %+v", there[i], from)
 				}
 			}
-			if !slices.Equal(there[0].Protection, protection) || len(there[1].Protection) != 0 {
-				t.Errorf("got %+v, want only the first one protected, by %q", there, protection)
+			if there[0].Protection != protection || there[1].Protection.On {
+				t.Errorf("got %+v, want only the first one protected, as %+v", there, protection)
 			}
-			return there[0].ID
+			return there[0]
 		}
 		first := copied(here[0].Protection)
-		if err := away.Protect(t.Context(), first, nil, here[0].Protection); err != nil {
+		if err := away.Protect(t.Context(), first, offsite.Protection{}); err != nil {
 			t.Errorf("taking the protection off: %v", err)
 		}
-		first = copied(nil)
-		if err := away.Protect(t.Context(), first, Protection("2026-12-22"), nil); err != nil {
+		first = copied(offsite.Protection{})
+		if err := away.Protect(t.Context(), first, Protection("2026-12-22")); err != nil {
 			t.Errorf("protecting it: %v", err)
 		}
 		copied(Protection("2026-12-22"))

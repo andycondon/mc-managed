@@ -49,10 +49,10 @@ func lose(s *offsitetest.Store, origins ...string) {
 }
 
 // protections returns each backup's protection in a store, by its Origin.
-func protections(s *offsitetest.Store) map[string]string {
-	is := map[string]string{}
+func protections(s *offsitetest.Store) map[string]offsite.Protection {
+	is := map[string]offsite.Protection{}
 	for _, b := range s.All {
-		is[b.Origin] = strings.Join(b.Protection, " ")
+		is[b.Origin] = b.Protection
 	}
 	return is
 }
@@ -61,7 +61,7 @@ func protections(s *offsitetest.Store) map[string]string {
 func protected(s *offsitetest.Store) map[string]bool {
 	is := map[string]bool{}
 	for _, b := range s.All {
-		is[b.Origin] = len(b.Protection) > 0
+		is[b.Origin] = b.Protection.On
 	}
 	return is
 }
@@ -134,23 +134,23 @@ func TestACopyIsDueByTheNewestOffsite(t *testing.T) {
 func TestProtectionOffsiteFollowsTheHosts(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(host, away *offsitetest.Store)
-		want   []string // the oldest backup's protection offsite, after the copy
+		want   offsite.Protection // the oldest backup's protection offsite, after the copy
 	}{
-		"it lost its protection": {func(host, _ *offsitetest.Store) { host.All[0].ID, host.All[0].Protection = "a2", nil }, nil},
+		"it lost its protection": {func(host, _ *offsitetest.Store) { host.All[0].ID, host.All[0].Protection = "a2", offsite.Protection{} }, offsite.Protection{}},
 		"it is protected anew": {func(host, _ *offsitetest.Store) { host.All[0].Protection = offsitetest.Protection("2026-12-22") },
 			offsitetest.Protection("2026-12-22")},
 		"it is there twice, and one is protected": {func(host, _ *offsitetest.Store) {
 			host.All = append(host.All, offsite.Backup{ID: "a2", Origin: "a", Time: offsitetest.Night(1)})
 		}, offsitetest.Protection("2026-12-01")},
-		"it wasn't protected before": {func(_, away *offsitetest.Store) { away.All[0].Protection = nil }, offsitetest.Protection("2026-12-01")},
+		"it wasn't protected before": {func(_, away *offsitetest.Store) { away.All[0].Protection = offsite.Protection{} }, offsitetest.Protection("2026-12-01")},
 	} {
 		c, host, away := newCopier()
 		tt.change(host, away)
 		if _, err := c.Copy(t.Context()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if got := away.All[0]; got.Origin != "a" || strings.Join(got.Protection, " ") != strings.Join(tt.want, " ") {
-			t.Errorf("%s: the oldest is %+v offsite, want it with the protection %q", name, got, tt.want)
+		if got := away.All[0]; got.Origin != "a" || got.Protection != tt.want {
+			t.Errorf("%s: the oldest is %+v offsite, want it with the protection %+v", name, got, tt.want)
 		}
 		if len(away.All) != 4 {
 			t.Errorf("%s: the offsite store has %+v, want each backup once", name, away.All)
@@ -249,7 +249,7 @@ func TestACopyTakesNothingAwayAfterALoss(t *testing.T) {
 		host.All = append(host.All, offsite.Backup{ID: "e", Origin: "e", Time: offsitetest.Night(23)})
 		tt.change(&c, host, away)
 		want := protections(away)
-		want["e"] = ""
+		want["e"] = offsite.Protection{}
 		made, err := c.Copy(t.Context())
 		if away.Damage != nil {
 			const why = "nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed: "
@@ -260,7 +260,7 @@ func TestACopyTakesNothingAwayAfterALoss(t *testing.T) {
 			t.Errorf("%s: got %+v, %v, want 1 more backup and %d lost", name, made, err, tt.lost)
 		}
 		if got := protections(away); len(away.All) != len(want) || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: the offsite store has the protection %q, want %q", name, got, want)
+			t.Errorf("%s: the offsite store has the protection %+v, want %+v", name, got, want)
 		}
 		if len(away.Trims) != 0 || away.Checked != 1 {
 			t.Errorf("%s: trimmed to %+v and checked %d times, want only checked, once", name, away.Trims, away.Checked)
@@ -271,15 +271,15 @@ func TestACopyTakesNothingAwayAfterALoss(t *testing.T) {
 func TestALossKeepsTheProtectionOfTheOthers(t *testing.T) {
 	c, host, away := mirrored()
 	lose(host, "b")
-	host.All[0].Protection = nil // a is protected only offsite
+	host.All[0].Protection = offsite.Protection{} // a is protected only offsite
 	host.All[1].Protection = offsitetest.Protection("2026-12-22")
 	want := protections(away)
-	want["c"] = strings.Join(offsitetest.Protection("2026-12-22"), " ") // c had none
+	want["c"] = offsitetest.Protection("2026-12-22") // c had none
 	if made, err := c.Copy(t.Context()); err != nil || made.Lost != 1 {
 		t.Errorf("got %+v, %v, want 1 lost", made, err)
 	}
 	if got := protections(away); !reflect.DeepEqual(got, want) {
-		t.Errorf("the offsite store has the protection %q, want %q", got, want)
+		t.Errorf("the offsite store has the protection %+v, want %+v", got, want)
 	}
 }
 
@@ -326,7 +326,7 @@ func TestACopyFollowsTheHostsTrims(t *testing.T) {
 			away.All[0].Release = host.All[1].Release
 			lose(host, "a")
 			twice := host.All[0]
-			twice.ID, twice.Protection = "b", nil
+			twice.ID, twice.Protection = "b", offsite.Protection{}
 			host.All = append([]offsite.Backup{twice}, host.All...)
 		}, "a"},
 	} {

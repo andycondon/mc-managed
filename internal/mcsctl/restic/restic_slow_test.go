@@ -58,8 +58,8 @@ func makeHost(folder string) error {
 			return err
 		}
 		args := []string{"backup", "--quiet", "--group-by=", "--time=" + b.Time.Local().Format(time.DateTime), "--tag=" + resticcli.Release + b.Release}
-		for _, tag := range b.Protection {
-			args = append(args, "--tag="+tag)
+		if b.Protection.On {
+			args = append(args, "--tag="+resticcli.Protected, "--tag="+resticcli.ProtectedOn+b.Protection.Since.Format(time.DateOnly))
 		}
 		if err := runRestic(hostMade, append(args, file)...); err != nil {
 			return err
