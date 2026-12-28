@@ -27,25 +27,10 @@ jobs:
           cache-dependency-path: |
             **/go.sum
             .github/workflows/docs.yml
-      - name: install lychee, for the links
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSLO https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz
-          echo "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  lychee-x86_64-unknown-linux-gnu.tar.gz" | sha256sum --check
-          tar -xzf lychee-x86_64-unknown-linux-gnu.tar.gz
-          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
-      - name: install Vale, for the style warnings
-        run: go install github.com/vale-cli/vale/v3/cmd/vale@v3.33.1
-      # Chrome's sandbox doesn't start on GitHub's Ubuntu runners, so the mmdc
-      # first on the PATH runs the real one without it.
-      - name: install Mermaid's command, for the diagrams
-        run: |
-          npm install -g @mermaid-js/mermaid-cli@12.2.0
-          mkdir "$RUNNER_TEMP/mmdc"
-          echo '{"args": ["--no-sandbox"]}' > "$RUNNER_TEMP/mmdc/puppeteer.json"
-          printf '#!/bin/sh\nexec "%s" -p "%s" "$@"\n' "$(npm prefix -g)/bin/mmdc" "$RUNNER_TEMP/mmdc/puppeteer.json" > "$RUNNER_TEMP/mmdc/mmdc"
-          chmod +x "$RUNNER_TEMP/mmdc/mmdc"
-          echo "$RUNNER_TEMP/mmdc" >> "$GITHUB_PATH"
+      # loremason's flake.nix lists them, at the versions its flake.lock holds.
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: install lychee, Vale and Mermaid's command
+        run: nix profile add github:andycondon/loremason/7e053696c66a4cbbd0b6943878f768277dfd980e#docs-tools
       - name: install foreman
         run: go install github.com/andycondon/loremason/cmd/foreman@d7a30f778892
       - name: check the docs
