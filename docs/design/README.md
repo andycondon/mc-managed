@@ -52,7 +52,7 @@ A **release** is what the compose file [pins](host.md#the-release): the exact ve
 
 ```mermaid
 flowchart TD
-  H["mcsctl commits a hold"] --> S["Doco-CD stops the game, and players are warned first"]
+  H["mcsctl commits a hold"] --> S["Doco-CD stops the game, and any players are warned first"]
   S --> P["the protect job checks the world and backs it up"]
   P -- "done" --> R["mcsctl commits the new pins and lifts the hold"]
   P -- "world missing or unreadable, whatever the job says: look first" --> T["the game stays held"]

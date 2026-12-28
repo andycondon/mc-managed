@@ -15,7 +15,7 @@ This release changes on Block Party:
                     -> 26.4.1
   …
 Go ahead? The game stops for it. [y/N] y
-Holding the game. It warns the players and stops, so this can take a while.
+Holding the game. If anyone is on, it warns them before it stops, so this can take a while.
 The release 26.4.1-20261222-1645 is done, and the game is up.
 ```
 

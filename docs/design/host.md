@@ -93,7 +93,8 @@ In the same commit as the pins, they write the second line of the server's descr
 ## Running and stopping
 
 itzg handles the game itself:
-- `STOP_SERVER_ANNOUNCE_DELAY` warns players in chat before every stop, including the scheduled backup's and a hold's. By itself the image gives the time in seconds. `STOP_SERVER_DELAY_COMMAND` is the command it runs in place of that warning, and the sample's says it in minutes. Those minutes are only text, so they have to be changed along with the delay.
+- `STOP_SERVER_ANNOUNCE_DELAY` warns players in chat before every stop that finds anyone on, including the scheduled backup's and a hold's. By itself the image gives the time in seconds. `STOP_SERVER_DELAY_COMMAND` is the command it runs in place of that warning, and the sample's says it in minutes. Those minutes are only text, so they have to be changed along with the delay.
+- `SERVER_RUNNER` starts the image's own runner with an option that skips the warning and the delay when nobody is on. The runner asks the game once, as the stop begins. If the game can't say, for example because it is still starting, the delay runs in full. It also runs to its end when the last player leaves during it, and somebody who joins just after the check is disconnected without a warning. The image has no setting of its own for this yet. It documents `SERVER_RUNNER` for replacing the runner, so check that the game still starts when you move to a newer image. The option needs an image from 2026.11.1 or later.
 - `STOP_DURATION` gives the game time to save.
 - The `mc-health` health check has a `start_period` long enough for a modded start.
 
@@ -118,7 +119,7 @@ Settings are environment variables on the service they change. The one exception
 
 | Service | Settings |
 |---|---|
-| `minecraft` | the release (above), `LEVEL`, `MEMORY`, `STOP_SERVER_ANNOUNCE_DELAY`, `STOP_SERVER_DELAY_COMMAND`, `STOP_DURATION`, `PAUSE_WHEN_EMPTY_SECONDS`, `RCON_CMDS_ON_CONNECT=function mcs:join` for the join message, `BROADCAST_RCON_TO_OPS=false` so that operators don't see that command at each join, and `RCON_PASSWORD`, a sops secret; the console's port isn't published on the host. Leave `ENABLE_RCON` at its default, on: without the console there is no join message, and from Minecraft 26.3 on [no backup](mcs-guard.md#before-a-release) either |
+| `minecraft` | the release (above), `LEVEL`, `MEMORY`, `STOP_SERVER_ANNOUNCE_DELAY`, `STOP_SERVER_DELAY_COMMAND`, `SERVER_RUNNER`, `STOP_DURATION`, `PAUSE_WHEN_EMPTY_SECONDS`, `RCON_CMDS_ON_CONNECT=function mcs:join` for the join message, `BROADCAST_RCON_TO_OPS=false` so that operators don't see that command at each join, and `RCON_PASSWORD`, a sops secret; the console's port isn't published on the host. Leave `ENABLE_RCON` at its default, on: without the console there is no join message, and from Minecraft 26.3 on [no backup](mcs-guard.md#before-a-release) either |
 | `backup` | the schedule, as the job's cron label with its time zone in it: `CRON_TZ=<time-zone> 0 4 * * *` |
 | Doco-CD | `API_KEYS_FILE` (a key with the write role), its port bound to the loopback, and the age key for the repo's sops secrets. `restart_timeout` and the deploy `timeout` are in the stack's `.doco-cd.yaml` |
 

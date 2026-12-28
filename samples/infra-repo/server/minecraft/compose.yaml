@@ -63,6 +63,9 @@ services:
       # What players read when that delay starts. Its minutes are only text, so change
       # them along with the delay.
       STOP_SERVER_DELAY_COMMAND: "say The server is stopping in 5 minutes. Find a safe spot!"
+      # Skips that delay when nobody is on. It's here until the image has a setting
+      # of its own for this.
+      SERVER_RUNNER: "mc-server-runner -stop-server-skip-delay-when-empty"
       STOP_DURATION: "600"
       PAUSE_WHEN_EMPTY_SECONDS: "0"
       RCON_CMDS_ON_CONNECT: function mcs:join
