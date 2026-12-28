@@ -17,5 +17,5 @@ This release changes on Block Party:
                     -> 26.4.1-20261222-1645
 A mod that was taken out of the infra repo isn't listed.
 
-Go ahead? The game stops for it. [y/N] Holding the game. It warns the players and stops, so this can take a while.
+Go ahead? The game stops for it. [y/N] Holding the game. If anyone is on, it warns them before it stops, so this can take a while.
 The release 26.4.1-20261222-1645 is done, and the game is up.

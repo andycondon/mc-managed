@@ -20,5 +20,5 @@ A mod that was taken out of the infra repo isn't listed.
 This release takes no backup of the world as it is now, because of --accept-cut-stop.
 `mcsctl undo` would go back to the backup made at Dec 1, 2026 12:30, of the release 1.21.10-20261001-1200.
 
-Go ahead? The game stops for it. [y/N] Holding the game. It warns the players and stops, so this can take a while.
+Go ahead? The game stops for it. [y/N] Holding the game. If anyone is on, it warns them before it stops, so this can take a while.
 The release 26.4.1-20261222-1645 is done, and the game is up.

@@ -41,7 +41,7 @@ func (k Worker) Do(ctx context.Context, w Work) error {
 		}
 	}
 	w.Resumed = w.Resumed || held
-	k.Say("Holding the game. It warns the players and stops, so this can take a while.")
+	k.Say("Holding the game. If anyone is on, it warns them before it stops, so this can take a while.")
 	if err := k.Repo.Hold(ctx, w.Command+": hold the game for "+w.For, w.Job, w.Ask); err != nil {
 		return notHeld(w, err, held)
 	}
