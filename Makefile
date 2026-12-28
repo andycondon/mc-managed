@@ -10,7 +10,8 @@
 # lint runs the linter with .golangci.yml's rules, over the fast code, then over
 # the slow tests too, and then over all that is built for Linux, where mcs-guard
 # runs. That last one asks go tool for the linter's path, since GOOS=linux go tool
-# would build a linter for Linux.
+# would build a linter for Linux. It turns cgo off, as the image's build does,
+# since Go turns it on wherever CC is set and there is no C compiler for Linux.
 # check is every check but the slow tests: formatting, the slow tag, go vet, lint
 # and the fast tests.
 # test runs the fast tests: no container, no real restic, no network.
@@ -43,7 +44,7 @@ image:
 lint:
 	$(LINT)
 	$(LINT) --build-tags slow
-	GOOS=linux "$$(go tool -modfile=tools/go.mod -n golangci-lint)" run --build-tags slow
+	CGO_ENABLED=0 GOOS=linux "$$(go tool -modfile=tools/go.mod -n golangci-lint)" run --build-tags slow
 
 check:
 	@out="$$(gofmt -l cmd internal test)" || exit 1; \

@@ -79,8 +79,6 @@ The one the test stands for now is the `mcs-guard` from before the first version
 
 ## What GitHub runs
 
-`.github/workflows/docs.yml` runs `foreman docs check` on every pull request. It fails on a broken link, a diagram that doesn't render, or a command that no program has. `foreman` comes from [loremason](https://github.com/andycondon/loremason).
-
 `.github/workflows/ci.yml` runs `make check` and `make test-slow` on every pull request. For a version tag, such as `v0.1.0`, it runs them again. When every one passes and the tagged commit is on `main`, it does two things, neither waiting for the other:
 
 - It builds the `mcs-guard` image and pushes it to GitHub's registry. The run's summary shows the image's line for the infra repo.
@@ -128,6 +126,8 @@ It also marks the programs as a release's, and only a marked one updates itself 
 - `make lint` runs golangci-lint with the rules in `.golangci.yml`.
 - `make check` runs every check but the slow tests: formatting, the slow tag, `go vet`, lint and the fast tests.
 - `make test` runs the fast tests, and `make test-slow` the whole suite, the fast tests included. Both need `jq`, and end with the slowest tests. A fast test should take under a second, but none fails for being slow.
+
+With [Nix](https://nixos.org), `nix develop` opens a shell with Go and everything else these need but Docker, which has to be running for the slow tests. `flake.nix` lists what is in it. Nix is optional: any recent Go, make, git and jq do as well.
 
 Go builds golangci-lint and restic from the versions pinned in `tools/go.mod` and `tools/restic/go.mod`, so neither has to be installed. The first run of each takes longer.
 
