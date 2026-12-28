@@ -89,6 +89,9 @@ func TestWarnings(t *testing.T) {
 		"the last protect refused": {
 			ended(wire.RunProtect, wire.OutcomeRefused, wire.FailureNewer),
 			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last protect failed: a newer Minecraft saved the world"}}},
+		"the last protect found no world": {
+			ended(wire.RunProtect, wire.OutcomeRefused, wire.FailureNoWorld),
+			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last protect failed: there is no world"}}},
 		"the last undo failed part way": {
 			ended(wire.RunUndo, wire.OutcomeFailed, wire.FailureUndoFailed),
 			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last undo failed: it couldn't finish, so run it again"}}},

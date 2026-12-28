@@ -2,7 +2,7 @@
 
 # Deployment
 
-The private infra repo is the one place that says what runs on each host. Every service has a compose file in it, and nothing on a host is changed by hand but Doco-CD itself, which is started there from its own file in the repo. A commit that changes a host's folder is a deploy, so the history of those commits is also the deploy history. To roll a service back, revert its commit. A Minecraft release is the exception: `mcsctl undo` takes it back, because a revert would start the older version on the newer world. The Minecraft server is the first service here, and others follow the same pattern.
+The private infra repo is the one place that says what runs on each host. Every service has a compose file in it, and nothing on a host is changed by hand but Doco-CD itself, which is started there from its own file in the repo. A commit that changes a host's folder is a deploy, so the history of those commits is also the deploy history. To roll a service back, revert its commit, with two exceptions. `mcsctl undo` takes back a Minecraft release, because a revert would start the older version on the newer world. The jobs' `mcs-guard` image can go back only to one that can still read [its record of the last runs](mcs-guard.md#kept-on-disk). The Minecraft server is the first service here, and others follow the same pattern.
 
 This page names roles only. Real host names, folders and ports live only in the infra repo.
 
@@ -32,12 +32,14 @@ Each host runs [Doco-CD](https://github.com/kimdre/doco-cd), one small container
 | Change | How |
 |---|---|
 | Deploy a new image | A commit that changes the image in the service's compose file |
-| Roll back | A revert of that commit, or `mcsctl undo` for a Minecraft release |
+| Roll back | A revert of that commit, or `mcsctl undo` for a Minecraft release. For the `mcs-guard` image, see below |
 | Change a setting | A commit that changes its environment variable in the compose file; the commit is the owner's approval |
 | Add or remove a service | A commit that adds or removes its folder |
 | Change a secret | A commit to that host's encrypted secrets file |
 
 A service that needs steps around a deploy has its own tool make the commit. The Minecraft server's `mcsctl` makes two for each release: a hold that stops the game, then the new release (see [Release](mcsctl.md#release)). Other services take plain commits.
+
+The record of the last runs has a format number, and an `mcs-guard` image refuses a record in a newer format than it knows. The format is now 2, and images from before the `no-world` refusal know only format 1. Once a newer image has recorded a `backup`, `protect` or `undo`, reverting to one of those breaks the jobs: `status` fails, so `mcsctl` gets no new report, and the other three can't record how they ended, so they exit as failed even when their work was done. Nothing checks for this before the commit. The way out is to commit the newer image again, which can read the record.
 
 ## Checks
 

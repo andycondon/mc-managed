@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
+	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
@@ -154,6 +155,7 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 		want    []string
 	}{
 		"the world is newer":          {wire.FailureNewer, []string{"the protected backup on Block Party refused: a newer Minecraft saved the world\n"}},
+		"there is too little room":    {wire.FailureOutOfRoom, []string{"refused: there isn't enough free disk\n"}},
 		"the last stop was cut short": {wire.FailureCutShort, []string{"the game's last stop was cut short", "by itself\n`mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"}},
 	} {
 		o := releasing(t, wire.OutcomeRefused, tt.failure)
@@ -166,6 +168,9 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 		if only := tt.failure != wire.FailureCutShort; only == strings.Contains(stderr, "--accept-cut-stop") {
 			t.Errorf("%s: stderr %q", name, stderr)
 		}
+		if strings.Contains(stderr, "Look at the world") {
+			t.Errorf("%s: stderr %q says to look at the world", name, stderr)
+		}
 		if o.server.pinned != "" {
 			t.Errorf("%s: the new release was pinned", name)
 		}
@@ -173,6 +178,75 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 			t.Errorf("%s: pushed %q, want %q", name, o.messages(), want)
 		}
 		o.kept(protectedAt)
+	}
+}
+
+func TestReleaseOverAWorldThatCannotBeReadKeepsTheGameHeld(t *testing.T) {
+	keepsTheGameHeld(t, wire.FailureUnknown, "refused: it can't tell which Minecraft saved the world\n",
+		"Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run `", "` again to finish it\n")
+}
+
+func TestReleaseOverAMissingWorldKeepsTheGameHeld(t *testing.T) {
+	keepsTheGameHeld(t, wire.FailureNoWorld, "refused: there is no world\n",
+		"Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `", "` again to finish it\n")
+}
+
+// keepsTheGameHeld checks that a release whose protect job refuses with failure,
+// with and without --accept-cut-stop, says the refusal and keeps the game held.
+// before and after are what it says around the command to run again.
+func keepsTheGameHeld(t *testing.T, failure wire.Failure, refusal, before, after string) {
+	t.Helper()
+	for _, args := range [][]string{{"26.4.1"}, {"26.4.1", "--accept-cut-stop"}} {
+		o := releasing(t, wire.OutcomeRefused, failure)
+		code, _, stderr := o.release("y\n", args...)
+		command := "mcsctl release " + strings.Join(args, " ")
+		for _, want := range []string{refusal, "The game stays held. " + before + command + after} {
+			if code != 1 || !strings.Contains(stderr, want) {
+				t.Errorf("%s: exit %d, stderr %q, want %q", command, code, stderr, want)
+			}
+		}
+		if strings.Contains(stderr, "without a backup") {
+			t.Errorf("%s: stderr %q offers to go ahead without a backup", command, stderr)
+		}
+		if want := []string{command + ": hold the game for " + newID}; !slices.Equal(o.messages(), want) {
+			t.Errorf("%s: pushed %q, want %q", command, o.messages(), want)
+		}
+		if o.server.pinned != "" {
+			t.Errorf("%s: the new release was pinned", command)
+		}
+	}
+}
+
+// A new server's game is held until its first release, its pins are empty, and it
+// has no world, so the protect job is done without a backup.
+func TestTheFirstReleaseOfANewServer(t *testing.T) {
+	for name, asked := range map[string]hold.Unfinished{
+		"nothing is asked of a job":         {},
+		"a first try was cut off unwritten": aRelease("26.4.1", false),
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := releasing(t, wire.OutcomeDone, "")
+			o.server.held, o.server.asked = true, asked
+			o.server.pins = release.Release{Mods: []release.ModPin{{Project: "fabric-api"}}}
+			o.server.history = nil
+			o.server.Status.Snapshots, o.server.Status.World = nil, wire.World{}
+			o.server.jobs.Ended.Status.Snapshots, o.server.jobs.Ended.Status.World = nil, wire.World{}
+			code, stdout, stderr := o.release("y\n", "26.4.1")
+			if want := "The release " + newID + " is done, and the game is up.\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+			}
+			if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
+				t.Errorf("pushed %q, want %q", o.messages(), want)
+			}
+			for _, pin := range []string{`MCS_RELEASE: "` + newID + `"`, `VERSION: "26.4.1"`, `MCS_DATA_VERSION: "5012"`, `MODRINTH_PROJECTS: "fabric-api:apiNew01"`} {
+				if !strings.Contains(o.server.pinned, " "+pin+"\n") {
+					t.Errorf("the release commits no %s in:\n%s", pin, o.server.pinned)
+				}
+			}
+			if ran := o.server.jobs.Ran; !slices.Equal(ran, []wire.RunKind{wire.RunProtect}) {
+				t.Errorf("ran the jobs %v, want one protect", ran)
+			}
+		})
 	}
 }
 

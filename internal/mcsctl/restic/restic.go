@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,10 +97,11 @@ func (s Store) Backups(ctx context.Context) ([]offsite.Backup, error) {
 			b.Origin = one.ID
 		}
 		for _, tag := range one.Tags {
-			if tag == resticcli.Protected || strings.HasPrefix(tag, resticcli.ProtectedOn) {
-				b.Protection = append(b.Protection, tag)
+			if release, ok := strings.CutPrefix(tag, resticcli.Release); ok {
+				b.Release = release
 			}
 		}
+		b.Protection = protection(one.Tags)
 		all = append(all, b)
 	}
 	return all, nil
@@ -129,22 +131,93 @@ func (s Offsite) Copy(ctx context.Context, ids []string) error {
 }
 
 // Protect is offsite.Offsite's.
-func (s Offsite) Protect(ctx context.Context, id string, add, remove []string) error {
+func (s Offsite) Protect(ctx context.Context, b offsite.Backup, as offsite.Protection) error {
 	args := []string{"tag", "--retry-lock=" + lockWait}
-	for _, tag := range add {
-		args = append(args, "--add="+tag)
+	has, wants := tags(b.Protection), tags(as)
+	for _, tag := range wants {
+		if !slices.Contains(has, tag) {
+			args = append(args, "--add="+tag)
+		}
 	}
-	for _, tag := range remove {
-		args = append(args, "--remove="+tag)
+	for _, tag := range has {
+		if !slices.Contains(wants, tag) {
+			args = append(args, "--remove="+tag)
+		}
 	}
-	_, err := s.restic(ctx, append(args, id)...)
+	_, err := s.restic(ctx, append(args, b.ID)...)
 	return err
+}
+
+// protection reads a backup's protection from its tags. A day that can't be read is none,
+// as it is to mcs-guard. Of several days, the latest counts.
+func protection(tags []string) offsite.Protection {
+	if !slices.Contains(tags, resticcli.Protected) {
+		return offsite.Protection{}
+	}
+	is := offsite.Protection{On: true}
+	for _, tag := range tags {
+		day, found := strings.CutPrefix(tag, resticcli.ProtectedOn)
+		if on, err := time.Parse(time.DateOnly, day); found && err == nil && on.After(is.Since) {
+			is.Since = on
+		}
+	}
+	return is
+}
+
+// tags returns the tags that say a backup has that protection.
+func tags(p offsite.Protection) []string {
+	switch {
+	case !p.On:
+		return nil
+	case p.Since.IsZero():
+		return []string{resticcli.Protected}
+	}
+	return []string{resticcli.Protected, resticcli.ProtectedOn + p.Since.Format(time.DateOnly)}
 }
 
 // Trim is offsite.Offsite's. It trims as mcs-guard trims the host's store.
 func (s Offsite) Trim(ctx context.Context, keep offsite.Retention) error {
 	_, err := s.restic(ctx, append([]string{"forget", "--quiet", "--retry-lock=" + lockWait}, resticcli.Trim(keep.Daily, keep.Weekly, keep.Monthly)...)...)
 	return err
+}
+
+// KeptByCounts is offsite.Offsite's. restic decides, by a dry run of a trim that keeps no
+// backup for its tags.
+func (s Offsite) KeptByCounts(ctx context.Context, keep offsite.Retention) ([]string, error) {
+	// forget allows --no-lock only in a dry run.
+	got, err := s.restic(ctx, append([]string{"forget", "--dry-run", "--no-lock"}, resticcli.Counts(keep.Daily, keep.Weekly, keep.Monthly)...)...)
+	if err != nil {
+		return nil, err
+	}
+	// restic prints nothing at all for a store that has no backup.
+	if len(bytes.TrimSpace(got)) == 0 {
+		if all, err := s.Backups(ctx); err == nil && len(all) == 0 {
+			return nil, nil
+		}
+	}
+	unreadable := errors.New("the backups that restic forget would keep can't be read")
+	var groups []struct {
+		Keep []struct {
+			ID string `json:"id"`
+		} `json:"keep"`
+	}
+	if err := json.Unmarshal(got, &groups); err != nil {
+		return nil, unreadable
+	}
+	var ids []string
+	for _, group := range groups {
+		for _, one := range group.Keep {
+			if one.ID == "" {
+				return nil, unreadable
+			}
+			ids = append(ids, one.ID)
+		}
+	}
+	// restic refuses to remove every backup, so an answer that keeps none is not one.
+	if len(ids) == 0 {
+		return nil, unreadable
+	}
+	return ids, nil
 }
 
 // Check is offsite.Offsite's.

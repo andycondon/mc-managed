@@ -48,14 +48,14 @@ Releasing the version you already run updates the mods and Fabric.
 flowchart TD
   A{How did it end?}
   A -- "it didn't go ahead, and the game isn't held" --> B["You still have the old release.<br>Fix the reason, then try again"]
-  A -- "the game stays held" --> C["Run the same command again"]
+  A -- "the game stays held" --> C["Run the same command again.<br>Look first if told"]
   A -- "it went ahead, but something is wrong" --> D{"Can you lose what was<br>played since the upgrade?"}
   D -- "yes" --> E["Undo"]
   D -- "no" --> F["Wait for a mod's fix or take the mod out,<br>then release again"]
 ```
 
 - **Fix the reason:** [when a release is refused](../runbooks/release.md#when-a-release-is-refused) lists the usual ones, and Troubleshooting the rest. If you edited the mods, [that edit stays](../runbooks/release.md#add-or-remove-a-mod) until you take it back.
-- **Held:** read [a stuck hold](../runbooks/stuck-hold.md) before you lift the hold by hand. After a failed undo, that could cost you the world.
+- **Held:** read [a stuck hold](../runbooks/stuck-hold.md) before lifting it by hand. After a failed undo or world trouble, that could cost the world.
 - **Undo:** [undo a release](../runbooks/undo.md) brings back the old release and its world. Decide early. The replaced world stays on the disk until you [delete it](../runbooks/undo.md#the-world-it-replaced).
 - **Release again:** see [make a release](../runbooks/release.md), or [a game that keeps crashing](../runbooks/crashing-game.md).
 

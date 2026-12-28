@@ -103,6 +103,8 @@ empty. To change it, run `git pull` in `<infra-clone>`, edit what is before the
 | "has no stable version for Minecraft" | A mod, or one that it needs, isn't out for that version. | Wait for the mod, or remove it as above. |
 | "which isn't in the allowed-licences setting" | A mod's licence isn't one you allow. | Leave the mod out, or allow its licence with `mcsctl config set allowed-licences <licences>`, giving the whole list. |
 | "a newer Minecraft saved the world" | The version is older than the world. | Name a newer version. To go back, see [undo](undo.md). |
+| "it can't tell which Minecraft saved the world" | The world's `level.dat` is missing or can't be understood. The game stays held. | Look at the world first. See [a stuck hold](stuck-hold.md#look-at-the-world-first). |
+| "there is no world" | The server has had a release, and its world is missing. The game stays held. | Look for the old world first, such as on a disk that isn't mounted. Then run the same release again. See [a stuck hold](stuck-hold.md#look-at-the-world-first). |
 | "the game's last stop was cut short" | The world may be only half saved. | See [a crashing game](crashing-game.md). |
 | "Mojang lists no such release", "there is no such thing" or "there is no stable one" | The version is mistyped, or the server, its Java image or Fabric isn't out for it. | Check the version, or try again later. |
 | "there isn't enough free disk" | The host's disk is too full. | Free room on the host. |

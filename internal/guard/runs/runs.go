@@ -17,7 +17,7 @@ import (
 // format is the format the file is written in, and the newest that is read. Raise it
 // with any change to wire.Run or to a word it uses, or an older mcs-guard would
 // misread the file instead of refusing it.
-const format = 1
+const format = 2
 
 // File is the file that holds the last runs.
 type File struct{ path string }

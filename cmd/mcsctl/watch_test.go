@@ -205,6 +205,55 @@ func TestACopyCountsWhenPlayersCannotBeTold(t *testing.T) {
 	}
 }
 
+// lossWarning is what watch warns of when the host's store has lost one backup.
+const lossWarning = "mcsctl: warning: nothing was taken away from the offsite store since the host's store has lost 1 of the backups that should still be in it\n"
+
+func TestWatchSaysThatNothingWasTakenAwayAfterALoss(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err  error // why the date can't be left on the host, or nil
+		code int
+		told int
+	}{
+		"the host is told":       {nil, 0, 1},
+		"the date can't be left": {errors.New("ssh can't connect"), 1, 0},
+	} {
+		o := copying(t)
+		o.server.backups.All = offsitetest.Backups()[1:]
+		o.server.copies.Err = tt.err
+		code, stdout, stderr := o.run("watch")
+		if code != tt.code || !strings.Contains(stdout, "The offsite copy is made") || strings.Count(stderr, lossWarning) != 1 || !strings.HasPrefix(stderr, lossWarning) {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q, want exit %d, the copy made and first %q", name, code, stdout, stderr, tt.code, lossWarning)
+		}
+		if len(o.server.away.Trims) != 0 || len(o.server.copies.Recorded) != tt.told {
+			t.Errorf("%s: trimmed to %+v, and told the host %+v, want no trim and it told %d times", name, o.server.away.Trims, o.server.copies.Recorded, tt.told)
+		}
+	}
+}
+
+// The protection of the oldest backup had ended by the last backup job, and not yet when
+// the newest backup on the host was made.
+func TestWatchTakesTheHostsLastTrimFromItsLastGoodBackupJob(t *testing.T) {
+	for name, tt := range map[string]struct {
+		outcome wire.Outcome
+		stderr  string
+		trims   int
+	}{
+		"the job was done": {wire.OutcomeDone, "", 1},
+		"the job failed":   {wire.OutcomeFailed, lossWarning, 0},
+	} {
+		o := copying(t)
+		o.server.hostStore.Keep = offsite.Retention{Daily: 2}
+		o.server.hostStore.KeepReleases = 3
+		o.server.hostStore.ProtectFor = 20 * 24 * time.Hour
+		o.server.backups.All = offsitetest.Backups()[1:3]
+		o.server.Status.LastRun = map[wire.RunKind]wire.Run{wire.RunBackup: {At: at(22, 4), Outcome: tt.outcome}}
+		code, stdout, stderr := o.run("watch")
+		if code != 0 || stderr != tt.stderr || len(o.server.away.Trims) != tt.trims {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q, trimmed to %+v, want %q and %d trims", name, code, stdout, stderr, o.server.away.Trims, tt.stderr, tt.trims)
+		}
+	}
+}
+
 func TestWatchFailsWhenThereIsNoGoodCopy(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(*server)

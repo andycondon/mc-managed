@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/mcsctl/restic"
@@ -27,6 +28,27 @@ func stores(a *answer) restic.Offsite {
 	return restic.Offsite{
 		Store: restic.Store{Runner: a, Location: "/home/sam/away/store"},
 		From:  restic.OnHost(a, "block", "/srv/minecraft/backups"),
+	}
+}
+
+// mcs-guard writes none of the odd ones, but a change of tags that was cut off, or a hand, can.
+func TestABackupsTagsSayHowItIsProtected(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	for name, tt := range map[string]struct {
+		tags string
+		want offsite.Protection
+	}{
+		"protected since a day":    {`"protected","protected-on=2026-12-20"`, offsite.Protection{On: true, Since: day(20)}},
+		"not protected":            {`"release=1.21.11"`, offsite.Protection{}},
+		"a day alone":              {`"protected-on=2026-12-20"`, offsite.Protection{}},
+		"no day":                   {`"protected"`, offsite.Protection{On: true}},
+		"a day that can't be read": {`"protected","protected-on=yesterday"`, offsite.Protection{On: true}},
+		"two days":                 {`"protected-on=2026-12-22","protected","protected-on=2026-12-20"`, offsite.Protection{On: true, Since: day(22)}},
+	} {
+		a := &answer{result: run.Result{Stdout: []byte(`[{"id":"1f0c","tags":[` + tt.tags + `]}]`)}}
+		if got, err := stores(a).Backups(t.Context()); err != nil || len(got) != 1 || got[0].Protection != tt.want {
+			t.Errorf("%s: got %+v, %v, want the protection %+v", name, got, err, tt.want)
+		}
 	}
 }
 
@@ -65,5 +87,23 @@ func TestAFailureNeverHasTheHostsSSHName(t *testing.T) {
 	}
 	if err := stores(a).Copy(t.Context(), []string{"1f0c"}); err == nil || err.Error() != "restic copy"+why {
 		t.Errorf("copying from it: got %v, want %q", err, "restic copy"+why)
+	}
+}
+
+// Real restic gives no such answer, and reading one as "nothing is kept" would be wrong.
+func TestAnAnswerAboutWhatIsKeptThatCantBeReadIsAnError(t *testing.T) {
+	for name, stdout := range map[string]string{
+		"nothing, where there may be backups": "",
+		"no JSON":                             "keep 1 snapshots:",
+		"no groups":                           "[]",
+		"a group that keeps none":             `[{"keep":null}]`,
+		"a backup with no ID":                 `[{"keep":[{"short_id":"1f0c"}]}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &answer{result: run.Result{Stdout: []byte(stdout)}}
+			if ids, err := stores(a).KeptByCounts(t.Context(), offsite.Retention{Daily: 1}); err == nil {
+				t.Errorf("got %q, want an error", ids)
+			}
+		})
 	}
 }

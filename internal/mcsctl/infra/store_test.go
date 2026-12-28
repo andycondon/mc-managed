@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/run"
@@ -19,6 +20,9 @@ func TestTheHostsStoreIsTheBackupJobs(t *testing.T) {
 		Folder: "/srv/minecraft/backups",
 		ID:     "4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210",
 		Keep:   offsite.Retention{Daily: 7, Weekly: 4, Monthly: 6},
+
+		KeepReleases: 3,
+		ProtectFor:   30 * 24 * time.Hour,
 	}
 	for name, tt := range map[string]struct{ before, after, fails string }{
 		"as the sample has it":      {"", "", ""},
@@ -40,6 +44,45 @@ func TestTheHostsStoreIsTheBackupJobs(t *testing.T) {
 		got, err := repo(g).HostStore(t.Context())
 		if tt.fails == "" && (err != nil || got != want) {
 			t.Errorf("%s: got %+v, %v, want %+v", name, got, err, want)
+		}
+		if tt.fails != "" && (err == nil || !strings.Contains(err.Error(), tt.fails)) {
+			t.Errorf("%s: got %+v, %v, want an error with %q", name, got, err, tt.fails)
+		}
+	}
+}
+
+func TestTheHostsProtectionIsTheBackupJobs(t *testing.T) {
+	sample, err := os.ReadFile("testdata/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const releases, length = `MCS_KEEP_RELEASES: "3"`, "MCS_PROTECT_FOR: 30d"
+	const day = 24 * time.Hour
+	for name, tt := range map[string]struct {
+		before, after string
+		releases      int
+		protectFor    time.Duration
+		fails         string
+	}{
+		"other releases than the default": {releases, `MCS_KEEP_RELEASES: "5"`, 5, 30 * day, ""},
+		"another time than the default":   {length, "MCS_PROTECT_FOR: 36h", 3, 36 * time.Hour, ""},
+		"the least of both":               {length, "MCS_PROTECT_FOR: 1d", 3, day, ""},
+		"no releases set":                 {releases, "", 3, 30 * day, ""},
+		"empty releases":                  {releases, `MCS_KEEP_RELEASES: ""`, 3, 30 * day, ""},
+		"no time set":                     {length, "", 3, 30 * day, ""},
+		"an empty time":                   {length, `MCS_PROTECT_FOR: ""`, 3, 30 * day, ""},
+		"no release":                      {releases, `MCS_KEEP_RELEASES: "0"`, 0, 0, `MCS_KEEP_RELEASES of the backup service in the game's compose file in the infra repo is "0": use a whole number from 1 to 65535`},
+		"too many releases":               {releases, `MCS_KEEP_RELEASES: "65536"`, 0, 0, `is "65536": use a whole number from 1 to 65535`},
+		"a time that is none":             {length, "MCS_PROTECT_FOR: a month", 0, 0, `MCS_PROTECT_FOR of the backup service in the game's compose file in the infra repo is "a month": use a length of time of 1d or more`},
+		"too short a time":                {length, "MCS_PROTECT_FOR: 23h", 0, 0, `is "23h": use a length of time of 1d or more`},
+	} {
+		if !strings.Contains(string(sample), tt.before) {
+			t.Fatalf("%s: the sample has no %s", name, tt.before)
+		}
+		g := &fakeGit{result: run.Result{Stdout: []byte(strings.Replace(string(sample), tt.before, tt.after, 1))}}
+		got, err := repo(g).HostStore(t.Context())
+		if tt.fails == "" && (err != nil || got.KeepReleases != tt.releases || got.ProtectFor != tt.protectFor) {
+			t.Errorf("%s: got %+v, %v, want %d releases for %s", name, got, err, tt.releases, tt.protectFor)
 		}
 		if tt.fails != "" && (err == nil || !strings.Contains(err.Error(), tt.fails)) {
 			t.Errorf("%s: got %+v, %v, want an error with %q", name, got, err, tt.fails)

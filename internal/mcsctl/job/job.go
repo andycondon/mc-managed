@@ -68,6 +68,8 @@ func Why(f wire.Failure) string {
 		return "the game's last stop was cut short, so the world may be only half saved"
 	case wire.FailureUnknown:
 		return "it can't tell which Minecraft saved the world"
+	case wire.FailureNoWorld:
+		return "there is no world"
 	case wire.FailureNewer:
 		return "a newer Minecraft saved the world"
 	case wire.FailureNothingToUndo:

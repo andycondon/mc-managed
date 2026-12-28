@@ -117,6 +117,7 @@ func TestOnlyAnEmptyWorldFolderIsNoWorld(t *testing.T) {
 		none  bool
 	}{
 		"no folder":                 {nil, true},
+		"an empty folder":           {[][]string{}, true},
 		"only the join message":     {[][]string{{"datapacks", "join", "pack.mcmeta"}}, true},
 		"the message and a lock":    {[][]string{{"datapacks", "join", "pack.mcmeta"}, {"session.lock"}}, true},
 		"regions, but no level.dat": {[][]string{{"region", "r.0.0.mca"}, {"session.lock"}}, false},
@@ -124,6 +125,11 @@ func TestOnlyAnEmptyWorldFolderIsNoWorld(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := world.World{Data: t.TempDir(), Name: "world"}
+			if tt.files != nil {
+				if err := os.MkdirAll(w.Folder(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, file := range tt.files {
 				worldtest.Write(t, "☃", append([]string{w.Folder()}, file...)...)
 			}

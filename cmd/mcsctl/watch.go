@@ -24,7 +24,8 @@ func watchCommand(out outside) *cli.Command {
 	configured := needsOwner(out.places, func(*flag.FlagSet) configuredAction {
 		return func(env *cli.Env, _ []string, c config.Config, places files.Places) error {
 			ctx := context.Background()
-			if _, err := reachedReport(ctx, env, out, c, places); err != nil {
+			now, err := reachedReport(ctx, env, out, c, places)
+			if err != nil {
 				return err
 			}
 			key, err := readAPIKey(places.APIKey)
@@ -35,7 +36,7 @@ func watchCommand(out outside) *cli.Command {
 			if err != nil {
 				return fmt.Errorf("the offsite copy failed: %w", err)
 			}
-			copier := offsite.Copier{Stores: out.stores(c, from.Folder), From: from, OffsiteID: c.OffsiteStoreID}
+			copier := offsite.Copier{Stores: out.stores(c, from.Folder), From: from, OffsiteID: c.OffsiteStoreID, LastTrim: now.LastTrim()}
 			due, newest, err := copier.Due(ctx, out.now(), c.CopyInterval)
 			if err != nil {
 				return fmt.Errorf("the offsite copy failed: %w", err)
@@ -55,6 +56,10 @@ func watchCommand(out outside) *cli.Command {
 				return fmt.Errorf("the offsite copy failed: %w", err)
 			}
 			fmt.Fprintf(env.Stdout, "The offsite copy is made, with %d more in the offsite store. The newest backup there was made at %s.\n", made.Added, when(made.Newest, out.zone))
+			// Before the host is told, so that it shows even when that fails.
+			if made.Lost != 0 {
+				env.Warnf("nothing was taken away from the offsite store since the host's store has lost %d of the backups that should still be in it", made.Lost)
+			}
 
 			// In the owner's time zone, since the join message shows the date as it is written.
 			err = out.host(c, key).RecordCopy(ctx, wire.Copied{At: out.now().In(out.zone), BackupAt: made.Newest})

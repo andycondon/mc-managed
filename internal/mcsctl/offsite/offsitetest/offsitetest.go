@@ -5,6 +5,7 @@ package offsitetest
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ type Store struct {
 	From    *Store // the store that Copy copies from
 	CopyErr error  // what Copy fails with, or nil
 	Damage  error  // what Check finds, or nil
+	KeptErr error  // what KeptByCounts fails with, or nil
 
 	Trims   []offsite.Retention // what each trim was to keep
 	Checked int                 // how often it was checked
@@ -62,21 +64,43 @@ func (s *Store) Copy(_ context.Context, ids []string) error {
 }
 
 // Protect is offsite.Offsite's.
-func (s *Store) Protect(_ context.Context, id string, add, remove []string) error {
-	for i, b := range s.All {
-		if b.ID == id {
-			kept := slices.DeleteFunc(slices.Clone(b.Protection), func(tag string) bool { return slices.Contains(remove, tag) })
-			s.All[i].ID, s.All[i].Protection = id+"-changed", append(kept, add...)
+func (s *Store) Protect(_ context.Context, b offsite.Backup, as offsite.Protection) error {
+	for i := range s.All {
+		if s.All[i].ID == b.ID {
+			s.All[i].ID, s.All[i].Protection = b.ID+"-changed", as
 			return nil
 		}
 	}
 	return errors.New("there is no such backup")
 }
 
-// Trim is offsite.Offsite's. It removes nothing.
-func (s *Store) Trim(_ context.Context, keep offsite.Retention) error {
+// Trim is offsite.Offsite's. It removes what KeptByCounts doesn't keep and isn't
+// protected.
+func (s *Store) Trim(ctx context.Context, keep offsite.Retention) error {
 	s.Trims = append(s.Trims, keep)
+	kept, err := s.KeptByCounts(ctx, keep)
+	if err != nil {
+		return err
+	}
+	s.All = slices.DeleteFunc(slices.Clone(s.All), func(b offsite.Backup) bool {
+		return !slices.Contains(kept, b.ID) && !b.Protection.On
+	})
 	return nil
+}
+
+// KeptByCounts is offsite.Offsite's. It goes by the Daily count alone, for stores with
+// at most one backup a day: the Weekly and Monthly counts keep nothing here.
+func (s *Store) KeptByCounts(_ context.Context, keep offsite.Retention) ([]string, error) {
+	if s.KeptErr != nil {
+		return nil, s.KeptErr
+	}
+	newest := slices.Clone(s.All)
+	slices.SortFunc(newest, func(a, b offsite.Backup) int { return b.Time.Compare(a.Time) })
+	var ids []string
+	for _, b := range newest[:min(keep.Daily, len(newest))] {
+		ids = append(ids, b.ID)
+	}
+	return ids, nil
 }
 
 // Check is offsite.Offsite's.
@@ -87,19 +111,26 @@ func (s *Store) Check(context.Context) error {
 
 // Protection is the Protection of a backup that was protected on a day, as in
 // 2026-12-22.
-func Protection(day string) []string { return []string{"protected", "protected-on=" + day} }
+func Protection(day string) offsite.Protection {
+	on, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		panic(err)
+	}
+	return offsite.Protection{On: true, Since: on}
+}
 
 // Night is when the backup of that day of December was made.
 func Night(day int) time.Time { return time.Date(2026, 12, day, 4, 0, 0, 0, time.UTC) }
 
 // Backups returns what the host's store has in the tests: four backups, the oldest first,
-// with the first two protected. The second got another ID when it was.
+// with the first two protected. The second got another ID when it was. Each was last
+// played on a release of its own.
 func Backups() []offsite.Backup {
 	return []offsite.Backup{
-		{ID: "a", Origin: "a", Time: Night(1), Protection: Protection("2026-12-01")},
-		{ID: "b2", Origin: "b", Time: Night(20), Protection: Protection("2026-12-20")},
-		{ID: "c", Origin: "c", Time: Night(21)},
-		{ID: "d", Origin: "d", Time: Night(22)},
+		{ID: "a", Origin: "a", Time: Night(1), Protection: Protection("2026-12-01"), Release: "1.21.10-20261101-1200"},
+		{ID: "b2", Origin: "b", Time: Night(20), Protection: Protection("2026-12-20"), Release: "1.21.11-20261210-1200"},
+		{ID: "c", Origin: "c", Time: Night(21), Release: "1.21.11-20261220-1200"},
+		{ID: "d", Origin: "d", Time: Night(22), Release: "1.21.11-20261221-1200"},
 	}
 }
 
@@ -150,8 +181,8 @@ func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.
 		}
 		here := oldest(t, host, 4)
 		for i, want := range Backups() {
-			if b := here[i]; !b.Time.Equal(want.Time) || !slices.Equal(b.Protection, want.Protection) {
-				t.Errorf("backup %d is %+v, want it made at %s, with the protection %q", i, b, want.Time, want.Protection)
+			if b := here[i]; !b.Time.Equal(want.Time) || b.Protection != want.Protection || b.Release != want.Release {
+				t.Errorf("backup %d is %+v, want it made at %s, with the protection %+v and the release %s", i, b, want.Time, want.Protection, want.Release)
 			}
 		}
 		ids := []string{here[0].ID, here[2].ID}
@@ -166,31 +197,50 @@ func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.
 			t.Fatalf("copying two: %v", err)
 		}
 		// copied checks that the offsite store has the two, the first with that
-		// protection, and returns the first one's ID there.
-		copied := func(protection []string) string {
+		// protection, and returns the first one there.
+		copied := func(protection offsite.Protection) offsite.Backup {
 			t.Helper()
 			there := oldest(t, away, 2)
 			for i, from := range []offsite.Backup{here[0], here[2]} {
-				if there[i].Origin != from.Origin || !there[i].Time.Equal(from.Time) {
+				if there[i].Origin != from.Origin || !there[i].Time.Equal(from.Time) || there[i].Release != from.Release {
 					t.Errorf("got %+v offsite, want the copy of %+v", there[i], from)
 				}
 			}
-			if !slices.Equal(there[0].Protection, protection) || len(there[1].Protection) != 0 {
-				t.Errorf("got %+v, want only the first one protected, by %q", there, protection)
+			if there[0].Protection != protection || there[1].Protection.On {
+				t.Errorf("got %+v, want only the first one protected, as %+v", there, protection)
 			}
-			return there[0].ID
+			return there[0]
 		}
 		first := copied(here[0].Protection)
-		if err := away.Protect(t.Context(), first, nil, here[0].Protection); err != nil {
+		if err := away.Protect(t.Context(), first, offsite.Protection{}); err != nil {
 			t.Errorf("taking the protection off: %v", err)
 		}
-		first = copied(nil)
-		if err := away.Protect(t.Context(), first, Protection("2026-12-22"), nil); err != nil {
+		first = copied(offsite.Protection{})
+		if err := away.Protect(t.Context(), first, Protection("2026-12-22")); err != nil {
 			t.Errorf("protecting it: %v", err)
 		}
 		copied(Protection("2026-12-22"))
 		if err := away.Trim(t.Context(), offsite.Retention{Daily: 7}); err != nil {
 			t.Errorf("trimming it: %v", err)
+		}
+		// A third, newer than both, so that the unprotected one of the two is one that a
+		// Daily of 1 doesn't reach, like the protected one.
+		if err := away.Copy(t.Context(), []string{here[3].ID}); err != nil {
+			t.Fatalf("copying a third: %v", err)
+		}
+		before := oldest(t, away, 3)
+		kept, err := away.KeptByCounts(t.Context(), offsite.Retention{Daily: 1})
+		if err != nil || !slices.Equal(kept, []string{before[2].ID}) {
+			t.Errorf("got the kept backups %q, %v, want only the newest, %q", kept, err, before[2].ID)
+		}
+		if after := oldest(t, away, 3); !reflect.DeepEqual(after, before) {
+			t.Errorf("asking what is kept changed the store from %+v to %+v", before, after)
+		}
+		if err := away.Trim(t.Context(), offsite.Retention{Daily: 1}); err != nil {
+			t.Errorf("trimming it to one: %v", err)
+		}
+		if after, want := oldest(t, away, 2), []offsite.Backup{before[0], before[2]}; !reflect.DeepEqual(after, want) {
+			t.Errorf("after the trim the store has %+v, want the protected one and the newest, %+v", after, want)
 		}
 		if err := away.Check(t.Context()); err != nil {
 			t.Errorf("checking it: %v", err)

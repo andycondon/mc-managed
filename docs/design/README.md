@@ -2,7 +2,7 @@
 
 The game runs on the stock `itzg/minecraft-server` image, which downloads Minecraft itself, so we publish none of Minecraft's files. Three small programs of ours look after its world, its versions and the players' own games. This page follows one release through them. To use them, read [Running your server](../guide/running-your-server.md).
 
-- **`mcs-guard`** runs on the host, in short-lived containers. It backs up the world every night and before a release, checks that a release is safe for the world, and puts the old world back on an undo.
+- **`mcs-guard`** runs on the host, in short-lived containers. It backs up the world every night and before a release, checks that a release is safe for it, and puts the old world back on an undo.
 - **`mcsctl`** runs on the owner's Mac. It makes releases, undoes them, copies backups offsite, and warns the owner before it acts.
 - **[`mcplay`](launch.md)** runs on any Mac that plays: the owner's, and a Mac that only plays. It doesn't show the host's warnings first, and commits nothing.
 
@@ -55,14 +55,15 @@ flowchart TD
   H["mcsctl commits a hold"] --> S["Doco-CD stops the game, and players are warned first"]
   S --> P["the protect job checks the world and backs it up"]
   P -- "done" --> R["mcsctl commits the new pins and lifts the hold"]
-  P -- "refused or failed" --> B["mcsctl lifts the hold only"]
-  P -- "nobody can say, or mcsctl was stopped" --> T["the game stays held"]
+  P -- "world missing or unreadable: look first" --> T["the game stays held"]
+  P -- "refused or failed for any other reason" --> B["mcsctl lifts the hold only"]
+  P -- "nobody can say, or mcsctl was stopped" --> T
   R --> N["the game starts on 26.4.1 and converts the world"]
   B --> O["the game starts on 1.21.11 again"]
   T -- "the owner runs the same command again" --> H
 ```
 
-A [hold](host.md#the-hold) is a commit that keeps the game stopped. It also tells the job which release is coming. These are its two commits, made in a test repo and shortened:
+A [hold](host.md#the-hold) is a commit that keeps the game stopped. It tells the job which release is coming. Its two commits, from a test repo and shortened:
 
 ```diff
 mcsctl release 26.4.1: hold the game for 26.4.1-20261222-1645
@@ -78,7 +79,7 @@ mcsctl release 26.4.1: done, with the hold lifted
 +      replicas: 1
 ```
 
-We wrote this part because the itzg image opens whatever world it finds, without reading its version. A scheduled backup can't know that a release is coming, or put back a world and its release together.
+We wrote this part because the itzg image opens any world, without reading its version. A scheduled backup can't know that a release is coming, or put back a world and its release together.
 
 ## An undo
 
@@ -98,7 +99,7 @@ flowchart LR
   C1 -- "renamed second" --> W2
 ```
 
-The world that comes back lacks everything played since that backup. If the job fails partway, the game stays held, because the world may not be as it was.
+The restored world lacks everything played since that backup. If the job fails partway, the game stays held, because the world may have changed.
 
 ## The players' side
 
@@ -134,7 +135,7 @@ A [pack](launch.md#packs-and-sets) is a named choice of mods, shaders and resour
 - A release or undo is committed only after its job succeeds and names that same release or undo. Otherwise the current release comes back, or the game stays held when starting it may not be safe. [Running a job](mcsctl.md#running-a-job) has every case.
 - No release goes onto a world saved by a newer Minecraft, or one whose version can't be read. Minecraft itself would open a newer world and report healthy.
 - A world is backed up only after a clean stop, so no backup is half saved. To get a fix to a game that keeps crashing, the owner can accept a stop that was cut short, and then no backup is taken.
-- Before every other release the world is backed up, unless there is none yet. By default the last three releases' backups are protected for 30 days, and the newest for as long as it is the newest. No trim removes a protected one.
+- Every other release backs up the world first. Only the server's first may find no world; after it, a missing world keeps the game held. By default the last three releases' backups are protected for 30 days, and the newest for as long as it is the newest. No trim removes a protected one.
 - Only a commit lifts a hold. A stop by hand isn't a hold: Doco-CD starts the game again at its next poll.
 - A missing backup store, on the host or offsite, is an error. Nothing creates a new one in its place.
 - An undo leaves the current world whole until the old one is fully restored, and then sets it aside.

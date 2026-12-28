@@ -46,6 +46,7 @@ func TestWhySaysWhatAReleaseOrUndoCanRunInto(t *testing.T) {
 	for failure, want := range map[wire.Failure]string{
 		wire.FailureNotAsked:      "nothing was asked of it",
 		wire.FailureUnknown:       "it can't tell which Minecraft saved the world",
+		wire.FailureNoWorld:       "there is no world",
 		wire.FailureNewer:         "a newer Minecraft saved the world",
 		wire.FailureNothingToUndo: "the release to go back to has no protected backup",
 		wire.FailureUndoFailed:    "the job's log there says why",

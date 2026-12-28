@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite/offsitetest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/restic"
+	"github.com/andycondon/mc-managed/internal/resticcli"
 	"github.com/andycondon/mc-managed/internal/run"
 	"github.com/andycondon/mc-managed/internal/slowtest"
 )
@@ -55,9 +57,9 @@ func makeHost(folder string) error {
 		if err := os.WriteFile(file, []byte("the world on "+b.Time.String()), 0o600); err != nil {
 			return err
 		}
-		args := []string{"backup", "--quiet", "--group-by=", "--time=" + b.Time.Local().Format(time.DateTime), "--tag=release=1.21.11-20261201-1200"}
-		for _, tag := range b.Protection {
-			args = append(args, "--tag="+tag)
+		args := []string{"backup", "--quiet", "--group-by=", "--time=" + b.Time.Local().Format(time.DateTime), "--tag=" + resticcli.Release + b.Release}
+		if b.Protection.On {
+			args = append(args, "--tag="+resticcli.Protected, "--tag="+resticcli.ProtectedOn+b.Protection.Since.Format(time.DateOnly))
 		}
 		if err := runRestic(hostMade, append(args, file)...); err != nil {
 			return err
@@ -144,6 +146,57 @@ func TestRealStoresKeepTheContract(t *testing.T) {
 	offsitetest.TestStores(t, func(t *testing.T, host, away *offsitetest.Store) (offsite.Store, offsite.Offsite, string) {
 		return real(t, host, away)
 	})
+}
+
+// The contract covers only the daily count.
+func TestRealResticKeepsByTheWeeklyAndMonthlyCountsToo(t *testing.T) {
+	t.Parallel()
+	folder := filepath.Join(t.TempDir(), "away")
+	if err := os.CopyFS(folder, os.DirFS(awayMade)); err != nil {
+		t.Fatal(err)
+	}
+	store := restic.Offsite{Store: restic.Store{Runner: noCache{}, Location: folder}}
+	// The oldest first: one of the month before, one of the week before in the newest
+	// one's month, and the newest. Each is at noon in the middle of its week, so that no
+	// time zone changes the answer.
+	days := []string{"2026-11-18", "2026-12-09", "2026-12-16"}
+	for _, day := range days {
+		file := filepath.Join(t.TempDir(), day)
+		if err := os.WriteFile(file, []byte("the world on "+day), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := runRestic(folder, "backup", "--quiet", "--group-by=", "--time="+day+" 12:00:00", file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := store.Backups(t.Context())
+	if err != nil || len(all) != len(days) {
+		t.Fatalf("got the backups %+v, %v, want %d", all, err, len(days))
+	}
+	slices.SortFunc(all, func(a, b offsite.Backup) int { return a.Time.Compare(b.Time) })
+	for name, tt := range map[string]struct {
+		keep offsite.Retention
+		want []string
+	}{
+		"weekly":  {offsite.Retention{Daily: 1, Weekly: 2}, []string{all[1].ID, all[2].ID}},
+		"monthly": {offsite.Retention{Daily: 1, Monthly: 2}, []string{all[0].ID, all[2].ID}},
+	} {
+		got, err := store.KeptByCounts(t.Context(), tt.keep)
+		slices.Sort(got)
+		slices.Sort(tt.want)
+		if err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, tt.want)
+		}
+	}
+}
+
+// An empty store is the one that restic answers with nothing at all.
+func TestRealResticKeepsNothingOfAnEmptyStore(t *testing.T) {
+	t.Parallel()
+	_, to, _ := real(t, &offsitetest.Store{StoreID: "any"}, &offsitetest.Store{StoreID: "any"})
+	if got, err := to.KeptByCounts(t.Context(), offsite.Retention{Daily: 1}); err != nil || len(got) != 0 {
+		t.Errorf("got %q, %v, want none", got, err)
+	}
 }
 
 // tags returns the tags of every backup in the store, by the day it was made.

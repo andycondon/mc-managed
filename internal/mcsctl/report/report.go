@@ -5,6 +5,7 @@ package report
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -53,6 +54,18 @@ func Fetch(ctx context.Context, h Host, last *wire.Status) Report {
 		return Report{Guard: last, Err: errors.New("it gave the last one again: check the exchange-folder setting")}
 	}
 	return Report{Guard: &status, New: true}
+}
+
+// LastTrim returns when the host last trimmed its store, or zero when that isn't known.
+// The backup job trims it last, so that is when the last one ended, if it ended well.
+func (r Report) LastTrim() time.Time {
+	if r.Guard == nil {
+		return time.Time{}
+	}
+	if last := r.Guard.LastRun[wire.RunBackup]; last.Outcome == wire.OutcomeDone {
+		return last.At
+	}
+	return time.Time{}
 }
 
 // The warnings mcsctl adds to mcs-guard's. They never cross between the two.

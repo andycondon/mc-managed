@@ -50,10 +50,10 @@ classDiagram
 
 1. With no release asked for, it refuses with `not-asked`.
 2. It refuses with `no-store` or `wrong-store` when the store is missing or isn't the expected one, and with `running` when the game holds the lock.
-3. A missing world is `done` with no backup, whatever the last stop.
-4. Then a stop that isn't clean refuses with `cut-short`, unless `AcceptCutStop` is set.
-5. Then a version that can't be read refuses with `unknown`, and a world newer than `Next` refuses with `newer`.
-6. A cut stop that was accepted gets the version check, and then no backup.
+3. A missing world is `done` with no backup before the server's first release, when `Release` is empty, whatever the last stop. After that release it refuses with `no-world`, whatever the last stop, and whether or not `AcceptCutStop` is set. If the run can't be recorded, as over the bare mount point of a disk that isn't mounted, `protect` still exits non-zero and says both. Over such a mount point `status` reports no world version and no `protect` run, which `mcsctl` goes by.
+4. Then a version that can't be read refuses with `unknown`, whatever the last stop, and whether or not `AcceptCutStop` is set.
+5. Then a stop that isn't clean refuses with `cut-short`, unless `AcceptCutStop` is set.
+6. Then a world newer than `Next` refuses with `newer`. A cut stop that was accepted gets this check too, and then no backup.
 7. Otherwise it takes a backup and protects it.
 
 Every other release takes a protected backup. That includes one that only changes mods, because removing a mod can drop its blocks from the world.
@@ -78,6 +78,7 @@ A **protected backup** is a snapshot with restic's `protected` tag, its release,
 | `running` | the game still holds the world's lock |
 | `cut-short` | the game's last stop didn't end in a clean save, and the owner hasn't accepted that |
 | `unknown` | the world's version can't be read or isn't known |
+| `no-world` | there is no world to protect, though the server has had a release |
 | `newer` | the world was saved by a newer Minecraft than the next release's |
 | `nothing-to-undo` | the release to go back to has no protected backup in the store |
 | `out-of-room` | the backup or the undo would leave less than `MinFreeDisk` free |

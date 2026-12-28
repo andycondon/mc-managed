@@ -132,6 +132,8 @@ func why(f wire.Failure) string {
 		return "it can't tell which Minecraft saved the world"
 	case wire.FailureNewer:
 		return "a newer Minecraft saved the world"
+	case wire.FailureNoWorld:
+		return "there is no world"
 	case wire.FailureNothingToUndo:
 		return "the release to go back to has no protected backup"
 	case wire.FailureOutOfRoom:

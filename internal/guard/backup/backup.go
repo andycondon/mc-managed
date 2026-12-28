@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/guard/settings"
+	"github.com/andycondon/mc-managed/internal/protection"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -198,12 +199,18 @@ func cutShort() error {
 	return refuse(wire.FailureCutShort, "the last stop was cut short: the game's log doesn't show the world saved after the stop began, so the world may be only half saved")
 }
 
+// unreadable refuses a job because the world's version can't be read. errors.Is finds
+// err in the refusal.
+func unreadable(err error) error {
+	return refuse(wire.FailureUnknown, "it can't tell which Minecraft saved the world: %w", err)
+}
+
 // version returns the Minecraft that saved the world, and refuses when that can't be
 // told. errors.Is finds an ErrNoWorld in the refusal.
 func (m Maker) version() (wire.GameVersion, error) {
 	version, err := m.World.Version()
 	if err != nil {
-		return wire.GameVersion{}, refuse(wire.FailureUnknown, "it can't tell which Minecraft saved the world: %w", err)
+		return wire.GameVersion{}, unreadable(err)
 	}
 	return version, nil
 }
@@ -263,7 +270,7 @@ func (r Routine) Run(ctx context.Context) (Saved, error) {
 	if err == nil {
 		var all []wire.Snapshot
 		if all, err = r.Maker.Store.Snapshots(ctx); err == nil {
-			err = r.Maker.Store.Unprotect(ctx, lapsed(all, r.Retention, r.Today)...)
+			err = r.Maker.Store.Unprotect(ctx, protection.Lapsed(all, r.Retention.KeepReleases, r.Retention.ProtectFor, r.Today)...)
 		}
 	}
 	if err == nil {
