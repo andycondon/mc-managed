@@ -1,20 +1,19 @@
 # Restore a backup
 
-Use this to put back the world from a backup of your choice, and keep the release that
-runs now. What was played since that backup is then only in the world that you set aside.
+Use this to put a backup's world back and keep the release that runs now. What was played
+since the newest backup is then only in the world that you set aside.
 
 [Names in the commands](README.md#names-in-the-commands) says where to find the values.
 
 ## If the world is missing
 
-When a message says that the world may be missing or damaged, first stop the game from
-making a new one: do step 3 now, unless the game is held already. Then look for the world, by
-step 1 of [look at the world first](stuck-hold.md#look-at-the-world-first). If there is a
-`<LEVEL>-before-undo-…` and no `<LEVEL>`, an undo is unfinished: see
-[when an undo keeps failing](stuck-hold.md#when-an-undo-keeps-failing).
+When a message says that the world may be missing or damaged, **first hold the game by step 3,**
+so that it can't make a new one. Then [look for the world](stuck-hold.md#look-at-the-world-first),
+by step 1 there. If there is a `<LEVEL>-before-undo-…` and no `<LEVEL>`,
+[finish the undo](stuck-hold.md#when-an-undo-keeps-failing) instead.
 
-If you find the world, put it right and go to step 5. Otherwise restore a backup. If a release
-holds the game, run that release again in place of step 5.
+If you find the world, make the check in step 4, put the world right and go to step 5.
+Otherwise restore a backup. If a release holds the game, run it again in place of step 5.
 
 ## Restore it
 
@@ -27,8 +26,8 @@ holds the game, run that release again in place of step 5.
    **Don't pick one whose `version` is newer than the Minecraft that runs now.** Nothing
    stops the older game from opening that world, and it can damage it.
 
-2. On the host, restore it into a folder beside the world. People can go on playing. Take
-   the image, the store's ID and the free disk from the `backup` job in the compose file:
+2. On the host, restore it beside the world, while people play on. The values are in the
+   `backup` job in the compose file:
 
    ```sh
    sudo docker run --rm \
@@ -37,19 +36,19 @@ holds the game, run that release again in place of step 5.
      <mcs-guard-image> restore <backup-ID>
    ```
 
-   Go on only when it says "The backup is in the folder …". Until then the folder may hold
-   only part of the world. If the restore was cut off, see that `sudo docker ps` shows no
-   restore still running. Then delete the folder and restore again. **Type its whole name, since
+   **Go on only when it says "The backup is in the folder …".** Until then it may hold
+   only part of the world. If the restore was cut off, **wait until `sudo docker ps` shows no
+   `mcs-guard restore`,** then delete the folder and restore again. **Type its whole name, since
    `<LEVEL>` alone is the live world.**
 
    ```sh
    sudo rm -r <world-folder>/<LEVEL>-restored-<start-of-ID>
    ```
 
-3. Hold the game: in the compose file, set its `replicas` to 0, then commit and push. Wait
-   until `mcsctl status` shows the game down.
+3. Hold the game: set its `replicas` to 0 in the compose file, commit and push.
 
-4. On the host, set the world aside and put the restored one in its place:
+4. On the host, run `sudo docker ps`. **Move no folder while it shows a name that starts with
+   `<stack>-`,** since the game or a job could still be using it. Then swap the worlds:
 
    ```sh
    cd <world-folder>
@@ -57,12 +56,33 @@ holds the game, run that release again in place of step 5.
    sudo mv -T <LEVEL>-restored-<start-of-ID> <LEVEL>
    ```
 
-   If there is no world to set aside, leave out the first `mv`.
+   With no world to set aside, leave out the first `mv`.
 
-5. **Check that `<LEVEL>` is there**, because the game makes a new world when it isn't. Then
-   set `replicas` back to 1, commit and push.
+5. **Check that the world is there**, because the game makes a new one when it isn't:
+
+   ```sh
+   sudo ls -l <world-folder>/<LEVEL>/level.dat
+   ```
+
+   Then set `replicas` back to 1, commit and push.
 
 6. When `mcsctl status` shows the game up, join and look at the world.
 
-To go back to the world you had, hold the game again and swap the two folders. Once you are
-sure that you don't need `<LEVEL>-aside`, delete it, and type its whole name then too.
+## Go back to the world you had
+
+Hold the game by step 3, **make the check in step 4,** swap the folders, and go on from step 5:
+
+```sh
+cd <world-folder>
+sudo mv -T <LEVEL> <LEVEL>-restored-<start-of-ID>
+sudo mv -T <LEVEL>-aside <LEVEL>
+```
+
+## Delete the world you set aside
+
+Do this once you are sure that you don't need it. **Type the whole name, since `<LEVEL>` alone
+is the live world.**
+
+```sh
+sudo rm -r <world-folder>/<LEVEL>-aside
+```

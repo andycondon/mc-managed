@@ -7,8 +7,9 @@ with [Set up the server](setup-server.md). For a Mac that only plays, see
 1. Install the tools with `brew install restic sops age`.
 2. Make `ssh <ssh-name>` reach the server without asking for a password. Add this Mac's public
    key to `~/.ssh/authorized_keys` on the server, from a machine that can still log in.
-3. Get your age key from the password manager. Save it as
-   `~/Library/Application Support/sops/age/keys.txt`, and run `chmod 600` on it.
+3. Get your age key from the password manager. Save it in
+   `~/Library/Application Support/sops/age/keys.txt`, below any keys already there, and run
+   `chmod 600` on that file.
 4. Clone the infra repo, and turn on its check:
 
    ```sh
@@ -52,7 +53,8 @@ with [Set up the server](setup-server.md). For a Mac that only plays, see
    | `<offsite-store>` | a folder's full path, or a restic location such as `sftp:` | |
    | `<offsite-store-ID>` | `id` in `restic cat config --insecure-no-password -r <offsite-store>` | |
 
-8. Run `mcsctl status`, which should show how the server is.
+8. Run `mcsctl status`, which should show how the server is. If another Mac has made the offsite
+   copies until now, [stop its job](#stop-the-offsite-job-on-the-old-mac).
 
 To play on this Mac too, follow [Set up a Mac that only plays](setup-play-only-mac.md) from its
 step 2.
@@ -60,7 +62,8 @@ step 2.
 ## Stop the offsite job on the old Mac
 
 `mcsctl install` also starts an hourly job that makes the offsite copy and updates `mcsctl`. Only
-one Mac should make the copy, so stop the job on the old one, also when you give that Mac away:
+one Mac should make the copy, since each trims the store by the keep counts in its own clone,
+which may be old. Stop the job on the old one:
 
 ```sh
 launchctl bootout gui/$(id -u)/mcsctl.watch
@@ -68,6 +71,10 @@ rm ~/Library/LaunchAgents/mcsctl.watch.plist
 ```
 
 From then on, update `mcsctl` there with `mcsctl update`.
+
+**Erase that Mac before you give it away**: it holds your age key, the key to Doco-CD and an ssh
+key that the server accepts. If the offsite store is a folder on it,
+[move the store](#move-an-offsite-store-from-the-old-mac) first.
 
 ## Move an offsite store from the old Mac
 
@@ -81,7 +88,7 @@ have backups that the server no longer has.
 3. See that the copy is whole:
 
    ```sh
-   restic -r <offsite-store> --insecure-no-password check
+   restic -r <offsite-store> --insecure-no-password check --read-data
    ```
 
 4. Go on with step 7 above, and give the folder's place on this Mac. After that, `mcsctl watch`
