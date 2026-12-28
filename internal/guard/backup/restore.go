@@ -79,7 +79,7 @@ func (r Restore) find(ctx context.Context) (string, error) {
 	case r.Backup == "":
 		return "", refuse("", "no backup was named: give its ID, or the start of it")
 	case len(matches) == 0:
-		return "", refuse("", "the store has no backup %s", r.Backup)
+		return "", refuse("", "the store has no backup %s: `restic snapshots` lists the ones it has", r.Backup)
 	case len(matches) > 1:
 		return "", refuse("", "more than one backup starts with %s: give more of its ID", r.Backup)
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 // warned is what every command shows first when the host's report has two warnings.
-const warned = "Needs attention:\n  - the newest backup is too old\n  - there is no offsite copy\n\n"
+const warned = "Needs attention:\n  - the newest backup is too old\n    Run `mcsctl backup`, for which the game stops, and put right what it reports.\n  - there is no offsite copy\n    Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't.\n\n"
 
 // acting lists the commands that change something, each with what it says right after
 // the warnings.
@@ -53,7 +53,7 @@ func TestWarningsFromAnOldReportSayHowOldTheyAre(t *testing.T) {
 	o.status(1)
 	o.server.Job = "backup"
 	want := "The backup job is running on Block Party, so there is no new report until it ends.\n" +
-		"The last report is from Dec 22, 2026 16:30.\nNeeds attention:\n  - the newest backup is too old\n\nThis undo takes "
+		"The last report is from Dec 22, 2026 16:30.\nNeeds attention:\n  - the newest backup is too old\n    Run `mcsctl backup`, for which the game stops, and put right what it reports.\n\nThis undo takes "
 	if _, stdout, _ := o.undo("n\n"); !strings.HasPrefix(stdout, want) {
 		t.Errorf("got %q, want %q", stdout, want)
 	}
@@ -152,7 +152,7 @@ func TestNothingIsDoneWhenTheInfraRepoCannotBeRead(t *testing.T) {
 
 func TestAnUnfinishedReleaseThatCannotGoAheadSaysHowToLiftTheHold(t *testing.T) {
 	o, code, _, stderr := act(t, "release 1.99", func(s *server) { s.held, s.asked = true, aRelease("1.99", false) })
-	if want := "there is no Minecraft release 1.99\nThe game stays held. If this release can't go ahead any more, set the game's replicas back to 1 in the infra repo"; code != 1 || !strings.Contains(stderr, want) {
+	if want := "there is no Minecraft release 1.99\nThe game stays held. If this release can't go ahead any more, lift the hold by hand, as docs/runbooks/stuck-hold.md in the mc-managed repo says"; code != 1 || !strings.Contains(stderr, want) {
 		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
 	}
 	o.changedNothing("release 1.99")
@@ -163,7 +163,7 @@ func TestAnUndoWithNothingToGoBackToWarnsThenRefuses(t *testing.T) {
 		s.Status.Snapshots = nil
 		s.Status.Warnings = []wire.Warning{{ID: wire.WarningBackupOld, Text: "there is no backup"}}
 	})
-	if want := "nothing was changed: there is no protected backup from an earlier release"; code != 1 || stdout != "Needs attention:\n  - there is no backup\n\n" || !strings.Contains(stderr, want) {
+	if want := "nothing was changed: there is no protected backup from an earlier release"; code != 1 || stdout != "Needs attention:\n  - there is no backup\n    Run `mcsctl backup`, for which the game stops, and put right what it reports.\n\n" || !strings.Contains(stderr, want) {
 		t.Errorf("exit %d, stdout %q, stderr %q, want the warning, then %q", code, stdout, stderr, want)
 	}
 	o.changedNothing("undo")

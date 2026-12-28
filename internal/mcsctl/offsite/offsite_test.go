@@ -112,9 +112,9 @@ func TestACopyIsDueByTheNewestOffsite(t *testing.T) {
 		"an older one listed last": {func(away *offsitetest.Store) { away.All = append(away.All, older) },
 			2 * time.Hour, false, newest, ""},
 		"the store is missing": {func(away *offsitetest.Store) { away.StoreID = "" }, 0, false, time.Time{},
-			"the offsite store is missing: check the offsite-store setting"},
+			"the offsite store is missing: check the offsite-store setting, and look for it, such as on a disk that isn't mounted, before you make a new one"},
 		"the store has another ID": {func(away *offsitetest.Store) { away.StoreID = "beef" }, 0, false, time.Time{},
-			"the offsite store isn't the expected one: its ID is beef, and offsite-store-id is 4f1c"},
+			"the offsite store isn't the expected one: its ID is beef, and offsite-store-id is 4f1c. Put the right store back, and change the setting only if you mean to change stores"},
 	} {
 		c, host, away := newCopier()
 		away.All[0].Time = newest
@@ -165,15 +165,15 @@ func TestACopyThatCannotGoAheadChangesNothing(t *testing.T) {
 		want   string
 	}{
 		"the offsite store is missing": {func(_ *offsite.Copier, _, away *offsitetest.Store) { away.StoreID = "" }, false,
-			"the offsite store is missing: check the offsite-store setting"},
+			"the offsite store is missing: check the offsite-store setting, and look for it, such as on a disk that isn't mounted, before you make a new one"},
 		"the offsite store has another ID": {func(_ *offsite.Copier, _, away *offsitetest.Store) { away.StoreID = "beef" }, false,
-			"the offsite store isn't the expected one: its ID is beef, and offsite-store-id is 4f1c"},
+			"the offsite store isn't the expected one: its ID is beef, and offsite-store-id is 4f1c. Put the right store back, and change the setting only if you mean to change stores"},
 		"the host's store is missing": {func(_ *offsite.Copier, host, _ *offsitetest.Store) { host.StoreID = "" }, false,
-			"the host's store is missing: check where the backup job mounts it from in the infra repo"},
+			"the host's store is missing: check where the backup job mounts it from in the infra repo, and look for it, such as on a disk that isn't mounted, before you make a new one"},
 		"the host's store has another ID": {func(_ *offsite.Copier, host, _ *offsitetest.Store) { host.StoreID = "beef" }, false,
-			"the host's store isn't the expected one: its ID is beef, and MCS_STORE_ID in the infra repo is 1f0c"},
+			"the host's store isn't the expected one: its ID is beef, and MCS_STORE_ID in the infra repo is 1f0c. Put the right store back, and change the setting only if you mean to change stores"},
 		"the host has no backup": {func(_ *offsite.Copier, host, _ *offsitetest.Store) { host.All = nil }, false,
-			"the host's store has no backup to copy"},
+			"the host's store has no backup to copy: make one with `mcsctl backup`"},
 		"the offsite store is locked": {func(_ *offsite.Copier, _, away *offsitetest.Store) { away.Busy = true }, true,
 			"the offsite store is in use"},
 		"the host's store is locked": {func(_ *offsite.Copier, host, _ *offsitetest.Store) { host.Busy = true }, true,
@@ -182,7 +182,7 @@ func TestACopyThatCannotGoAheadChangesNothing(t *testing.T) {
 			"one of the two stores is in use"},
 		"there isn't enough room": {func(c *offsite.Copier, _, _ *offsitetest.Store) {
 			c.FreeDisk = func() (int64, error) { return 9e9 - 1e8, nil }
-		}, true, "the offsite store's disk has 8.9 GB free, and the copy needs 9.0 GB"},
+		}, true, "the offsite store's disk has 8.9 GB free, and the copy needs 9.0 GB, so free room on it"},
 	} {
 		c, host, away := newCopier()
 		tt.change(&c, host, away)
@@ -252,7 +252,7 @@ func TestACopyTakesNothingAwayAfterALoss(t *testing.T) {
 		want["e"] = offsite.Protection{}
 		made, err := c.Copy(t.Context())
 		if away.Damage != nil {
-			const why = "nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed: "
+			const why = "nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed. Change nothing in either, and see docs/runbooks/backup-store.md in the mc-managed repo: "
 			if !errors.Is(err, damage) || !strings.Contains(err.Error(), why) || strings.Contains(err.Error(), "isn't trimmed") {
 				t.Errorf("%s: got %v, want the damage, and %q", name, err, why)
 			}

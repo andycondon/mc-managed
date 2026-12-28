@@ -95,10 +95,10 @@ func planMods(ctx context.Context, from Catalog, current []ModPin, minecraft str
 			name += ", which " + want.neededBy + " needs,"
 		}
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s has no stable version for Minecraft %s and Fabric", name, minecraft))
+			problems = append(problems, fmt.Sprintf("%s has no stable version for Minecraft %s and Fabric: wait for one, or take the mod out", name, minecraft))
 		}
 		if !slices.Contains(allowed, mod.Licence) {
-			problems = append(problems, fmt.Sprintf("%s has the licence %s, which isn't in the allowed-licences setting", name, mod.Licence))
+			problems = append(problems, fmt.Sprintf("%s has the licence %s, which isn't in the allowed-licences setting: take the mod out, or allow it with `mcsctl config set allowed-licences <licences>`, giving the whole list", name, mod.Licence))
 		}
 		pin := mod.ModPin
 		switch {

@@ -59,7 +59,7 @@ func TestASpanIsAskedForAsAPart(t *testing.T) {
 
 func TestWhatASiteDoesNotHaveIsNotFound(t *testing.T) {
 	err := client(&answering{code: http.StatusNotFound}).JSON(t.Context(), "the thing", address, new(any))
-	if !errors.Is(err, site.ErrNotFound) || err.Error() != "the thing: there is no such thing" {
+	if !errors.Is(err, site.ErrNotFound) || err.Error() != "the thing: there is no such thing, so check its name" {
 		t.Errorf("got %v", err)
 	}
 }
@@ -70,8 +70,8 @@ func TestAnAnswerThatCannotBeUsedIsAnError(t *testing.T) {
 		body, span string
 		want       string
 	}{
-		"another status": {code: http.StatusBadGateway, want: "made-up.example answered Bad Gateway"},
-		"a whole file":   {code: http.StatusOK, body: "abc", span: "bytes=0-1", want: "made-up.example answered OK"},
+		"another status": {code: http.StatusBadGateway, want: "made-up.example answered Bad Gateway, so try again later"},
+		"a whole file":   {code: http.StatusOK, body: "abc", span: "bytes=0-1", want: "made-up.example answered OK, so try again later"},
 		"too much":       {code: http.StatusOK, body: strings.Repeat(" ", 16<<20+1), want: "made-up.example answered with too much"},
 	} {
 		_, err := client(&answering{code: tt.code, body: tt.body}).Bytes(t.Context(), address, tt.span)

@@ -17,14 +17,14 @@ import (
 
 // What a World or a Store says in an error, for errors.Is.
 var (
-	ErrRunning = errors.New("the game is still running")
+	ErrRunning = errors.New("the game is still running, and this job needs it stopped")
 	ErrNoWorld = errors.New("there is no world")
 	ErrNoStore = errors.New("the store is missing")
 	ErrDamaged = errors.New("the store is damaged")
 )
 
 // ErrUndoFailed is in the error of an undo that started and couldn't finish.
-var ErrUndoFailed = errors.New("the undo couldn't finish; running it again does")
+var ErrUndoFailed = errors.New("the undo couldn't finish, so keep the game stopped and run the undo again")
 
 // World is the world the game plays, as a job asks about it.
 type World interface {
@@ -144,7 +144,7 @@ func CheckStore(ctx context.Context, store Store, want string) error {
 	case err != nil:
 		return err
 	case id != want:
-		return refuse(wire.FailureWrongStore, "the store isn't the expected one: its ID is %s, and MCS_STORE_ID is %s", id, want)
+		return refuse(wire.FailureWrongStore, "the store isn't the expected one: its ID is %s, and MCS_STORE_ID is %s. Put the right store back, and change the setting only if you mean to change stores", id, want)
 	}
 	return nil
 }
@@ -196,7 +196,7 @@ func lockWorld(ctx context.Context, store Store, storeID string, world World) (u
 
 // cutShort refuses a job because the last stop didn't save the world.
 func cutShort() error {
-	return refuse(wire.FailureCutShort, "the last stop was cut short: the game's log doesn't show the world saved after the stop began, so the world may be only half saved")
+	return refuse(wire.FailureCutShort, "the last stop was cut short: the game's log doesn't show the world saved after the stop began, so the world may be only half saved. Start the game, look over the world, then run the job again after a clean stop")
 }
 
 // unreadable refuses a job because the world's version can't be read. errors.Is finds
@@ -209,6 +209,9 @@ func unreadable(err error) error {
 // told. errors.Is finds an ErrNoWorld in the refusal.
 func (m Maker) version() (wire.GameVersion, error) {
 	version, err := m.World.Version()
+	if errors.Is(err, ErrNoWorld) {
+		err = fmt.Errorf("%w. A new server has none until its first release. Otherwise look for it before the game makes a new one", err)
+	}
 	if err != nil {
 		return wire.GameVersion{}, unreadable(err)
 	}
@@ -242,7 +245,7 @@ func (m Maker) Make(ctx context.Context) (Saved, error) {
 // keep left.
 func checkRoom(free, needs, keep int64) error {
 	if free-needs < keep {
-		return refuse(wire.FailureOutOfRoom, "there isn't enough room: the disk has %s free, the backup needs %s, and MCS_MIN_FREE_DISK keeps %s", size(free), size(needs), size(keep))
+		return refuse(wire.FailureOutOfRoom, "there isn't enough room: the disk has %s free, the backup needs %s, and MCS_MIN_FREE_DISK keeps %s. Free room on the host's disk, then run it again", size(free), size(needs), size(keep))
 	}
 	return nil
 }

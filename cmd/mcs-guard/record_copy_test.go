@@ -55,7 +55,7 @@ func TestRecordCopyUpdatesTheMessageOfAGameThatIsDown(t *testing.T) {
 
 func TestRecordCopyWithNoCopyRecordedFails(t *testing.T) {
 	out := stopped(t, &fakeRestic{}, nil)
-	want := "mcs-guard: there is no record of an offsite copy in the exchange folder\n"
+	want := "mcs-guard: there is no record of an offsite copy in the exchange folder: the next one that `mcsctl watch` makes leaves it\n"
 	if code, stdout, stderr := recordCopy(out); code != 1 || stdout != "" || stderr != want {
 		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and %q", code, stdout, stderr, want)
 	}

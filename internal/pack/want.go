@@ -37,13 +37,13 @@ func (s Set) Follow(ctx context.Context, server Running, installed map[string]st
 	if len(left) > 0 {
 		mods, err := modrinth.Mods(ctx, server.Mods)
 		if err != nil {
-			return Want{}, fmt.Errorf("Modrinth can't say which mods the server has, so nothing in the game was changed: %w", err)
+			return Want{}, fmt.Errorf("Modrinth can't say which mods the server has, so nothing in the game was changed. Launch again once it answers: %w", err)
 		}
 		for _, n := range left {
 			project := items[n].Project
 			i := slices.IndexFunc(mods, func(m ModVersion) bool { return m.ID == project || strings.EqualFold(m.Name, project) })
 			if i < 0 {
-				return Want{}, fmt.Errorf("the set takes the server's version of %s, and the server gives no version of it: give it a version in the set", project)
+				return Want{}, fmt.Errorf("the set takes the server's version of %s, and the server gives no version of it, so nothing in the game was changed: ask whoever made the set for a file that gives it a version", project)
 			}
 			items[n].Version = mods[i].Version
 		}

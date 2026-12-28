@@ -126,10 +126,10 @@ func (s Site) Install(ctx context.Context, c Copy, r Release) error {
 		return fmt.Errorf("couldn't download %s of release %s: %w", file, r.Version, err)
 	}
 	if got := sha256.Sum256(program); hex.EncodeToString(got[:]) != want {
-		return fmt.Errorf("the download of %s doesn't match the release's checksum", file)
+		return fmt.Errorf("the download of %s doesn't match the release's checksum, so try again", file)
 	}
 	if err := atomicfile.ReplaceProgram(c.Path, program); err != nil {
-		return fmt.Errorf("couldn't put the new %s in place: %w", c.Program, err)
+		return fmt.Errorf("couldn't put the new %s in place, so check that its folder can be written to: %w", c.Program, err)
 	}
 	return nil
 }
@@ -140,7 +140,7 @@ func (s Site) Install(ctx context.Context, c Copy, r Release) error {
 func (s Site) Newest(ctx context.Context) (Release, error) {
 	r, err := s.look(ctx)
 	if err != nil {
-		return Release{}, fmt.Errorf("couldn't look for the newest release: %w", err)
+		return Release{}, fmt.Errorf("couldn't look for the newest release, so try again later: %w", err)
 	}
 	return r, nil
 }

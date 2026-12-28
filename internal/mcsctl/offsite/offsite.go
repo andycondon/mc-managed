@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/protection"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -165,9 +166,9 @@ func (c Copier) Copy(ctx context.Context) (Made, error) {
 	}
 	switch {
 	case err != nil && lost > 0:
-		return Made{}, fmt.Errorf("nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed: %w", err)
+		return Made{}, fmt.Errorf("nothing was taken away from the offsite store since the host's store has lost backups, but protecting or checking the offsite store failed. Change nothing in either, and see %s: %w", runbook.BackupStore, err)
 	case err != nil:
-		return Made{}, fmt.Errorf("the offsite store has every backup, but it isn't trimmed and checked: %w", err)
+		return Made{}, fmt.Errorf("the offsite store has every backup, but it isn't trimmed and checked, which the next copy tries again: %w", err)
 	}
 	return Made{Added: len(lacking), Newest: newestOf(slices.Concat(here, there)), Lost: lost}, nil
 }
@@ -216,11 +217,11 @@ func (w wanted) check(ctx context.Context) error {
 	id, err := w.ID(ctx)
 	switch {
 	case errors.Is(err, ErrNoStore):
-		return fmt.Errorf("%s is missing: check %s", w.name, w.where)
+		return fmt.Errorf("%s is missing: check %s, and look for it, such as on a disk that isn't mounted, before you make a new one", w.name, w.where)
 	case err != nil:
 		return w.unreadable(err)
 	case id != w.id:
-		return fmt.Errorf("%s isn't the expected one: its ID is %s, and %s is %s", w.name, id, w.is, w.id)
+		return fmt.Errorf("%s isn't the expected one: its ID is %s, and %s is %s. Put the right store back, and change the setting only if you mean to change stores", w.name, id, w.is, w.id)
 	}
 	return nil
 }
@@ -257,7 +258,7 @@ func (c Copier) look(ctx context.Context) (here, there []Backup, err error) {
 	// A store with no backup at all is more likely a wrong or new one than one to copy
 	// from, so it is refused rather than taken to have lost every backup.
 	if len(found[1]) == 0 {
-		return nil, nil, errors.New("the host's store has no backup to copy")
+		return nil, nil, errors.New("the host's store has no backup to copy: make one with `mcsctl backup`")
 	}
 	return found[1], found[0], nil
 }
@@ -285,7 +286,7 @@ func (c Copier) room(ctx context.Context, shared, lacking []string) error {
 		return err
 	}
 	if free < need {
-		return &Waiting{fmt.Sprintf("the offsite store's disk has %.1f GB free, and the copy needs %.1f GB", float64(free)/1e9, float64(need)/1e9)}
+		return &Waiting{fmt.Sprintf("the offsite store's disk has %.1f GB free, and the copy needs %.1f GB, so free room on it", float64(free)/1e9, float64(need)/1e9)}
 	}
 	return nil
 }

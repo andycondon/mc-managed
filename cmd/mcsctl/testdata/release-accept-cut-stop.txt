@@ -15,6 +15,7 @@ This release changes on Block Party:
                     -> 0.150.0+26.4.1 (apiNew01)
   release              1.21.11-20261201-1200
                     -> 26.4.1-20261222-1645
+A mod that was taken out of the infra repo isn't listed.
 
 This release takes no backup of the world as it is now, because of --accept-cut-stop.
 `mcsctl undo` would go back to the backup made at Dec 1, 2026 12:30, of the release 1.21.10-20261001-1200.

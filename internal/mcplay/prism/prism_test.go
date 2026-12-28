@@ -315,8 +315,8 @@ func TestCreateWritesTheMemory(t *testing.T) {
 
 func TestAnUnknownFormatIsRefused(t *testing.T) {
 	for _, c := range []struct{ name, old, new, want string }{
-		{"instance.cfg", "ConfigVersion=1.3", "ConfigVersion=2.0", `it is in format "2.0", and mcplay knows only 1.2 and 1.3`},
-		{"mmc-pack.json", `"formatVersion": 1`, `"formatVersion": 2`, "it is in format 2, and mcplay knows only format 1"},
+		{"instance.cfg", "ConfigVersion=1.3", "ConfigVersion=2.0", `it is in format "2.0", and mcplay knows only 1.2 and 1.3, so run ` + "`mcplay update`"},
+		{"mmc-pack.json", `"formatVersion": 1`, `"formatVersion": 2`, "it is in format 2, and mcplay knows only format 1, so run `mcplay update`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			i := instance(t)

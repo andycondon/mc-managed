@@ -105,7 +105,7 @@ func copyFollowing(ctx context.Context, from, to string, above []fs.FileInfo) er
 	case info.Mode().IsRegular():
 		return copyFile(from, to, info.Mode().Perm())
 	case !info.IsDir():
-		return fmt.Errorf("%s is neither a file nor a folder", from)
+		return fmt.Errorf("%s is neither a file nor a folder: remove it, then launch again", from)
 	case slices.ContainsFunc(above, func(a fs.FileInfo) bool { return os.SameFile(a, info) }):
 		return fmt.Errorf("%s is a link that leads back into a folder that is being copied: remove it, then launch again", from)
 	}

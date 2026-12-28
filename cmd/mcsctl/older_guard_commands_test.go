@@ -231,7 +231,7 @@ func TestOlderGuardRunsAJob(t *testing.T) {
 				o.server.jobs.Ended.Status.LastRun[wire.RunUndo] = wire.Run{For: newUndo, At: after, Outcome: wire.OutcomeFailed, Failure: wire.FailureUndoFailed, Backup: "a"}
 				return o
 			},
-			undo, 1, "", "failed part way: the job's log there says why\nThe game stays held.", undone, "", 0},
+			undo, 1, "", "failed part way: the job's log there says why. ", undone, "", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			newer := tt.owner(t)
@@ -338,8 +338,8 @@ func TestOlderGuardSaysWhyAJobDidNotSucceed(t *testing.T) {
 				outcome: "failed",
 			})
 			code, _, stderr := o.run("backup")
-			want := "the backup on Block Party " + tt.outcome + ": " + tt.why + "\n"
-			if code != 1 || !strings.HasSuffix(stderr, want) {
+			want := "the backup on Block Party " + tt.outcome + ": " + tt.why + ". " // what to do about it follows
+			if code != 1 || !strings.Contains(stderr, want) {
 				t.Errorf("%s: backup: exit %d, stderr %q, want 1 and %q", olderGuardFault, code, stderr, want)
 			}
 		})

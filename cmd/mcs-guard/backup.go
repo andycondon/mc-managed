@@ -43,7 +43,7 @@ func backupCommand(out outside) *cli.Command {
 					err = errors.Join(err, fmt.Errorf("how this backup ended couldn't be recorded: %w", recordErr))
 				}
 				if tellErr := tell(ctx, out, s, last, run); tellErr != nil {
-					err = errors.Join(err, fmt.Errorf("the join message couldn't be written: %w", tellErr))
+					err = errors.Join(err, fmt.Errorf("the join message couldn't be written, so players see older dates until the next good backup: %w", tellErr))
 				}
 				switch {
 				case run.Outcome == wire.OutcomeRefused:

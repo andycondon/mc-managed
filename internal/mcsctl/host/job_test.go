@@ -117,7 +117,7 @@ func TestRunJobSaysWhyThereIsNoResult(t *testing.T) {
 	}{
 		"ssh can't connect":            {[]answer{silent}, true, "the job may not have started: ssh can't connect"},
 		"Doco-CD hangs":                {[]answer{{exit: 28}}, true, "the job may not have started: Doco-CD on it didn't answer in time"},
-		"the key can only read":        {[]answer{{stdout: "{}\n403"}}, false, "needs one with the write role"},
+		"the key can only read":        {[]answer{{stdout: "{}\n403"}}, false, "put one with the write role"},
 		"Doco-CD is stopping":          {[]answer{{stdout: "{}\n503"}}, false, "wouldn't start the backup job (HTTP 503)"},
 		"the answer has no ID":         {[]answer{{stdout: "{}\n202"}}, true, "started the job, but its answer can't be read"},
 		"there is no backup job":       {[]answer{accepted, runIs("failed", "scheduled job not found")}, false, "no backup job for the game's stack: check the stack setting"},

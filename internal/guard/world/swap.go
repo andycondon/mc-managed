@@ -61,7 +61,7 @@ func (s Swap) Finish() (done bool, err error) {
 	case !aside:
 		return false, nil
 	case world && copied:
-		return false, fmt.Errorf("the undo can't be finished: %s is in the way of %s", s.World.Folder(), s.Copy())
+		return false, fmt.Errorf("the undo can't be finished: %s is in the way of %s. Rename the first, without deleting it, then run the undo again", s.World.Folder(), s.Copy())
 	case world:
 		return true, nil
 	case copied:
@@ -70,7 +70,7 @@ func (s Swap) Finish() (done bool, err error) {
 		}
 		return true, nil
 	default:
-		return false, fmt.Errorf("the undo can't be finished: %s is missing, and so is %s", s.Copy(), s.World.Folder())
+		return false, fmt.Errorf("the undo can't be finished: %s is missing, and so is %s. Rename %s to the second, then run the undo again", s.Copy(), s.World.Folder(), s.Aside())
 	}
 }
 

@@ -127,7 +127,7 @@ func (w World) Version() (wire.GameVersion, error) {
 	defer file.Close()
 	version, err := readVersion(file)
 	if err != nil {
-		return wire.GameVersion{}, fmt.Errorf("%s can't be read: %w", file.Name(), err)
+		return wire.GameVersion{}, fmt.Errorf("%s can't be read, and if it is damaged the world needs restoring from a backup: %w", file.Name(), err)
 	}
 	return version, nil
 }
@@ -142,7 +142,7 @@ func (w World) noLevel() error {
 	}
 	for _, entry := range entries {
 		if name := entry.Name(); name != "datapacks" && name != "session.lock" {
-			return fmt.Errorf("level.dat is missing from %s, which isn't empty", w.Folder())
+			return fmt.Errorf("level.dat is missing from %s, which isn't empty: check that it is the world's folder, and restore the world from a backup if it is", w.Folder())
 		}
 	}
 	return fmt.Errorf("%w in %s", backup.ErrNoWorld, w.Folder())

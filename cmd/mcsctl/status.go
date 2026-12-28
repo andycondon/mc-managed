@@ -48,7 +48,7 @@ func statusCommand(out outside) *cli.Command {
 func printLastUpdate(env *cli.Env, out outside, path string) {
 	update, err := readLastUpdate(path)
 	if err != nil {
-		env.Warnf("the last update, in %s, can't be read: %v", path, err)
+		env.Warnf("the last update, in %s, can't be read, and deleting that file stops this warning: %v", path, err)
 		return
 	}
 	if update == nil {
@@ -81,7 +81,7 @@ func printReport(w io.Writer, name string, r report.Report, zone *time.Location)
 	}
 	if warnings := r.Warnings(); len(warnings) > 0 {
 		fmt.Fprintln(w)
-		printWarnings(w, warnings)
+		printWarnings(w, r, warnings)
 	}
 	return nil
 }
@@ -99,14 +99,17 @@ func printAttention(w io.Writer, name string, r report.Report, zone *time.Locati
 	if r.Guard != nil && !r.New && slices.ContainsFunc(warnings, fromGuard) {
 		fmt.Fprintf(w, "The last report is from %s.\n", when(r.Guard.At, zone))
 	}
-	printWarnings(w, warnings)
+	printWarnings(w, r, warnings)
 	fmt.Fprintln(w)
 }
 
-func printWarnings(w io.Writer, warnings []wire.Warning) {
+func printWarnings(w io.Writer, r report.Report, warnings []wire.Warning) {
 	fmt.Fprintln(w, "Needs attention:")
 	for _, warning := range warnings {
 		fmt.Fprintf(w, "  - %s\n", warning.Text)
+		if advice := r.Advice(warning); advice != "" {
+			fmt.Fprintf(w, "    %s.\n", advice)
+		}
 	}
 }
 

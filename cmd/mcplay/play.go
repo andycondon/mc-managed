@@ -142,7 +142,7 @@ func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config,
 // on the set's Minecraft version that says it runs running.
 func wantOnServer(ctx context.Context, env *cli.Env, out outside, updater instance.Updater, name string, set pack.Set, running pack.Running) (pack.Want, error) {
 	if !running.GivesVersions() {
-		env.Warnf("the server gives no versions mcplay can read, so this uses the ones the set was picked against")
+		env.Warnf("the server gives no versions mcplay can read, so this uses the ones the set was picked against. If the game can't join, run `mcplay update`")
 		return set.WantAsPicked(), nil
 	}
 	installed, err := updater.Installed(name)

@@ -194,7 +194,7 @@ func TestAFileThatDoesNotMatchItsHashLeavesNoInstance(t *testing.T) {
 	want := m.want()
 	m.modrinth.Contents[m.modrinth.Versions[want.Items[1].Version][0].Address] = "something else"
 	_, err := m.launch(want)
-	if err == nil || err.Error() != "sodium.jar doesn't match its hash, so nothing in the game was changed" {
+	if err == nil || err.Error() != "sodium.jar doesn't match its hash, so nothing in the game was changed. Launch again, and if that fails too, ask whoever made the set for a corrected file" {
 		t.Errorf("got %v", err)
 	}
 	if got := m.entries(); got != nil {
@@ -207,7 +207,7 @@ func TestTwoItemsWithOneFileNameAreRefused(t *testing.T) {
 	want := m.want()
 	want.Items = append(want.Items, m.add(pack.Mod, "other", "Sodium.jar", "another mod"))
 	_, err := m.launch(want)
-	if err == nil || err.Error() != "sodium and other would both be the file mods/Sodium.jar" {
+	if err == nil || err.Error() != "sodium and other would both be the file mods/Sodium.jar, so nothing in the game was changed: ask whoever made the set for a file without one of them" {
 		t.Errorf("got %v", err)
 	}
 	if len(m.modrinth.Downloaded) != 0 || m.entries() != nil {

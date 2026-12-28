@@ -40,7 +40,7 @@ type Protected struct {
 // just a cut-short stop.
 func (p Protection) Run(ctx context.Context) (Protected, error) {
 	if p.NextRelease == "" {
-		return Protected{}, refuse(wire.FailureNotAsked, "nothing was asked for: no next release is set")
+		return Protected{}, refuse(wire.FailureNotAsked, "nothing was asked for: no next release is set, which `mcsctl release` does")
 	}
 	unlock, stop, err := p.Maker.open(ctx)
 	if err != nil {
@@ -53,13 +53,13 @@ func (p Protection) Run(ctx context.Context) (Protected, error) {
 	case errors.Is(err, ErrNoWorld) && p.Maker.Release == "":
 		return Protected{None: "there is no world yet"}, nil
 	case errors.Is(err, ErrNoWorld):
-		return Protected{}, refuse(wire.FailureNoWorld, "%w, and the server has had a release, so there should be one", err)
+		return Protected{}, refuse(wire.FailureNoWorld, "%w, and the server has had a release, so there should be one. Put it back before the game starts, or the game makes a new one in its place", err)
 	case err != nil:
 		return Protected{}, unreadable(err)
 	case stop != wire.StopClean && !p.AcceptCutStop:
 		return Protected{}, cutShort()
 	case version.DataVersion > p.Next.DataVersion:
-		return Protected{}, refuse(wire.FailureNewer, "the world is newer than the release: Minecraft %s (data version %d) saved it, and the release has %s (data version %d)",
+		return Protected{}, refuse(wire.FailureNewer, "the world is newer than the release: Minecraft %s (data version %d) saved it, and the release has %s (data version %d). Release that Minecraft or a newer one, or go back with `mcsctl undo`",
 			version.Name, version.DataVersion, p.Next.Name, p.Next.DataVersion)
 	case stop != wire.StopClean:
 		return Protected{None: "the last stop was cut short, so the world may be only half saved"}, nil

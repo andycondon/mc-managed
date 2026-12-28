@@ -55,7 +55,7 @@ func updateFirst(ctx context.Context, env *cli.Env, out outside) (tookOver bool)
 	if err != nil {
 		// The runbook's test finds the messages of a call named note.
 		note := env.Notef
-		note("couldn't look for a new version of mcplay, so this start goes on with %s", running.Version)
+		note("couldn't look for a new version of mcplay, so this start goes on with %s; `mcplay update` says why", running.Version)
 		return false
 	}
 	if newest.Version == running.Version {

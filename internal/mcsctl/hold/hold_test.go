@@ -129,7 +129,7 @@ func TestAHoldThatIsNeverAppliedIsLifted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, r := &server{turns: []jobtest.Host{refused(wire.RunProtect, "", wire.FailureNotAsked)}}, &holdtest.Repo{}
 		err := finish(t.Context(), s, r, release)
-		if err == nil || !strings.Contains(err.Error(), "the hold wasn't applied in time: the protected backup on Block Party refused: nothing was asked of it\nThe hold is lifted, so the current release comes back") {
+		if err == nil || !strings.Contains(err.Error(), "the hold wasn't applied in time: the protected backup on Block Party refused: "+job.Why(wire.FailureNotAsked)+"\nThe hold is lifted, so the current release comes back") {
 			t.Errorf("got %v", err)
 		}
 		if want := back(release); !slices.Equal(r.Commits, want) {
@@ -151,7 +151,7 @@ func TestAJobThatDoesNotSucceed(t *testing.T) {
 		return jobtest.Host{Ended: job.Ended{Succeeded: succeeded, Started: time.Now(), Status: wire.Status{World: wire.World{Version: world}}}}
 	}
 	world := &wire.GameVersion{Name: "1.21.11"}
-	const noWorld = "left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why"
+	const noWorld = "left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it"
 	for name, tt := range map[string]struct {
 		work hold.Work
 		ends jobtest.Host
@@ -188,7 +188,7 @@ func TestAJobThatDoesNotSucceed(t *testing.T) {
 				s, r := &server{turns: []jobtest.Host{tt.ends}}, &holdtest.Repo{}
 				commits, ending := back(tt.work), "The hold is lifted, so the current release comes back by itself"
 				if tt.held {
-					commits, ending = nil, "The game stays held. Run `"+tt.work.Command+"` again to finish it"
+					commits, ending = nil, "The game stays held. Run `"+tt.work.Command+"` again to finish it. Before you lift the hold by hand, see docs/runbooks/stuck-hold.md in the mc-managed repo"
 				}
 				switch {
 				case tt.ends.Ended.Status.LastRun[wire.RunProtect].Failure == wire.FailureUnknown:
@@ -242,10 +242,10 @@ func TestAnEarlierReleaseThatCouldNotReadTheWorld(t *testing.T) {
 		"then never applied": {[]jobtest.Host{unread}, nil,
 			"the hold wasn't applied in time: the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst},
 		"then another answer": {[]jobtest.Host{unread, early}, back(release),
-			"nothing was asked of it\nThe hold is lifted, so the current release comes back by itself"},
+			job.Why(wire.FailureNotAsked) + "\nThe hold is lifted, so the current release comes back by itself"},
 		"then no start": {[]jobtest.Host{unread, notStarted}, nil, "didn't start: no such job" + before},
 		"then no record": {[]jobtest.Host{unread, noRecord}, nil,
-			"left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why" + before},
+			"left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it" + before},
 		"then a lost one, then no start": {[]jobtest.Host{unread, lost, notStarted}, nil,
 			"didn't start: no such job" + before},
 		"then another answer, then no start": {[]jobtest.Host{unread, early, notStarted}, back(release),
@@ -294,7 +294,7 @@ func TestAnEarlierReleaseThatFoundNoWorld(t *testing.T) {
 		"then never applied": {[]jobtest.Host{missing}, nil, "the hold wasn't applied in time: " + refusal + putBack},
 		"then no start":      {[]jobtest.Host{missing, notStarted}, nil, "didn't start: no such job" + before},
 		// The refusal counts for more than a report that has a world.
-		"then no record":         {[]jobtest.Host{missing, noRecord}, nil, "left no record of how it went: Doco-CD's log there may say why" + before},
+		"then no record":         {[]jobtest.Host{missing, noRecord}, nil, "left no record of how it went: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it" + before},
 		"then this one succeeds": {[]jobtest.Host{missing, done(wire.RunProtect, "new")}, committed(release), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -326,20 +326,20 @@ func TestAnEarlierUndoOrALostOneIsNotForgotten(t *testing.T) {
 		held  bool
 		want  string
 	}{
-		"an earlier one, then a refusal":      {[]jobtest.Host{earlier, noRoom}, true, "refused: there isn't enough free disk" + changed},
+		"an earlier one, then a refusal":      {[]jobtest.Host{earlier, noRoom}, true, "refused: " + job.Why(wire.FailureOutOfRoom) + changed},
 		"an earlier one, then no start":       {[]jobtest.Host{earlier, notStarted}, true, "didn't start: no such job" + changed},
 		"an earlier one every time":           {[]jobtest.Host{earlier}, true, "the hold wasn't applied in time: the undo on Block Party ran for an earlier attempt" + changed},
-		"an earlier one, then never applied":  {[]jobtest.Host{earlier, early}, true, "the hold wasn't applied in time: the undo on Block Party refused: nothing was asked of it" + changed},
+		"an earlier one, then never applied":  {[]jobtest.Host{earlier, early}, true, "the hold wasn't applied in time: the undo on Block Party refused: " + job.Why(wire.FailureNotAsked) + changed},
 		"a lost one, then no start":           {[]jobtest.Host{lost, notStarted}, true, "didn't start again: no such job"},
-		"a lost one, then a refusal":          {[]jobtest.Host{lost, noRoom}, false, "refused: there isn't enough free disk"},
-		"lost ones, but never three in a row": {[]jobtest.Host{lost, lost, early, lost, lost, noRoom}, false, "refused: there isn't enough free disk"},
+		"a lost one, then a refusal":          {[]jobtest.Host{lost, noRoom}, false, "refused: " + job.Why(wire.FailureOutOfRoom)},
+		"lost ones, but never three in a row": {[]jobtest.Host{lost, lost, early, lost, lost, noRoom}, false, "refused: " + job.Why(wire.FailureOutOfRoom)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s, r := &server{turns: tt.turns}, &holdtest.Repo{}
 				commits, ending := back(undo), "The hold is lifted, so the current release comes back by itself"
 				if tt.held {
-					commits, ending = nil, "The game stays held. Run `mcsctl undo` again to finish it"
+					commits, ending = nil, "The game stays held. Run `mcsctl undo` again to finish it. Before you lift the hold by hand, see docs/runbooks/stuck-hold.md in the mc-managed repo"
 				}
 				err := finish(t.Context(), s, r, undo)
 				if err == nil || !strings.HasSuffix(err.Error(), tt.want+"\n"+ending) {
@@ -405,7 +405,7 @@ func TestStoppingDuringTheCommitLeavesTheGameHeld(t *testing.T) {
 		r := &holdtest.Repo{Errs: []error{errors.New("git push was stopped")}}
 		s := &server{turns: []jobtest.Host{done(wire.RunProtect, "new")}}
 		err := hold.Finisher{Host: s, HostName: "Block Party", Repo: stoppedRepo{r, cancel}, Poll: poll}.Finish(ctx, release)
-		if err == nil || !strings.HasSuffix(err.Error(), "the release couldn't be committed: git push was stopped\nThe game stays held. Run `mcsctl release 1.21.11` again to finish it") {
+		if err == nil || !strings.HasSuffix(err.Error(), "the release couldn't be committed: git push was stopped\nThe game stays held. Run `mcsctl release 1.21.11` again to finish it. Before you lift the hold by hand, see docs/runbooks/stuck-hold.md in the mc-managed repo") {
 			t.Errorf("got %v", err)
 		}
 		if len(r.Commits) != 0 {
@@ -427,7 +427,7 @@ func TestACommitThatFails(t *testing.T) {
 		"a release's, and the next":    {release, done(wire.RunProtect, "new"), []error{broken, broken}, nil, "The current release couldn't be brought back: git push failed\nThe game stays held. Run `mcsctl release 1.21.11` again"},
 		"a release's, left behind":     {release, done(wire.RunProtect, "new"), []error{errors.Join(broken, hold.ErrCommitLeft)}, nil, "not pushed\nThe game stays held. Run `mcsctl release 1.21.11` again"},
 		"an undo's":                    {undo, done(wire.RunUndo, "undo-2"), []error{broken}, nil, "the undo on Block Party is done, but it couldn't be committed: git push failed\nThe game stays held. Run `mcsctl undo` again"},
-		"the current release's return": {undo, refused(wire.RunUndo, "undo-2", wire.FailureOutOfRoom), []error{broken}, nil, "there isn't enough free disk\nThe current release couldn't be brought back: git push failed\nThe game stays held."},
+		"the current release's return": {undo, refused(wire.RunUndo, "undo-2", wire.FailureOutOfRoom), []error{broken}, nil, job.Why(wire.FailureOutOfRoom) + "\nThe current release couldn't be brought back: git push failed\nThe game stays held."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

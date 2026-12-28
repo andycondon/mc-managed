@@ -44,7 +44,7 @@ func (a Asker) Ask(ctx context.Context, address string) (pack.Running, error) {
 	host, port := split(address)
 	conn, err := a.Dial(ctx, "tcp", a.find(ctx, host, port))
 	if err != nil {
-		return pack.Running{}, failure(ctx, fmt.Errorf("nothing can be reached at the game address: %w", err))
+		return pack.Running{}, failure(ctx, fmt.Errorf("nothing can be reached at the game address, so check the network and the address that `mcplay config` shows: %w", err))
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })

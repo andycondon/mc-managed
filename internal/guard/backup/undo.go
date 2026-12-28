@@ -47,7 +47,7 @@ type Undone struct {
 // when what came after choosing it failed.
 func (u Undo) Run(ctx context.Context) (Undone, error) {
 	if u.ID == "" {
-		return Undone{}, refuse(wire.FailureNotAsked, "nothing was asked for: no undo is set")
+		return Undone{}, refuse(wire.FailureNotAsked, "nothing was asked for: no undo is set, which `mcsctl undo` does")
 	}
 	if u.Last.For == u.ID && u.Last.Outcome == wire.OutcomeDone {
 		return Undone{Backup: u.Last.Backup, Already: true}, nil
@@ -82,7 +82,7 @@ func (u Undo) choose(ctx context.Context) (string, error) {
 			return b.ID, nil
 		}
 	}
-	return "", refuse(wire.FailureNothingToUndo, "there is nothing to undo: the store has no protected backup of the release %s", u.To)
+	return "", refuse(wire.FailureNothingToUndo, "there is nothing to undo: the store has no protected backup of the release %s. Name another release to `mcsctl undo`, or restore a backup", u.To)
 }
 
 // putBack restores the backup beside the world, when there is room, and then swaps the

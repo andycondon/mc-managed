@@ -231,7 +231,7 @@ Warnings are worked out each time from the same facts, never stored:
 
 ## Join message
 
-Players see one line when they join, such as `Last backup: Dec 22. Offsite copy: Dec 21.` It gives the date of the last good backup, the date of the newest offsite copy, and any warnings. This is the only notification there is. It gives dates, not ages, because an age goes stale while the game runs. What each message means is in [troubleshooting](../runbooks/troubleshooting.md).
+Players see one line when they join, such as `Last backup: Dec 22. Offsite copy: Dec 21.` It gives the date of the last good backup, the date of the newest offsite copy, and any warnings. This is the only notification there is. It gives dates, not ages, because an age goes stale while the game runs. What to do about a warning is for the owner, so `mcsctl status` says it and the join message doesn't.
 
 It is the `mcs:join` function in a small datapack in the world, which the game runs whenever a player joins. Two jobs keep it current:
 

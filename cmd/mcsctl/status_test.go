@@ -256,7 +256,7 @@ func TestStatusOnlyWarnsOfAnUpdateItCannotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, stdout, stderr := o.run("status")
-	want := "mcsctl: warning: the last update, in " + o.places.LastUpdate + ", can't be read: "
+	want := "mcsctl: warning: the last update, in " + o.places.LastUpdate + ", can't be read, and deleting that file stops this warning: "
 	if code != 0 || !strings.HasPrefix(stderr, want) {
 		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
 	}

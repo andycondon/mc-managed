@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -48,7 +49,7 @@ func (k Worker) Do(ctx context.Context, w Work) error {
 		return err
 	}
 	if up, err := k.waitUp(ctx, returnLimit, "Committed. Waiting for the game to be up."); !up {
-		return fmt.Errorf("`%s` is committed, but the game isn't known to be up: %w\n`mcsctl status` shows how it is", w.Command, err)
+		return fmt.Errorf("`%s` is committed, but the game isn't known to be up: %w\n`mcsctl status` shows how it is. If it stays down, see %s", w.Command, err, runbook.CrashingGame)
 	}
 	return nil
 }

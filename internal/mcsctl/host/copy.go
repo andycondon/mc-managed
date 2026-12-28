@@ -48,7 +48,7 @@ func (h Host) RecordCopy(ctx context.Context, copied wire.Copied) error {
 	case code == "404":
 		return &offsite.NotTold{Why: fmt.Sprintf("Doco-CD on it has no %s job for the game's stack: check the stack setting", recordCopyJob)}
 	case code != "200":
-		return &offsite.NotTold{Why: fmt.Sprintf("its %s job failed (HTTP %s): the job's log on it says why", recordCopyJob, code)}
+		return &offsite.NotTold{Why: fmt.Sprintf("its %s job failed (HTTP %s): the job's log says why, and `journalctl -n 50 -t mcs-guard` there shows it", recordCopyJob, code)}
 	}
 	return nil
 }

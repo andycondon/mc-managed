@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report/reporttest"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -85,5 +86,24 @@ func TestWarnings(t *testing.T) {
 		if got := tt.report.Warnings(); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", name, got, tt.want)
 		}
+	}
+}
+
+func TestAFailedJobsAdviceIsForWhyItFailed(t *testing.T) {
+	r := report.Report{Guard: &wire.Status{LastRun: map[wire.RunKind]wire.Run{
+		wire.RunBackup: {Outcome: wire.OutcomeRefused, Failure: wire.FailureOutOfRoom},
+		wire.RunUndo:   {Outcome: wire.OutcomeFailed, Failure: wire.FailureUndoFailed},
+	}}}
+	for text, failure := range map[string]wire.Failure{
+		"the last backup failed: there isn't enough free disk":      wire.FailureOutOfRoom,
+		"the last undo failed: it couldn't finish, so run it again": wire.FailureUndoFailed,
+	} {
+		got := r.Advice(wire.Warning{ID: wire.WarningBackupFailed, Text: text})
+		if want := job.Advice(failure); got != want {
+			t.Errorf("%s: got %q, want %q", text, got, want)
+		}
+	}
+	if got := r.Advice(wire.Warning{ID: "from-a-newer-guard", Text: "something new"}); got != "" {
+		t.Errorf("a warning it doesn't know: got %q, want nothing", got)
 	}
 }

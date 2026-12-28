@@ -7,5 +7,8 @@ How Block Party is, at Dec 22, 2026 16:30:
 
 Needs attention:
   - the game is down, and its last stop was cut short, as after a crash
+    A game that is starting shows this for a few minutes. If it stays this way, see docs/runbooks/crashing-game.md in the mc-managed repo.
   - the newest backup is too old
+    Run `mcsctl backup`, for which the game stops, and put right what it reports.
   - there is no offsite copy
+    Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't.

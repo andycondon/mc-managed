@@ -16,7 +16,7 @@ import (
 const largest = 1<<21 - 1
 
 // ErrNotAGame is the error for an answer that no game gives.
-var ErrNotAGame = errors.New("what answers isn't a Minecraft server")
+var ErrNotAGame = errors.New("what answers isn't a Minecraft server, so check the address")
 
 // Ask sends the ping, reads the whole answer and returns its text, which is valid
 // JSON. The host and port are the name the asker knows the server by.

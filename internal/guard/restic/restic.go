@@ -23,6 +23,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/guard/settings"
 	"github.com/andycondon/mc-managed/internal/resticcli"
 	"github.com/andycondon/mc-managed/internal/run"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -180,7 +181,7 @@ func (s Store) Restore(ctx context.Context, id, folder string) error {
 	}
 	err = fmt.Errorf("%w: %s", failed, first)
 	if saysDamage(first) {
-		return fmt.Errorf("%w: %w", backup.ErrDamaged, err)
+		return damaged(err)
 	}
 	return err
 }
@@ -359,18 +360,23 @@ func failure(doing string, got run.Result) error {
 	case 0:
 		return nil
 	case resticcli.ExitNoStore:
-		return fmt.Errorf("%w: restic finds none in its folder", backup.ErrNoStore)
+		return fmt.Errorf("%w: restic finds none in its folder. Look for it first, such as on a disk that isn't mounted, and never make a new one in its place", backup.ErrNoStore)
 	case resticcli.ExitInUse:
-		return fmt.Errorf("restic %s: the store was still in use after %s", doing, lockWait)
+		return fmt.Errorf("restic %s: the store was still in use after %s, so run this again once the other job or copy is done", doing, lockWait)
 	case exitSkipped:
-		return fmt.Errorf("restic %s couldn't read all of the world: %s", doing, unread(got.Stderr))
+		return fmt.Errorf("restic %s couldn't read all of the world, which user 1000 has to be able to read: %s", doing, unread(got.Stderr))
 	}
 	why := resticcli.Said(got.Stderr)
 	err := fmt.Errorf("restic %s failed with exit code %d: %s", doing, got.ExitCode, why)
 	if saysDamage(why) {
-		return fmt.Errorf("%w: %w", backup.ErrDamaged, err)
+		return damaged(err)
 	}
 	return err
+}
+
+// damaged is the error of a store in which restic found damage, as err says.
+func damaged(err error) error {
+	return fmt.Errorf("%w: %w. Keep the offsite copy as it is until you know how bad it is: see %s", backup.ErrDamaged, err, runbook.BackupStore)
 }
 
 // unread returns what restic said of the first file that it couldn't read, its path

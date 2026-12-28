@@ -33,7 +33,7 @@ func TestSaidReturnsTheMessageResticLastSaidInOneLine(t *testing.T) {
 		"a JSON message":        {[]byte(`{"message_type":"exit_error","code":1,"message":"Fatal: no"}`), "Fatal: no"},
 		"a plain line":          {[]byte("it is broken\n"), "it is broken"},
 		"a stack trace follows": {[]byte(`{"message_type":"exit_error","code":1,"message":"Fatal: no\ngithub.com/restic/x.go:57"}`), "Fatal: no"},
-		"nothing at all":        {nil, "it doesn't say why"},
+		"nothing at all":        {nil, "it doesn't say why, so look the store over with `restic check`"},
 		"two JSON lines":        {[]byte("{\"message\":\"first\"}\n{\"message\":\"last\"}\n"), "last"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -15,7 +15,7 @@ This is how to work on the three programs. `mcs-guard` looks after the world on 
 - `docs/design/`: what the system is and does, a page for each part.
 - `docs/guide/`: how the owner looks after a server from day to day.
 - `docs/images/`: the README's pictures, which `tools/pictures.py` draws in a light and a dark version. Change the script, never a picture.
-- `docs/runbooks/`: what the owner does, and a friend who only plays, and what each warning and failure means.
+- `docs/runbooks/`: what the owner does, and a friend who only plays, and the problems that take more than their message says. Its `README.md` has what the pages share.
 - `.claude/skills/`: the skills an agent in this repo follows for the owner, such as researching a set and handing it over as a file.
 - `samples/infra-repo/`: the infra repo that a new owner starts from.
 - `test/`: the tests of the repo as a whole, its image included.
@@ -33,8 +33,12 @@ No program uses another's code. `make lint` fails on an import that does.
 - **Every outside call has a limit,** a constant beside the code that uses it.
 - **Errors are for people, and never leak.** Name the program and what it was doing, never its full command line, its environment or a file's contents.
 - **A comment is true of the code as it is now.** Say what a thing is for, or how it differs from its neighbour.
-- **The runbook has every message.** A new or reworded warning or failure needs its line in
-  [the troubleshooting runbook](runbooks/troubleshooting.md).
+- **A message says what to do.** Each warning and failure tells its reader what went wrong, what state
+  things are left in when that isn't plain (was anything changed, is the game held), and what to do next, with the
+  command when there is one. It warns of a step that could lose the world or a backup. Read it with
+  what it is wrapped in, as the reader sees it. The join message is for players, so advice for the owner on
+  `mcs-guard`'s warnings is in `mcsctl`. Only a problem that takes several steps or some judgment also gets steps in
+  a [runbook](runbooks/README.md), and the message then names that page.
 - **The design pages have every command.** A new or changed command, setting, default or warning goes
   on its [design page](design/README.md) too.
 

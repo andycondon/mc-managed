@@ -74,7 +74,7 @@ func (s Sites) Image(ctx context.Context, java int) (release.Image, error) {
 		}
 	}
 	if newestBuild == nil {
-		return release.Image{}, fmt.Errorf("%s: Docker Hub has none", what)
+		return release.Image{}, fmt.Errorf("%s: Docker Hub has none, so try again later or release another version", what)
 	}
 	return newest, nil
 }
@@ -93,7 +93,7 @@ func (s Sites) Fabric(ctx context.Context, minecraft string) (loader, launcher s
 	}
 	if err := s.web().JSON(ctx, what, fabric+"/v2/versions/loader/"+url.PathEscape(minecraft), &pairs); err != nil {
 		if bad := (site.StatusError{}); errors.As(err, &bad) && bad.Code == http.StatusBadRequest { // for a version it doesn't know
-			return "", "", fmt.Errorf("%s: Fabric has none", what)
+			return "", "", fmt.Errorf("%s: Fabric has none, so try again later or release another version", what)
 		}
 		return "", "", err
 	}
@@ -103,7 +103,7 @@ func (s Sites) Fabric(ctx context.Context, minecraft string) (loader, launcher s
 	}
 	i := slices.IndexFunc(loaders, stable)
 	if i < 0 {
-		return "", "", fmt.Errorf("%s: there is no stable one", what)
+		return "", "", fmt.Errorf("%s: there is no stable one, so try again later or release another version", what)
 	}
 	var launchers []build
 	if err := s.web().JSON(ctx, "the Fabric launcher", fabric+"/v2/versions/installer", &launchers); err != nil {
@@ -111,7 +111,7 @@ func (s Sites) Fabric(ctx context.Context, minecraft string) (loader, launcher s
 	}
 	j := slices.IndexFunc(launchers, stable)
 	if j < 0 {
-		return "", "", errors.New("the Fabric launcher: there is no stable one")
+		return "", "", errors.New("the Fabric launcher: there is no stable one, so try again later")
 	}
 	return loaders[i].Version, launchers[j].Version, nil
 }
