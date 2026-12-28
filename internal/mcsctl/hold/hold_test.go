@@ -151,7 +151,7 @@ func TestAJobThatDoesNotSucceed(t *testing.T) {
 		return jobtest.Host{Ended: job.Ended{Succeeded: succeeded, Started: time.Now(), Status: wire.Status{World: wire.World{Version: world}}}}
 	}
 	world := &wire.GameVersion{Name: "1.21.11"}
-	const noWorld = "left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it"
+	const noWorld = "left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it"
 	for name, tt := range map[string]struct {
 		work hold.Work
 		ends jobtest.Host
@@ -245,7 +245,7 @@ func TestAnEarlierReleaseThatCouldNotReadTheWorld(t *testing.T) {
 			job.Why(wire.FailureNotAsked) + "\nThe hold is lifted, so the current release comes back by itself"},
 		"then no start": {[]jobtest.Host{unread, notStarted}, nil, "didn't start: no such job" + before},
 		"then no record": {[]jobtest.Host{unread, noRecord}, nil,
-			"left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it" + before},
+			"left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it" + before},
 		"then a lost one, then no start": {[]jobtest.Host{unread, lost, notStarted}, nil,
 			"didn't start: no such job" + before},
 		"then another answer, then no start": {[]jobtest.Host{unread, early, notStarted}, back(release),
@@ -294,7 +294,7 @@ func TestAnEarlierReleaseThatFoundNoWorld(t *testing.T) {
 		"then never applied": {[]jobtest.Host{missing}, nil, "the hold wasn't applied in time: " + refusal + putBack},
 		"then no start":      {[]jobtest.Host{missing, notStarted}, nil, "didn't start: no such job" + before},
 		// The refusal counts for more than a report that has a world.
-		"then no record":         {[]jobtest.Host{missing, noRecord}, nil, "left no record of how it went: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it" + before},
+		"then no record":         {[]jobtest.Host{missing, noRecord}, nil, "left no record of how it went: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it" + before},
 		"then this one succeeds": {[]jobtest.Host{missing, done(wire.RunProtect, "new")}, committed(release), ""},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -59,7 +59,7 @@ func backupResult(ended job.Ended, name string, zone *time.Location) (string, er
 	case !ok && ended.Succeeded:
 		return "", fmt.Errorf("Doco-CD on %s says that the backup succeeded, but mcs-guard has no record of it: the job's log says more, and `journalctl -n 50 -t mcs-guard` there shows it", name)
 	case !ok:
-		return "", fmt.Errorf("the backup on %s failed, and mcs-guard has no record of it, so it may not have run at all: Doco-CD's log says why, and `docker compose -p doco-cd logs` there shows it", name)
+		return "", fmt.Errorf("the backup on %s failed, and mcs-guard has no record of it, so it may not have run at all: Doco-CD's log says why, and `sudo docker compose -p doco-cd logs` there shows it", name)
 	case run.Outcome == wire.OutcomeRefused:
 		return "", fmt.Errorf("the backup on %s refused: %s", name, job.Why(run.Failure))
 	case run.Outcome != wire.OutcomeDone:

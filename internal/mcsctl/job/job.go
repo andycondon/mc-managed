@@ -91,13 +91,13 @@ func What(f wire.Failure) string {
 func Advice(f wire.Failure) string {
 	switch f {
 	case wire.FailureNotAsked:
-		return "The host may not have applied the commit that asks for it: `docker compose -p doco-cd logs` on the host shows why"
+		return "The host may not have applied the commit that asks for it: `sudo docker compose -p doco-cd logs` on the host shows why"
 	case wire.FailureNoStore:
 		return "Look for the store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore
 	case wire.FailureWrongStore:
 		return "Put the right store back, and change MCS_STORE_ID only if you mean to change stores: see " + runbook.BackupStore
 	case wire.FailureRunning:
-		return "The job needs it stopped, and Doco-CD should have done that: `docker compose -p doco-cd logs` on the host shows its log"
+		return "The job needs it stopped, and Doco-CD should have done that: `sudo docker compose -p doco-cd logs` on the host shows its log"
 	case wire.FailureCutShort:
 		return "Once the game is up, look over the world, then run the same command again, which stops the game afresh. If it won't stay up, see " + runbook.CrashingGame
 	case wire.FailureUnknown:

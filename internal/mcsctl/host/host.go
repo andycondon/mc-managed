@@ -89,7 +89,7 @@ func (h Host) running(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if code != "200" {
-		return "", codeError{code, fmt.Sprintf("Doco-CD on it wouldn't list its jobs (HTTP %s): its log says why, and `docker compose -p doco-cd logs` there shows it", code)}
+		return "", codeError{code, fmt.Sprintf("Doco-CD on it wouldn't list its jobs (HTTP %s): its log says why, and `sudo docker compose -p doco-cd logs` there shows it", code)}
 	}
 	var list struct {
 		Content []struct {
@@ -145,7 +145,7 @@ func (h Host) readStatus(ctx context.Context) (wire.Status, error) {
 func (h Host) ask(ctx context.Context, method, target string) (code string, body []byte, err error) {
 	code, body, err = h.api(ctx, method, target, listLimit)
 	if errors.Is(err, errSlow) {
-		return "", nil, report.Unreached("Doco-CD on it didn't answer in time: check that it is running, and its log, which `docker compose -p doco-cd logs` there shows")
+		return "", nil, report.Unreached("Doco-CD on it didn't answer in time: check that it is running, and its log, which `sudo docker compose -p doco-cd logs` there shows")
 	}
 	return code, body, err
 }

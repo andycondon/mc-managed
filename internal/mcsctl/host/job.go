@@ -100,7 +100,7 @@ func (h Host) start(ctx context.Context, kind wire.RunKind) (id string, err erro
 		return "", err
 	}
 	if code != "202" {
-		return "", fmt.Errorf("Doco-CD on it wouldn't start the %s job (HTTP %s): its log says why, and `docker compose -p doco-cd logs` there shows it", kind, code)
+		return "", fmt.Errorf("Doco-CD on it wouldn't start the %s job (HTTP %s): its log says why, and `sudo docker compose -p doco-cd logs` there shows it", kind, code)
 	}
 	var answer struct {
 		ID string `json:"job_id"`
@@ -123,7 +123,7 @@ func (h Host) look(ctx context.Context, id string) (succeeded bool, started time
 	case code == "404": // after a restart, Doco-CD may take a moment to know the run again
 		return false, time.Time{}, false, errors.New("Doco-CD on it no longer knows the job, as after a restart")
 	case code != "200":
-		return false, time.Time{}, false, fmt.Errorf("Doco-CD on it wouldn't say how the job is (HTTP %s): its log says why, and `docker compose -p doco-cd logs` there shows it", code)
+		return false, time.Time{}, false, fmt.Errorf("Doco-CD on it wouldn't say how the job is (HTTP %s): its log says why, and `sudo docker compose -p doco-cd logs` there shows it", code)
 	}
 	var answer struct {
 		Content struct {

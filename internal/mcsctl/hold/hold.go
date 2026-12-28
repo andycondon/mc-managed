@@ -272,9 +272,9 @@ func (w Work) judge(ended job.Ended) finding {
 	refusedOver := w.refusedOver(run)
 	switch {
 	case !answered && w.Job == wire.RunProtect && ended.Status.World.Version == nil:
-		return found(over, unseen, errors.New("left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it"))
+		return found(over, unseen, errors.New("left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it"))
 	case !answered:
-		return found(over, left, errors.New("left no record of how it went: Doco-CD's log may say why, and `docker compose -p doco-cd logs` there shows it"))
+		return found(over, left, errors.New("left no record of how it went: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it"))
 	case run.Outcome == wire.OutcomeFailed && w.Job == wire.RunUndo: // whichever undo it was for
 		return found(over, inDoubt, JobError{run.Failure, "failed part way"})
 	case run.Failure == wire.FailureNotAsked || run.Failure == wire.FailureRunning:
@@ -290,7 +290,7 @@ func (w Work) judge(ended job.Ended) finding {
 	case run.Outcome != wire.OutcomeDone:
 		return found(over, left, JobError{run.Failure, "failed"})
 	case !ended.Succeeded:
-		return found(over, left, errors.New("is done, but Doco-CD there says that the job failed: Doco-CD's log says why, and `docker compose -p doco-cd logs` there shows it"))
+		return found(over, left, errors.New("is done, but Doco-CD there says that the job failed: Doco-CD's log says why, and `sudo docker compose -p doco-cd logs` there shows it"))
 	}
 	return found(succeeded, fit, nil)
 }
