@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -76,7 +77,10 @@ func (g *Game) Joined(t *testing.T) string {
 	if !found {
 		t.Fatalf("the join function doesn't tell everyone: %q", data)
 	}
-	var parts []struct{ Text, NBT, Storage string }
+	var parts []struct {
+		Text, NBT, Storage string
+		Interpret          bool
+	}
 	if err := json.Unmarshal([]byte(text), &parts); err != nil {
 		t.Fatalf("the join function's message: %v", err)
 	}
@@ -84,7 +88,11 @@ func (g *Game) Joined(t *testing.T) string {
 	for _, part := range parts {
 		shown.WriteString(part.Text)
 		if part.Storage == "mcs:join" {
-			shown.WriteString(g.storage[part.NBT])
+			value := g.storage[part.NBT]
+			if !part.Interpret { // as Minecraft 26.4.1 shows it
+				value = strconv.Quote(value)
+			}
+			shown.WriteString(value)
 		}
 	}
 	return shown.String()

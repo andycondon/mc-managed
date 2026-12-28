@@ -29,11 +29,13 @@ const (
 	copyFile   = "data/mcs/function/copy.mcfunction"
 )
 
-// What the three fixed files hold.
+// What the three fixed files hold. Without interpret, Minecraft 26.4.1 shows each value
+// from the storage in quotes. 1.21.11 shows the same text with it or without, but 1.21.4
+// shows no value with it.
 const (
 	meta = `{"pack":{"description":"mcs-guard's join message","pack_format":48,"supported_formats":[48,9999],"min_format":48,"max_format":9999}}` + "\n"
 	load = `{"values":[{"id":"mcs:backup","required":false},{"id":"mcs:copy","required":false}]}` + "\n"
-	show = `tellraw @a [{"text":"Last backup: "},{"nbt":"backup","storage":"mcs:join"},{"text":". Offsite copy: "},{"nbt":"copy","storage":"mcs:join"},{"text":"."},{"nbt":"warnings","storage":"mcs:join"},{"nbt":"copyWarning","storage":"mcs:join"}]` + "\n"
+	show = `tellraw @a [{"text":"Last backup: "},{"nbt":"backup","storage":"mcs:join","interpret":true},{"text":". Offsite copy: "},{"nbt":"copy","storage":"mcs:join","interpret":true},{"text":"."},{"nbt":"warnings","storage":"mcs:join","interpret":true},{"nbt":"copyWarning","storage":"mcs:join","interpret":true}]` + "\n"
 )
 
 // merge is the command that puts values in the game's command storage, before them.

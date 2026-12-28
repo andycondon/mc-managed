@@ -233,7 +233,7 @@ Warnings are worked out each time from the same facts, never stored:
 
 Players see one line when they join, such as `Last backup: Dec 22. Offsite copy: Dec 21.` It gives the date of the last good backup, the date of the newest offsite copy, and any warnings. This is the only notification there is. It gives dates, not ages, because an age goes stale while the game runs. What to do about a warning is for the owner, so `mcsctl status` says it and the join message doesn't.
 
-It is the `mcs:join` function in a small datapack in the world, which the game runs whenever a player joins. Two jobs keep it current:
+It is the `mcs:join` function in a small datapack in the world, which the game runs whenever a player joins. It is checked on Minecraft 1.21.11 and 26.4.1. On 1.21.4 it shows no dates or warnings. Two jobs keep it current:
 
 - `backup` writes the whole message while the game is stopped, and the game loads it at its next start. If the backup failed or refused, the old date stays and the message says so.
 - `record-copy` updates the copy's date: in the datapack for the next start, and, if the game is `up`, in the running game through its console. The date sits in command storage, which is read each time, so nothing restarts or reloads. If the job can't run, the date catches up at the next backup. With no join message in the world yet, it leaves the date to the next backup.
