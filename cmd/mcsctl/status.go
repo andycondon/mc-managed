@@ -156,7 +156,7 @@ func printStatus(w io.Writer, s wire.Status, zone *time.Location) error {
 }
 
 func gameWords(g wire.GameState) string {
-	if g == wire.GameSilent {
+	if g == wire.GameSilent { //nolint:forbidigo // until the words for the game's state move to the domain
 		return "not answering"
 	}
 	return string(g)

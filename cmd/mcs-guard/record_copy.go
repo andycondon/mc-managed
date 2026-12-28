@@ -64,11 +64,11 @@ func tellGame(ctx context.Context, env *cli.Env, out outside, w world.World, pas
 		return err
 	}
 	switch status.Game(held, func() error { return out.ping(ctx) }) {
-	case wire.GameDown:
+	case wire.GameDown: //nolint:forbidigo // until what the join message is made from, and what becomes of it, moves to the domain
 		fmt.Fprintln(env.Stdout, "The join message has the offsite copy's new date from the game's next start.")
-	case wire.GameSilent:
+	case wire.GameSilent: //nolint:forbidigo // until what the join message is made from, and what becomes of it, moves to the domain
 		fmt.Fprintln(env.Stdout, "The game holds its world's lock but doesn't answer, so the join message has the offsite copy's new date from its next start.")
-	case wire.GameUp:
+	case wire.GameUp: //nolint:forbidigo // until what the join message is made from, and what becomes of it, moves to the domain
 		ask := func(ctx context.Context, command string) (string, error) {
 			return out.console(ctx, password, command)
 		}

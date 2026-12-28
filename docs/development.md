@@ -27,7 +27,10 @@ No program uses another's code. `make lint` fails on an import that does.
 
 - **Name the domain first.** Write the types and what they can answer before the command that uses them.
 - **`main` builds everything.** It reads the arguments, the environment and the clock, builds each adapter and passes them in. No package holds a client or a command of its own.
-- **Commands stay thin.** A command reads its flags, calls the domain and prints the result.
+- **Commands stay thin.** A command reads its flags, calls the domain and prints the result. `make lint`
+  holds part of this: a command's own code can't use the constants of `internal/wire` for a job's
+  outcome, a job's failure or the game's state, or `infra.Pin`, which makes the pinned values. Any
+  other decision in a command is left to review.
 - **The domain asks through small interfaces.** It declares what it needs in its own words, and an adapter answers. Only `internal/run` starts other programs.
 - **Untyped data stays at the edges.** JSON, YAML and a program's output become typed values where they are read.
 - **Every outside call has a limit,** a constant beside the code that uses it.
@@ -131,4 +134,4 @@ With [Nix](https://nixos.org), `nix develop` opens a shell with Go and everythin
 
 Go builds golangci-lint and restic from the versions pinned in `tools/go.mod` and `tools/restic/go.mod`, so neither has to be installed. The first run of each takes longer.
 
-A `//nolint` needs its reason on the same line.
+A `//nolint` needs its reason on the same line. An exception goes at the end of the line it is for: on a line of its own it covers the whole statement below.

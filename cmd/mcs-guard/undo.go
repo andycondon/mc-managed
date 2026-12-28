@@ -49,7 +49,7 @@ func undoCommand(out outside) *cli.Command {
 					err = errors.Join(err, fmt.Errorf("how this undo ended couldn't be recorded: %w", recordErr))
 				}
 				switch {
-				case run.Outcome == wire.OutcomeRefused:
+				case run.Outcome == wire.OutcomeRefused: //nolint:forbidigo // until telling a refused job from a failed one moves to the domain
 					return fmt.Errorf("undo refused: %w", err)
 				case err != nil:
 					return fmt.Errorf("undo failed: %w", err)

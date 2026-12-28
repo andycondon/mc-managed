@@ -74,7 +74,7 @@ func releaseCommand(out outside) *cli.Command {
 				work.First = current.ID == "" // as mcs-guard tells
 				work.NoWorld = !work.First && now.Guard != nil && now.Guard.World.Version == nil
 				err = carryOut(ctx, env, out, c, places, work)
-				if job := (hold.JobError{}); errors.As(err, &job) && job.Failure == wire.FailureCutShort {
+				if job := (hold.JobError{}); errors.As(err, &job) && job.Failure == wire.FailureCutShort { //nolint:forbidigo // until the advice after a stop that was cut short moves to the domain
 					stillHeld := errors.As(err, new(hold.StillHeldError))
 					if stillHeld && current.Minecraft.Name == "" { // nothing can lift that hold but a release
 						return fmt.Errorf("%w\nThis is the server's first release, so the game can't come up before it. Stop the old server cleanly, copy its folder again, logs included, and run the same command. To go ahead without a backup instead, add --accept-cut-stop. %s", err, anotherFirst)
@@ -125,7 +125,7 @@ func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft st
 // job.
 func releaseWork(next release.Release, minecraft string, accept bool) hold.Work {
 	return hold.Work{
-		Job: wire.RunProtect, For: next.ID, Pin: infra.Pin(next), Ask: infra.ProtectAsk(next, accept),
+		Job: wire.RunProtect, For: next.ID, Pin: infra.Pin(next), Ask: infra.ProtectAsk(next, accept), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
 		Command: hold.Command{Job: wire.RunProtect, To: minecraft, AcceptCutStop: accept}.String(),
 	}
 }
@@ -137,7 +137,7 @@ func modsBack(current release.Release, history []release.Release) func(compose [
 	if !edited {
 		return nil
 	}
-	return infra.Pin(made)
+	return infra.Pin(made) //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
 }
 
 // printChanges shows the pins that a release changes, the new one of each under the

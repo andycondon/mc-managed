@@ -221,3 +221,108 @@ func TestCheckRunsTheFastTests(t *testing.T) {
 		})
 	}
 }
+
+// decidingNames lays the names a command would decide by over a small repo.
+func decidingNames(changed map[string]string) map[string]string {
+	files := map[string]string{
+		"internal/wire/wire.go": `package wire
+
+type Outcome string
+
+type Failure string
+
+type GameState string
+
+type GameVersion struct{}
+
+type RunKind string
+
+const (
+	OutcomeRefused Outcome   = "refused"
+	FailureCutShort Failure  = "cut-short"
+	FailureNoStore  Failure  = "no-store"
+	GameUp          GameState = "up"
+	GameSilent      GameState = "silent"
+	RunBackup       RunKind   = "backup"
+)
+`,
+		"internal/mcsctl/infra/pins.go": "package infra\n\nfunc Pin() {}\n",
+	}
+	maps.Copy(files, changed)
+	return files
+}
+
+// deciding is a Go file of package name whose line 5 uses the name that expression
+// takes from the repo's package at path.
+func deciding(name, path, expression string) string {
+	return "package " + name + "\n\nimport \"" + module + "/" + path + "\"\n\nfunc decides() { _ = " + expression + " }\n"
+}
+
+func TestLintRefusesADecisionInACommand(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct{ file, path, expression string }{
+		"mcsctl compares a job's outcome": {"cmd/mcsctl/bad.go", "internal/wire",
+			`wire.Outcome("") == wire.OutcomeRefused`},
+		"mcs-guard compares a job's outcome": {"cmd/mcs-guard/bad.go", "internal/wire",
+			`wire.Outcome("") == wire.OutcomeRefused`},
+		"mcsctl compares a job's failure": {"cmd/mcsctl/bad.go", "internal/wire",
+			`wire.Failure("") == wire.FailureCutShort`},
+		"mcs-guard compares a job's failure": {"cmd/mcs-guard/bad.go", "internal/wire",
+			`wire.Failure("") == wire.FailureNoStore`},
+		"mcsctl compares the game's state": {"cmd/mcsctl/bad.go", "internal/wire",
+			`wire.GameState("") == wire.GameSilent`},
+		"mcs-guard compares the game's state": {"cmd/mcs-guard/bad.go", "internal/wire",
+			`wire.GameState("") == wire.GameUp`},
+		"mcsctl makes the pinned values":   {"cmd/mcsctl/bad.go", "internal/mcsctl/infra", "infra.Pin"},
+		"mcplay's main decides on a state": {"cmd/mcplay/main.go", "internal/wire", `wire.GameState("") == wire.GameUp`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			text := deciding("main", test.path, test.expression)
+			if filepath.Base(test.file) == "main.go" {
+				text += "\nfunc main() {}\n"
+			}
+			refuses(t, "lint", decidingNames(map[string]string{test.file: text}),
+				test.file+":5:", "belongs in the domain")
+		})
+	}
+}
+
+func TestLintLetsTheDomainAndTestsUseTheNamesOfADecision(t *testing.T) {
+	t.Parallel()
+	const imports = "import (\n\t\"" + module + "/internal/mcsctl/infra\"\n\t\"" + module + "/internal/wire\"\n)\n\n"
+	uses := func(name, function string) string {
+		return "package " + name + "\n\n" + imports + "func " + function +
+			"() {\n\t_, _, _ = wire.OutcomeRefused, wire.FailureNoStore, wire.GameUp\n\tinfra.Pin()\n}\n"
+	}
+	changed := decidingNames(map[string]string{
+		"internal/mcsctl/plan/uses.go": uses("plan", "uses"),
+		"cmd/mcsctl/uses_test.go":      uses("main", "usesInAFastTest"),
+		"cmd/mcsctl/uses_slow_test.go": "//go:build slow\n\n" + uses("main", "usesInASlowTest"),
+		"cmd/mcsctl/allowed.go": "package main\n\nimport \"" + module + "/internal/wire\"\n\n" +
+			"func allowed(wire.Outcome, wire.Failure, wire.GameState, wire.GameVersion) wire.RunKind {\n\treturn wire.RunBackup\n}\n",
+	})
+	if out, err := slowtest.Run(t, smallRepo(t, changed), "make", "lint"); err != nil {
+		t.Errorf("make lint: %v\n%s", err, out)
+	}
+}
+
+func TestAnExceptionCoversOnlyItsOwnPlace(t *testing.T) {
+	t.Parallel()
+	changed := decidingNames(map[string]string{
+		"cmd/mcsctl/bad.go": "package main\n\nimport \"" + module + "/internal/wire\"\n\n" +
+			"func excepted() { _ = wire.GameUp } //nolint:forbidigo // until it moves\n" +
+			"func another() { _ = wire.GameSilent }\n",
+	})
+	out, err := slowtest.Run(t, smallRepo(t, changed), "make", "lint")
+	if err == nil || !strings.Contains(out, "cmd/mcsctl/bad.go:6:") || strings.Contains(out, "cmd/mcsctl/bad.go:5:") {
+		t.Errorf("make lint gave %v, want it to name line 6 and not line 5:\n%s", err, out)
+	}
+}
+
+func TestLintPassesOnTheCodeAsItIs(t *testing.T) {
+	t.Parallel()
+	if out, err := slowtest.Run(t, root, "make", "lint"); err != nil {
+		t.Errorf("make lint: %v\n%s", err, out)
+	}
+}

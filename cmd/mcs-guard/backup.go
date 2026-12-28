@@ -46,7 +46,7 @@ func backupCommand(out outside) *cli.Command {
 					err = errors.Join(err, fmt.Errorf("the join message couldn't be written, so players see older dates until the next good backup: %w", tellErr))
 				}
 				switch {
-				case run.Outcome == wire.OutcomeRefused:
+				case run.Outcome == wire.OutcomeRefused: //nolint:forbidigo // until telling a refused job from a failed one moves to the domain
 					return fmt.Errorf("the backup refused: %w", err)
 				case err != nil:
 					return fmt.Errorf("the backup failed: %w", err)
@@ -69,10 +69,10 @@ func tell(ctx context.Context, out outside, s settings.Settings, last map[wire.R
 	facts := status.Facts{At: out.now(), LastRun: maps.Clone(last), OffsiteCopy: copied}
 	facts.LastRun[wire.RunBackup] = run
 	switch {
-	case run.Outcome == wire.OutcomeDone:
+	case run.Outcome == wire.OutcomeDone: //nolint:forbidigo // until what the join message is made from, and what becomes of it, moves to the domain
 		// A good backup may add none to an unchanged world, and has just proved the store.
 		facts.Snapshots = []wire.Snapshot{{ID: run.Backup, Time: run.At}}
-	case run.Failure == wire.FailureNoStore || run.Failure == wire.FailureWrongStore:
+	case run.Failure == wire.FailureNoStore || run.Failure == wire.FailureWrongStore: //nolint:forbidigo // until what the join message is made from, and what becomes of it, moves to the domain
 		facts.StoreErr = status.ErrStoreNotAsked // why the run failed says it already
 	default:
 		facts.Snapshots, facts.StoreErr = snapshots(ctx, out, out.store, s.StoreID)
