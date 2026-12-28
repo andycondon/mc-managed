@@ -307,7 +307,7 @@ func TestLintLetsTheDomainAndTestsUseTheNamesOfADecision(t *testing.T) {
 	}
 }
 
-func TestAnExceptionCoversOnlyItsOwnPlace(t *testing.T) {
+func TestLintExceptionCoversOnlyItsOwnPlace(t *testing.T) {
 	t.Parallel()
 	changed := decidingNames(map[string]string{
 		"cmd/mcsctl/bad.go": "package main\n\nimport \"" + module + "/internal/wire\"\n\n" +

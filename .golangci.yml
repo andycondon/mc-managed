@@ -124,6 +124,9 @@ linters:
         - pattern: '^wire\.(Outcome|Failure)[A-Z]\w*$'
           pkg: &wire '^github\.com/andycondon/mc-managed/internal/wire$'
           msg: &decides "a command doesn't decide on a job's outcome or failure or on the game's state, nor make the pinned values: that belongs in the domain, so ask it there"
+        # A new GameState constant has to be added to this pattern by name. It
+        # can't be a prefix match: the types GameState and GameVersion start with
+        # Game too, and a command may use them.
         - pattern: '^wire\.Game(Down|Up|Silent)$'
           pkg: *wire
           msg: *decides
