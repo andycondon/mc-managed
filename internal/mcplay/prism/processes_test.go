@@ -105,7 +105,7 @@ func TestPSFailingIsAnError(t *testing.T) {
 			l := prism.Launcher{Runner: c.ps}
 			_, openErr := l.Open(t.Context())
 			_, playingErr := l.Playing(t.Context(), prism.Instance{Folder: instances + "/mcplay-shaders"})
-			want := "mcplay can't tell which programs are running: " + c.says
+			want := "mcplay can't tell which programs are running, so launch again: " + c.says
 			for _, err := range []error{openErr, playingErr} {
 				if err == nil || err.Error() != want {
 					t.Errorf("error is %v, want %q", err, want)

@@ -160,7 +160,7 @@ func TestAnEverydayInstanceThatCannotBeCopiedIsRefused(t *testing.T) {
 		}, "<everyday> is in the way: mcplay didn't make that instance, so it isn't changed. Rename or remove its folder, then launch again", true},
 		"Prism's file is in a format that mcplay doesn't know": {func(m *mac, everyday prism.Instance) {
 			setInCfg(m.t, everyday, "ConfigVersion=1.3", "ConfigVersion=1.4")
-		}, `Prism Launcher's file <everyday>/instance.cfg can't be used: it is in format "1.4", and mcplay knows only 1.2 and 1.3`, true},
+		}, `Prism Launcher's file <everyday>/instance.cfg can't be used: it is in format "1.4", and mcplay knows only 1.2 and 1.3, so run ` + "`mcplay update`", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, want, everyday := launched(t)

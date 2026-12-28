@@ -168,7 +168,7 @@ func TestAStartGoesOnWhenTheLookComesToNothing(t *testing.T) {
 			p := installed(t)
 			row.fault(&p)
 			code, stdout, stderr := p.run()
-			said := "mcplay: couldn't look for a new version of mcplay, so this start goes on with v0.1.0\n"
+			said := "mcplay: couldn't look for a new version of mcplay, so this start goes on with v0.1.0; `mcplay update` says why\n"
 			if code != 0 || stdout != wantStdout || stderr != said+wantStderr {
 				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}

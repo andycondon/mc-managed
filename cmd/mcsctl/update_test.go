@@ -37,7 +37,7 @@ func TestUpdateThatFailsSaysWhy(t *testing.T) {
 	o.self, o.releases = selfupdatetest.Installed(t, "mcsctl", "0.1.0", true), selfupdatetest.Newer()
 	o.releases.Down = true
 	code, stdout, stderr := o.run("update")
-	want := "mcsctl: not updated, so mcsctl is as it was: couldn't look for the newest release: couldn't reach github.example: no network\n"
+	want := "mcsctl: not updated, so mcsctl is as it was: couldn't look for the newest release, so try again later: couldn't reach github.example: no network\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -108,7 +108,7 @@ func TestWatchTellsOfAnUpdateItCannotKeep(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, want 0 and %q", code, stdout, updated)
 	}
 	// The last report goes in the same folder, so it is warned of too.
-	if want := "the update wasn't kept for status to tell of"; !strings.Contains(stderr, want) {
+	if want := "the update is in place, but it wasn't kept for status to tell of"; !strings.Contains(stderr, want) {
 		t.Errorf("stderr %q, want %q", stderr, want)
 	}
 	selfupdatetest.Holds(t, o.self.Path, "new mcsctl")
@@ -152,11 +152,11 @@ func TestWatchGoesOnWhenItCannotUpdate(t *testing.T) {
 	}{
 		"GitHub can't be reached": {
 			func(g *selfupdatetest.GitHub) { g.Down = true },
-			"couldn't look for the newest release: couldn't reach github.example: no network",
+			"couldn't look for the newest release, so try again later: couldn't reach github.example: no network",
 		},
-		"v0.2.0's download doesn't match the release's checksum": {
+		"v0.2.0's download doesn't match the release's checksum, so try again": {
 			func(g *selfupdatetest.GitHub) { g.Files["mcsctl-darwin-arm64"] = []byte("another mcsctl") },
-			"the download of mcsctl-darwin-arm64 doesn't match the release's checksum",
+			"the download of mcsctl-darwin-arm64 doesn't match the release's checksum, so try again",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

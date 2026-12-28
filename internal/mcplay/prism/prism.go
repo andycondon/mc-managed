@@ -184,7 +184,7 @@ func (i Instance) read() (settings, components, error) {
 	}
 	cfg := parseSettings(data)
 	if version, _ := cfg.get("ConfigVersion"); version != "1.2" && version != "1.3" {
-		return settings{}, components{}, unusable(path, fmt.Errorf("it is in format %q, and mcplay knows only 1.2 and 1.3", version))
+		return settings{}, components{}, unusable(path, fmt.Errorf("it is in format %q, and mcplay knows only 1.2 and 1.3, so run `mcplay update`", version))
 	}
 	path = filepath.Join(i.Folder, componentsFile)
 	data, err = os.ReadFile(path)

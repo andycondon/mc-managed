@@ -18,7 +18,7 @@ func needsSettings(job settings.Job, getenv func(string) string, setup func(*fla
 		return func(env *cli.Env, args []string) error {
 			s, err := settings.Read(job, getenv)
 			if err != nil {
-				return cli.Envf("the %s job's settings in the host's compose file need putting right:\n%v", job, err)
+				return cli.Envf("the %s job's settings in the host's compose file need putting right in the infra repo, and the job run again once that is deployed:\n%v", job, err)
 			}
 			return action(env, args, s)
 		}

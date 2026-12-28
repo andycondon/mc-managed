@@ -24,7 +24,7 @@ const (
 )
 
 // ErrNotFound is the error for something that a site doesn't have.
-var ErrNotFound = errors.New("there is no such thing")
+var ErrNotFound = errors.New("there is no such thing, so check its name")
 
 // StatusError is the error for a status that isn't the one asked for.
 type StatusError struct {
@@ -33,7 +33,7 @@ type StatusError struct {
 	Status string // Code, with its words
 }
 
-func (e StatusError) Error() string { return e.Host + " answered " + e.Status }
+func (e StatusError) Error() string { return e.Host + " answered " + e.Status + ", so try again later" }
 
 // JSON reads the JSON at address into reply. what says what was asked for, in the
 // error.

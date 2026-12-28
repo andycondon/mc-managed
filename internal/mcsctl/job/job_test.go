@@ -51,8 +51,8 @@ func TestWhySaysWhatAReleaseOrUndoCanRunInto(t *testing.T) {
 		wire.FailureNothingToUndo: "the release to go back to has no protected backup",
 		wire.FailureUndoFailed:    "the job's log there says why",
 	} {
-		if got := job.Why(failure); got != want {
-			t.Errorf("%s: got %q, want %q", failure, got, want)
+		if got := job.Why(failure); got != want+". "+job.Advice(failure) {
+			t.Errorf("%s: got %q, want %q and the advice", failure, got, want)
 		}
 	}
 }

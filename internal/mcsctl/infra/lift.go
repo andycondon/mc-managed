@@ -126,7 +126,7 @@ func (r Repo) check(ctx context.Context) error {
 	}
 	if got.ExitCode != 0 {
 		said := strings.TrimSpace(string(got.Stdout) + string(got.Stderr))
-		return fmt.Errorf("the infra repo's own check, `make check`, refused the commit: %s", said)
+		return fmt.Errorf("the infra repo's own check, `make check`, refused the commit, so put right what it names: %s", said)
 	}
 	return nil
 }

@@ -172,7 +172,7 @@ func TestAnUpdateThatGoesWrongLeavesTheProgram(t *testing.T) {
 		},
 		"GitHub can't be reached": {
 			make: func(_ *testing.T, g *selfupdatetest.GitHub, _ selfupdate.Copy) { g.Down = true },
-			says: "couldn't look for the newest release: couldn't reach github.example: no network",
+			says: "couldn't look for the newest release, so try again later: couldn't reach github.example: no network",
 		},
 		"the release's checksums are too big": {
 			make: func(_ *testing.T, g *selfupdatetest.GitHub, _ selfupdate.Copy) {
@@ -188,7 +188,7 @@ func TestAnUpdateThatGoesWrongLeavesTheProgram(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
 			},
-			says: "couldn't put the new mcsctl in place: ",
+			says: "couldn't put the new mcsctl in place, so check that its folder can be written to: ",
 		},
 	} {
 		t.Run(problem, func(t *testing.T) {
@@ -307,7 +307,7 @@ func TestASiteThatDoesNotSayWhichReleaseIsNewestIsAnError(t *testing.T) {
 	} {
 		s := selfupdate.Site{Client: &http.Client{Transport: tt.answer}, Address: "https://github.example/latest"}
 		_, err := s.Update(t.Context(), installed(t))
-		if err == nil || err.Error() != "couldn't look for the newest release: "+tt.says {
+		if err == nil || err.Error() != "couldn't look for the newest release, so try again later: "+tt.says {
 			t.Errorf("%s: got %v, want %q", name, err, tt.says)
 		}
 	}
@@ -406,11 +406,11 @@ func TestALookThatComesToNothing(t *testing.T) {
 	}{
 		"GitHub doesn't answer": {
 			make: func(g *selfupdatetest.GitHub) { g.Silent = "all" },
-			says: "couldn't look for the newest release: github.example didn't answer in time",
+			says: "couldn't look for the newest release, so try again later: github.example didn't answer in time",
 		},
 		"GitHub's answer makes no sense": {
 			make: func(g *selfupdatetest.GitHub) { g.Nonsense = true },
-			says: "couldn't look for the newest release: github.example answered 200 OK, not with where the newest release is",
+			says: "couldn't look for the newest release, so try again later: github.example answered 200 OK, not with where the newest release is",
 		},
 	} {
 		t.Run(problem, func(t *testing.T) {

@@ -243,8 +243,8 @@ func TestAFileThatCannotBeTriedIsNamedWithWhy(t *testing.T) {
 	bad := sent(t, "bad.json", `{"format":1,"body":{"minecraft":"1.21.11"}}`)
 	gone := filepath.Join(t.TempDir(), "gone.json")
 	for _, tc := range []struct{ name, pack, file, says string }{
-		{"there is no such file", "light", gone, gone + " can't be tried: "},
-		{"the file breaks a rule of the format", "light", bad, bad + " can't be tried: "},
+		{"there is no such file", "light", gone, gone + " can't be tried, so nothing was changed: "},
+		{"the file breaks a rule of the format", "light", bad, bad + " can't be tried, so nothing was changed: "},
 		{"the name has a /", "a/b", bad, `"a/b" isn't a pack's name: use a name with no / in it`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -151,7 +151,7 @@ func TestATryWithoutVersionsToReadUsesTheOnesInTheSetAndJoins(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
-	says(t, stderr, "mcplay: warning: the server gives no versions mcplay can read, so this uses the ones the set was picked against\n")
+	says(t, stderr, "mcplay: warning: the server gives no versions mcplay can read, so this uses the ones the set was picked against. If the game can't join, run `mcplay update`\n")
 	says(t, stdout, "Fabric 0.19.0.\n", "has started, and is joining the server.\n")
 	p.hasMods("try-mcplay-shaders", "DistantHorizons-new.jar", "zoom.jar")
 	if got, want := p.opened(), []run.Command{joiningTry("shaders")}; !reflect.DeepEqual(got, want) {
@@ -253,8 +253,8 @@ func TestATryAgainStartsTheSetAsTheFileHasItNow(t *testing.T) {
 
 func TestATryOfNothingStartsNothing(t *testing.T) {
 	for _, tc := range []struct{ name, file, says string }{
-		{"there is no such file", "gone.json", "mcplay: gone.json can't be tried: open gone.json: no such file or directory\n"},
-		{"the file breaks a rule of the format", "bad.json", "mcplay: bad.json can't be tried: "},
+		{"there is no such file", "gone.json", "mcplay: gone.json can't be tried, so nothing was changed: open gone.json: no such file or directory\n"},
+		{"the file breaks a rule of the format", "bad.json", "mcplay: bad.json can't be tried, so nothing was changed: "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := launching(t)

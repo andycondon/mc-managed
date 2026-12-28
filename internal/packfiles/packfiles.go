@@ -85,7 +85,7 @@ func (f Folder) Set(name, minecraft string) (pack.Set, error) {
 		set, err = pack.DecodeSet(data, minecraft)
 	}
 	if err != nil {
-		return pack.Set{}, fmt.Errorf("the set of %s for Minecraft %s on this Mac can't be used: %w", name, minecraft, err)
+		return pack.Set{}, fmt.Errorf("the set of %s for Minecraft %s on this Mac can't be used, so get a corrected file and add it with `mcplay add`: %w", name, minecraft, err)
 	}
 	return set, nil
 }
@@ -102,7 +102,7 @@ func Read(name, file string) (pack.Set, error) {
 	}
 	_, set, err := readFile(file)
 	if err != nil {
-		return pack.Set{}, fmt.Errorf("%s can't be tried: %w", file, err)
+		return pack.Set{}, fmt.Errorf("%s can't be tried, so nothing was changed: %w", file, err)
 	}
 	return set, nil
 }
@@ -136,7 +136,7 @@ func (f Folder) Add(name, file string) (set pack.Set, replaced bool, err error) 
 	}
 	set, replaced, err = f.add(name, file)
 	if err != nil {
-		return pack.Set{}, false, fmt.Errorf("%s can't be added to the pack %q: %w", file, name, err)
+		return pack.Set{}, false, fmt.Errorf("%s can't be added to the pack %q, so nothing was changed: %w", file, name, err)
 	}
 	return set, replaced, nil
 }

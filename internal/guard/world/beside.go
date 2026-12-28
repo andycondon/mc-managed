@@ -27,7 +27,7 @@ func (b Beside) Make(id string) (folder string, err error) {
 	}
 	err = os.Mkdir(folder, 0o700)
 	if errors.Is(err, fs.ErrExist) {
-		return "", fmt.Errorf("%w: %s", backup.ErrFolderThere, filepath.Base(folder))
+		return "", fmt.Errorf("%w: %s. Unless an earlier restore said that the backup is in it, it may hold only part: once no restore is running, delete that folder and run this again", backup.ErrFolderThere, filepath.Base(folder))
 	}
 	if err != nil {
 		return "", fmt.Errorf("the folder for the backup can't be made: %w", err)

@@ -119,7 +119,7 @@ func TestASharedModThatTheServerLacksIsNamed(t *testing.T) {
 	set, server, modrinth := followed()
 	server.Mods = []string{"dhNew001", "liNew001"}
 	_, err := set.Follow(t.Context(), server, map[string]string{"P7dR8mSH": "apiOld01"}, modrinth)
-	const want = "the set takes the server's version of P7dR8mSH, and the server gives no version of it: give it a version in the set"
+	const want = "the set takes the server's version of P7dR8mSH, and the server gives no version of it, so nothing in the game was changed: ask whoever made the set for a file that gives it a version"
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v, want %q", err, want)
 	}

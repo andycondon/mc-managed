@@ -89,7 +89,7 @@ func (h Host) running(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if code != "200" {
-		return "", codeError{code, fmt.Sprintf("Doco-CD on it wouldn't list its jobs (HTTP %s)", code)}
+		return "", codeError{code, fmt.Sprintf("Doco-CD on it wouldn't list its jobs (HTTP %s): its log says why, and `sudo docker compose -p doco-cd logs` there shows it", code)}
 	}
 	var list struct {
 		Content []struct {
@@ -119,7 +119,7 @@ func (h Host) runStatus(ctx context.Context) error {
 	case code == "404":
 		return errors.New("Doco-CD on it has no status job for the game's stack: check the stack setting")
 	case code != "200":
-		return codeError{code, fmt.Sprintf("its status job failed (HTTP %s): the job's log on it says why", code)}
+		return codeError{code, fmt.Sprintf("its status job failed (HTTP %s): the job's log says why, and `journalctl -n 50 -t mcs-guard` there shows it", code)}
 	}
 	return nil
 }
@@ -145,7 +145,7 @@ func (h Host) readStatus(ctx context.Context) (wire.Status, error) {
 func (h Host) ask(ctx context.Context, method, target string) (code string, body []byte, err error) {
 	code, body, err = h.api(ctx, method, target, listLimit)
 	if errors.Is(err, errSlow) {
-		return "", nil, report.Unreached("Doco-CD on it didn't answer in time: check that it is running, and its log there")
+		return "", nil, report.Unreached("Doco-CD on it didn't answer in time: check that it is running, and its log, which `sudo docker compose -p doco-cd logs` there shows")
 	}
 	return code, body, err
 }
@@ -165,17 +165,17 @@ func (h Host) api(ctx context.Context, method, target string, limit time.Duratio
 	case 28: // curl's own time limit
 		return "", nil, errSlow
 	case 127: // the shell found no such program
-		return "", nil, errors.New("it has no curl, which mcsctl needs there")
+		return "", nil, errors.New("it has no curl, which mcsctl needs there: install it on the host")
 	default:
 		return "", nil, report.Unreached("Doco-CD on it doesn't answer: check that it is running, and the api-port setting")
 	}
 	i := strings.LastIndexByte(string(got.Stdout), '\n')
 	if i < 0 {
-		return "", nil, errors.New("Doco-CD's answer can't be read")
+		return "", nil, errors.New("Doco-CD's answer can't be read: check the api-port setting")
 	}
 	code, body = string(got.Stdout[i+1:]), got.Stdout[:i]
 	if code == "401" || code == "403" {
-		return "", nil, fmt.Errorf("Doco-CD on it refused the API key (HTTP %s): it needs one with the write role", code)
+		return "", nil, fmt.Errorf("Doco-CD on it refused the API key (HTTP %s): put one with the write role in mcsctl's doco-cd-api-key file", code)
 	}
 	return code, body, nil
 }
@@ -200,7 +200,7 @@ func (h Host) remote(ctx context.Context, limit time.Duration, script, stdin str
 	case err != nil:
 		return run.Result{}, report.Unreached(fmt.Sprintf("%v: check that ssh is installed on this machine", err))
 	case got.ExitCode == 255: // ssh's own failure, not the script's
-		return run.Result{}, report.Unreached("ssh can't connect or log in: check that it is on, and the ssh-name setting")
+		return run.Result{}, report.Unreached("ssh can't connect or log in: check that it is on, and that ssh to the name in the ssh-name setting logs in without asking for anything")
 	}
 	return got, nil
 }

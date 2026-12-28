@@ -52,7 +52,7 @@ func (u Updater) find(ctx context.Context, item pack.Item) (target, error) {
 }
 
 func unobtainable(name string, err error) error {
-	return fmt.Errorf("%s can't be had from Modrinth, so nothing in the game was changed: %w", name, err)
+	return fmt.Errorf("%s can't be had from Modrinth, so nothing in the game was changed. Launch again, and if that fails too, ask whoever made the set for a corrected file: %w", name, err)
 }
 
 // distinct checks that no two targets would be one file. A Mac's disk ignores case.
@@ -60,7 +60,7 @@ func distinct(targets []target) error {
 	for i, t := range targets {
 		for _, earlier := range targets[:i] {
 			if strings.EqualFold(earlier.file.Path, t.file.Path) {
-				return fmt.Errorf("%s and %s would both be the file %s", earlier.file.Project, t.file.Project, t.file.Path)
+				return fmt.Errorf("%s and %s would both be the file %s, so nothing in the game was changed: ask whoever made the set for a file without one of them", earlier.file.Project, t.file.Project, t.file.Path)
 			}
 		}
 	}
@@ -115,7 +115,7 @@ func (u Updater) downloadTo(ctx context.Context, to string, from pack.File) erro
 		return unobtainable(from.Name, err)
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != from.SHA512 {
-		return fmt.Errorf("%s doesn't match its hash, so nothing in the game was changed", from.Name)
+		return fmt.Errorf("%s doesn't match its hash, so nothing in the game was changed. Launch again, and if that fails too, ask whoever made the set for a corrected file", from.Name)
 	}
 	return out.Close()
 }

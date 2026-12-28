@@ -53,7 +53,7 @@ func TestMakeLeavesAFolderThatIsThere(t *testing.T) {
 	}
 	worldtest.Write(t, "built", folder, "level.dat")
 	_, err = b.Make("0123456789ab")
-	if !errors.Is(err, backup.ErrFolderThere) || !strings.HasSuffix(err.Error(), ": main-restored-01234567") {
+	if !errors.Is(err, backup.ErrFolderThere) || !strings.Contains(err.Error(), ": main-restored-01234567. ") {
 		t.Errorf("got %v, want ErrFolderThere, naming the folder", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(folder, "level.dat")); err != nil || string(got) != "built" {

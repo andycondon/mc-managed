@@ -1,57 +1,28 @@
 # Set up a Mac
 
-For a Mac that only plays, see
-[Set up a Mac that only plays](setup-play-only-mac.md) instead.
+Use this to look after a server that already works from another Mac. For a new server, start
+with [Set up the server](setup-server.md). For a Mac that only plays, see
+[its own page](setup-play-only-mac.md).
 
-Use this to run `mcsctl` from another Mac, for a server that already works. For a new server, start with [Set up the server](setup-server.md).
-
-The placeholders:
-
-- `<ssh-name>`: the name ssh reaches the server by.
-- `<infra-repo>` and `<infra-clone>`: the infra repo's address on GitHub, and the folder
-  for this Mac's clone of it.
-- `<host>`: the server's folder in the infra repo.
-- `<offsite-store>`: the offsite store, as restic names it: a full folder path, or a
-  location such as `sftp:`.
-- `<pack>`: the name of the pack this Mac plays with.
-- `<set-file>`: the file of that pack's set for the server's Minecraft version, as
-  it arrived on this Mac. Another Mac that plays the pack has it at
-  `~/Library/Application Support/mcplay/packs/<pack>/<minecraft-version>.json`.
-- `<game-address>`: the address players type in Minecraft.
-- `<minecraft-version>`: the server's Minecraft version, such as 1.21.11.
-
-For anything that goes wrong, see [troubleshooting](troubleshooting.md).
-
-1. Install the tools:
-
-   ```sh
-   brew install restic sops age
-   ```
-
-2. If you will play on this Mac, install Prism Launcher, then open it once and sign in to Microsoft there:
-
-   ```sh
-   brew install --cask prismlauncher
-   ```
-
-3. Make `ssh <ssh-name>` reach the server. A new Mac has a new ssh key, so add its public half to `~/.ssh/authorized_keys` on the server, from a machine that can still log in.
-4. Get your age key from the password manager, and save it as `~/Library/Application Support/sops/age/keys.txt`, readable only by you (`chmod 600`).
-5. Clone the infra repo, and turn on its check:
+1. Install the tools with `brew install restic sops age`.
+2. Make `ssh <ssh-name>` reach the server without asking for a password. Add this Mac's public
+   key to `~/.ssh/authorized_keys` on the server, from a machine that can still log in.
+3. Get your age key from the password manager. Save it as
+   `~/Library/Application Support/sops/age/keys.txt`, and run `chmod 600` on it.
+4. Clone the infra repo, and turn on its check:
 
    ```sh
    git clone <infra-repo> <infra-clone>
    make -C <infra-clone> hooks
    ```
 
-6. Install `mcsctl` with the line that [Run a server](../../README.md#run-a-server) gives:
+5. Install `mcsctl` and `mcplay`:
 
    ```sh
    curl -fsSL https://github.com/andycondon/mc-managed/releases/latest/download/install-mcsctl.sh | sh
    ```
 
-   It installs `mcplay` too, so you need nothing more to play on this Mac. If it says that the folder it installed in isn't on your PATH, do what it says there, then open a new terminal. To see that both programs are there, run `mcsctl --version` and `mcplay --version`. Each shows its version.
-
-7. Give `mcsctl` Doco-CD's API key. From `<infra-clone>`:
+6. From `<infra-clone>`, give `mcsctl` the key to Doco-CD, which runs things on the server:
 
    ```sh
    mkdir -p ~/Library/Application\ Support/mcsctl
@@ -59,7 +30,9 @@ For anything that goes wrong, see [troubleshooting](troubleshooting.md).
      > ~/Library/Application\ Support/mcsctl/doco-cd-api-key)
    ```
 
-8. Set it up. If the old Mac still works, `mcsctl config` there shows every value:
+7. Give it its settings. On a Mac that still works, `mcsctl config` shows them all. If the
+   offsite store is a folder on the old Mac, [move it](#move-an-offsite-store-from-the-old-mac)
+   first.
 
    ```sh
    mcsctl install --ssh-name <ssh-name> --stack <stack> \
@@ -69,34 +42,47 @@ For anything that goes wrong, see [troubleshooting](troubleshooting.md).
      --offsite-store <offsite-store> --offsite-store-id <offsite-store-ID>
    ```
 
-   | Value | Where to find it |
-   |---|---|
-   | `<stack>` | `name` in the game's `.doco-cd.yaml` |
-   | `<exchange-folder>` | what the jobs mount at `/exchange`, in the game's compose file |
-   | `<port>` | the port on 127.0.0.1 in Doco-CD's compose file |
-   | `<licences>` | the licences you allow for mods, such as `MIT,Apache-2.0` |
-   | `<offsite-store-ID>` | `id` in what `restic cat config --insecure-no-password -r <offsite-store>` shows |
+   | Value | Where to find it | In the sample |
+   |---|---|---|
+   | `<host>` | the server's folder in the infra repo | `server` |
+   | `<stack>` | `name` in the game's `.doco-cd.yaml` | `minecraft` |
+   | `<exchange-folder>` | what the jobs mount at `/exchange`, in the compose file | `/srv/minecraft/exchange` |
+   | `<port>` | the port in Doco-CD's compose file | `8080` |
+   | `<licences>` | your choice: a release refuses a mod with any other | `MIT,Apache-2.0` |
+   | `<offsite-store>` | a folder's full path, or a restic location such as `sftp:` | |
+   | `<offsite-store-ID>` | `id` in `restic cat config --insecure-no-password -r <offsite-store>` | |
 
-   If you will play on this Mac and want to say how much memory the game gets on it, run `mcplay config set game-memory <amount>`, such as `mcplay config set game-memory 6G`. Without it, Prism Launcher's own setting counts.
+8. Run `mcsctl status`, which should show how the server is.
 
-9. Run `mcsctl status`. You should see how the server is.
-10. If you will play on this Mac, add the pack's set, which is a file on each Mac that plays:
+To play on this Mac too, follow [Set up a Mac that only plays](setup-play-only-mac.md) from its
+step 2.
 
-    ```sh
-    mcplay add <pack> <set-file>
-    ```
+## Stop the offsite job on the old Mac
 
-    You should see that `<pack>` now has a set for the server's Minecraft version. When it is the first pack added on this Mac, you should also see that `mcplay` alone now starts `<pack>`. To make a set, see [Make a set for a pack](client-packs.md).
-
-11. If you will play on this Mac, run `mcplay`. The first time, it asks for the server's address: type `<game-address>`. You should see the game start and join the server. The first start can take some minutes, since Prism Launcher downloads the game then.
-
-## The old Mac
-
-`mcsctl install` also starts an hourly job that keeps `mcsctl` up to date and makes the offsite copy when one is due. Only one Mac should make that copy, so stop the job on the old one:
+`mcsctl install` also starts an hourly job that makes the offsite copy and updates `mcsctl`. Only
+one Mac should make the copy, so stop the job on the old one, also when you give that Mac away:
 
 ```sh
 launchctl bootout gui/$(id -u)/mcsctl.watch
 rm ~/Library/LaunchAgents/mcsctl.watch.plist
 ```
 
-Without the job, `mcsctl` on that Mac no longer updates itself. To update it by hand, run `mcsctl update`.
+From then on, update `mcsctl` there with `mcsctl update`.
+
+## Move an offsite store from the old Mac
+
+**Don't make a new store, and don't wipe the old Mac before this is done.** The old store may
+have backups that the server no longer has.
+
+1. [Stop the job](#stop-the-offsite-job-on-the-old-mac) on the old Mac, so that nothing changes
+   the store while you copy it.
+2. Copy the store's whole folder to this Mac, for example with an external disk. It keeps its ID.
+   A folder that a cloud drive keeps on both Macs is here already, once it has finished syncing.
+3. See that the copy is whole:
+
+   ```sh
+   restic -r <offsite-store> --insecure-no-password check
+   ```
+
+4. Go on with step 7 above, and give the folder's place on this Mac. After that, `mcsctl watch`
+   should say that a copy is made or that none is due.

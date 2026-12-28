@@ -68,7 +68,7 @@ func Said(stderr []byte) string {
 		}
 	}
 	if message == "" {
-		return "it doesn't say why"
+		return "it doesn't say why, so look the store over with `restic check`"
 	}
 	return message
 }

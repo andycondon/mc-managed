@@ -82,7 +82,7 @@ func updateFirst(ctx context.Context, env *cli.Env, out outside) {
 		err = writeLastUpdate(places.LastUpdate, update)
 	}
 	if err != nil {
-		env.Warnf("the update wasn't kept for status to tell of: %v", err)
+		env.Warnf("the update is in place, but it wasn't kept for status to tell of: %v", err)
 	}
 }
 

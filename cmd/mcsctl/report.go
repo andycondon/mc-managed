@@ -34,7 +34,7 @@ func fetchReport(ctx context.Context, env *cli.Env, out outside, c config.Config
 	case r.New:
 		keepReport(env, places.LastReport, *r.Guard)
 	case lastErr != nil:
-		env.Warnf("the last report, in %s, can't be read: %v", places.LastReport, lastErr)
+		env.Warnf("the last report, in %s, can't be read, and the next new one replaces it: %v", places.LastReport, lastErr)
 	}
 	return r, nil
 }

@@ -83,9 +83,9 @@ Then follow [Set up the server](docs/runbooks/setup-server.md), with an existing
 | Get an older world back | [Restore a backup](docs/runbooks/restore.md) |
 | Choose mods and shaders to play with | [Make a set for a pack](docs/runbooks/client-packs.md) |
 | Change a password or key | [Rolling secrets](docs/runbooks/rolling-secrets.md) |
-| Look up a message | [Troubleshooting](docs/runbooks/troubleshooting.md) |
+| Find out why something failed | [When something fails](docs/runbooks/README.md#when-something-fails) |
 
-For trouble, see [a game that keeps crashing](docs/runbooks/crashing-game.md), [a game that stays stopped](docs/runbooks/stuck-hold.md) and [a lost server](docs/runbooks/lost-host.md).
+For trouble, see [a game that keeps crashing](docs/runbooks/crashing-game.md), [a game that stays stopped](docs/runbooks/stuck-hold.md), [a missing or damaged backup store](docs/runbooks/backup-store.md) and [a lost server](docs/runbooks/lost-host.md).
 
 For how it works, start with [the whole system](docs/design/README.md), then [the host](docs/design/host.md), [`mcs-guard`](docs/design/mcs-guard.md), [`mcsctl`](docs/design/mcsctl.md), [`mcplay`](docs/design/launch.md) and [deployment](docs/design/deployment.md). To change the code, read [Developing mc-managed](docs/development.md).
 

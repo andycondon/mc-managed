@@ -5,8 +5,11 @@ package report
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -44,12 +47,12 @@ type Report struct {
 // or nil, and stands in when the host gives no new one, or gives last again. Held
 // and HeldErr are left for the caller, who asks the infra repo.
 func Fetch(ctx context.Context, h Host, last *wire.Status) Report {
-	job, status, err := h.Ask(ctx)
+	running, status, err := h.Ask(ctx)
 	switch {
 	case err != nil:
 		return Report{Guard: last, Err: err}
-	case job != "":
-		return Report{Guard: last, Job: job}
+	case running != "":
+		return Report{Guard: last, Job: running}
 	case last != nil && status.At.Equal(last.At): // not Before: the host's clock may have been set back
 		return Report{Guard: last, Err: errors.New("it gave the last one again: check the exchange-folder setting")}
 	}
@@ -100,4 +103,28 @@ func (r Report) Warnings() []wire.Warning {
 		warnings = append(warnings, r.Guard.Warnings...)
 	}
 	return warnings
+}
+
+// Advice says what to do about one of the report's Warnings, in a sentence without its
+// full stop, or "" for a warning that this mcsctl doesn't know.
+func (r Report) Advice(w wire.Warning) string {
+	switch w.ID {
+	case GameDown, Unhealthy:
+		return "A game that is starting shows this for a few minutes. If it stays this way, see " + runbook.CrashingGame
+	case Held:
+		return "The infra repo's last commits name that command. Before you lift the hold by hand, see " + runbook.StuckHold
+	case wire.WarningBackupFailed:
+		for kind, run := range r.Guard.LastRun {
+			if strings.HasPrefix(w.Text, "the last "+string(kind)+" failed") {
+				return job.Advice(run.Failure)
+			}
+		}
+	case wire.WarningStoreMissing:
+		return "Look for the right store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore
+	case wire.WarningBackupOld:
+		return "Run `mcsctl backup`, for which the game stops, and put right what it reports"
+	case wire.WarningCopyOld:
+		return "Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't"
+	}
+	return ""
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -58,7 +59,7 @@ func watchCommand(out outside) *cli.Command {
 			fmt.Fprintf(env.Stdout, "The offsite copy is made, with %d more in the offsite store. The newest backup there was made at %s.\n", made.Added, when(made.Newest, out.zone))
 			// Before the host is told, so that it shows even when that fails.
 			if made.Lost != 0 {
-				env.Warnf("nothing was taken away from the offsite store since the host's store has lost %d of the backups that should still be in it", made.Lost)
+				env.Warnf("nothing was taken away from the offsite store since the host's store has lost %d of the backups that should still be in it. Find out why soon, since a later copy trims them once they are old enough: see %s", made.Lost, runbook.BackupStore)
 			}
 
 			// In the owner's time zone, since the join message shows the date as it is written.
@@ -68,7 +69,7 @@ func watchCommand(out outside) *cli.Command {
 			case errors.As(err, &notTold):
 				env.Warnf("players on %s see the new copy's date only after its next backup: %v", c.DisplayName, notTold)
 			case err != nil:
-				return fmt.Errorf("the offsite copy is made, but its date couldn't be left on %s: %w", c.DisplayName, err)
+				return fmt.Errorf("the offsite copy is made, but its date couldn't be left on %s, which shows the older date until the next copy: %w", c.DisplayName, err)
 			}
 			return nil
 		}

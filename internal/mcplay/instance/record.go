@@ -39,7 +39,7 @@ func load(folder string) (record, error) {
 	}
 	var r record
 	if err := versioned.Decode(data, recordFormat, &r); err != nil {
-		return record{}, fmt.Errorf("mcplay's record of the instance, %s, can't be read: %w", path, err)
+		return record{}, fmt.Errorf("mcplay's record of the instance, %s, can't be read. If it is damaged, rename the instance's folder and launch again, which makes a new one: %w", path, err)
 	}
 	return r, nil
 }

@@ -8,7 +8,7 @@ docs:
     - {paths: [README.md], kind: readme}
     - {paths: [docs/guide], kind: guide}
     - {paths: [docs/runbooks], kind: runbook}
-    - {paths: [docs/runbooks/troubleshooting.md], kind: reference}
+    - {paths: [docs/runbooks/README.md], kind: reference}
     - {paths: [docs/design], kind: internals}
   # Each program has to be on the PATH. Links to the web aren't followed.
   linters:

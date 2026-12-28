@@ -131,7 +131,7 @@ func TestAnUndoRunAgainAfterItsLastPushGoesNoFurtherBack(t *testing.T) {
 	o := undoing(t, newUndo)
 	o.server.repo.Errs = []error{hold.PushError{Err: errors.New("the connection was lost")}}
 	code, _, stderr := o.undo("y\n")
-	if want := "The game stays held. Run `mcsctl undo " + older + "` again to finish it\n"; code != 1 || !strings.Contains(stderr, want) {
+	if want := "The game stays held. Run `mcsctl undo " + older + "` again to finish it. Before you lift the hold by hand"; code != 1 || !strings.Contains(stderr, want) {
 		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
 	}
 	o.server.pins = o.server.history[1] // as after a git pull

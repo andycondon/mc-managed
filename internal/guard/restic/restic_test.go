@@ -75,10 +75,10 @@ func TestAFailureSaysWhatResticSaidInOneLine(t *testing.T) {
 		answer run.Result
 		want   string
 	}{
-		"in use":        {failed(11, `{"message_type":"exit_error","code":11,"message":"unable to create lock"}`), "restic forget: the store was still in use after 5m"},
+		"in use":        {failed(11, `{"message_type":"exit_error","code":11,"message":"unable to create lock"}`), "restic forget: the store was still in use after 5m, so run this again once the other job or copy is done"},
 		"a stack trace": {failed(1, `{"message_type":"exit_error","code":1,"message":"Fatal: no\ngithub.com/restic/x.go:57"}`), "restic forget failed with exit code 1: Fatal: no"},
 		"plain text":    {failed(1, "it is broken\n\n"), "restic forget failed with exit code 1: it is broken"},
-		"nothing":       {failed(1, ""), "restic forget failed with exit code 1: it doesn't say why"},
+		"nothing":       {failed(1, ""), "restic forget failed with exit code 1: it doesn't say why, so look the store over with `restic check`"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := restic.Store{Runner: &answers{left: []run.Result{tt.answer}}}.Trim(t.Context(), settings.Retention{Daily: 1})
@@ -178,7 +178,7 @@ func TestAFailedRestoreSaysWhichFileFailed(t *testing.T) {
 			"restic restore failed with exit code 1: Fatal: There were 2 errors: no space for /level.dat", false},
 		"no file is named": {last, "restic restore failed with exit code 1: Fatal: There were 2 errors", false},
 		"a corrupted backup": {`{"message_type":"error","error":{"message":"decrypting blob <data/45efc6e4> from pack 1f0c failed: ciphertext verification failed"},"during":"restore"}` + "\n" + last,
-			"the store is damaged: restic restore failed with exit code 1: Fatal: There were 2 errors: decrypting blob <data/45efc6e4> from pack 1f0c failed: ciphertext verification failed", true},
+			"the store is damaged: restic restore failed with exit code 1: Fatal: There were 2 errors: decrypting blob <data/45efc6e4> from pack 1f0c failed: ciphertext verification failed. Keep the offsite copy as it is until you know how bad it is: see docs/runbooks/backup-store.md in the mc-managed repo", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner := &answers{left: []run.Result{{}, failed(1, tt.stderr)}}

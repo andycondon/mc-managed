@@ -31,7 +31,7 @@ func (s Sites) Game(ctx context.Context, version string) (wire.GameVersion, int,
 		}
 	}
 	if address == "" {
-		return wire.GameVersion{}, 0, fmt.Errorf("%s: Mojang lists no such release", what)
+		return wire.GameVersion{}, 0, fmt.Errorf("%s: Mojang lists no such release, so check the version", what)
 	}
 	var about struct {
 		Java struct {
@@ -49,7 +49,7 @@ func (s Sites) Game(ctx context.Context, version string) (wire.GameVersion, int,
 	}
 	server := about.Downloads.Server
 	if server.URL == "" || about.Java.Major == 0 {
-		return wire.GameVersion{}, 0, fmt.Errorf("%s: Mojang has no server file or no Java version for it", what)
+		return wire.GameVersion{}, 0, fmt.Errorf("%s: Mojang has no server file or no Java version for it, so release another version", what)
 	}
 	game, err := versionRecord(remoteFile{ctx, s, server.URL, server.Size}, server.Size)
 	if err == nil && game.Name != version {

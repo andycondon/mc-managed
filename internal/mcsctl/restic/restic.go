@@ -195,7 +195,7 @@ func (s Offsite) KeptByCounts(ctx context.Context, keep offsite.Retention) ([]st
 			return nil, nil
 		}
 	}
-	unreadable := errors.New("the backups that restic forget would keep can't be read")
+	unreadable := errors.New("the backups that restic forget would keep can't be read. If the next copy says so too, update restic and mcsctl")
 	var groups []struct {
 		Keep []struct {
 			ID string `json:"id"`

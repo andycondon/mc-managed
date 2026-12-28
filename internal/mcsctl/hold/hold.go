@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -74,7 +75,14 @@ type JobError struct {
 	how     string // such as "refused"
 }
 
-func (e JobError) Error() string { return e.how + ": " + job.Why(e.Failure) }
+// Error leaves out what to do about a world that is missing or can't be read, since
+// heldOver says that.
+func (e JobError) Error() string {
+	if e.Failure == wire.FailureUnknown || e.Failure == wire.FailureNoWorld {
+		return e.how + ": " + job.What(e.Failure)
+	}
+	return e.how + ": " + job.Why(e.Failure)
+}
 
 // StillHeldError is Finish's error, and Do's, when the game stays held. Until the hold
 // is lifted, only the same command goes ahead. When a release found the world
@@ -86,11 +94,10 @@ type StillHeldError struct {
 }
 
 func (e StillHeldError) Error() string {
-	first := e.first
-	if first == "" {
-		first = "Run"
+	if e.first != "" { // it names the runbook
+		return fmt.Sprintf("%v\nThe game stays held. %s `%s` again to finish it", e.why, e.first, e.command)
 	}
-	return fmt.Sprintf("%v\nThe game stays held. %s `%s` again to finish it", e.why, first, e.command)
+	return fmt.Sprintf("%v\nThe game stays held. Run `%s` again to finish it. Before you lift the hold by hand, see %s", e.why, e.command, runbook.StuckHold)
 }
 
 // Unwrap returns why the game stays held.
@@ -132,11 +139,11 @@ const (
 func (is world) first() string {
 	switch is {
 	case unreadable:
-		return "Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run"
+		return "Look at the world before the game starts on it, as " + runbook.StuckHold + " says. Once it can be read, run"
 	case missing:
-		return "Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run"
+		return "Put the world back before the game starts, or it makes a new one in its place: " + runbook.StuckHold + " says how. Then run"
 	case unseen:
-		return "Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run"
+		return "Put the world back, or look at it, before the game starts on it or makes a new one: " + runbook.StuckHold + " says how. Then run"
 	}
 	return ""
 }
@@ -265,9 +272,9 @@ func (w Work) judge(ended job.Ended) finding {
 	refusedOver := w.refusedOver(run)
 	switch {
 	case !answered && w.Job == wire.RunProtect && ended.Status.World.Version == nil:
-		return found(over, unseen, errors.New("left no record of how it went, and there is no world, or it can't be read: Doco-CD's log there may say why"))
+		return found(over, unseen, errors.New("left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it"))
 	case !answered:
-		return found(over, left, errors.New("left no record of how it went: Doco-CD's log there may say why"))
+		return found(over, left, errors.New("left no record of how it went: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it"))
 	case run.Outcome == wire.OutcomeFailed && w.Job == wire.RunUndo: // whichever undo it was for
 		return found(over, inDoubt, JobError{run.Failure, "failed part way"})
 	case run.Failure == wire.FailureNotAsked || run.Failure == wire.FailureRunning:
@@ -283,7 +290,7 @@ func (w Work) judge(ended job.Ended) finding {
 	case run.Outcome != wire.OutcomeDone:
 		return found(over, left, JobError{run.Failure, "failed"})
 	case !ended.Succeeded:
-		return found(over, left, errors.New("is done, but Doco-CD there says that the job failed: its log says why"))
+		return found(over, left, errors.New("is done, but Doco-CD there says that the job failed: Doco-CD's log says why, and `sudo docker compose -p doco-cd logs` there shows it"))
 	}
 	return found(succeeded, fit, nil)
 }

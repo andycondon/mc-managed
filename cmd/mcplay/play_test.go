@@ -490,7 +490,7 @@ func TestLaunchWithoutVersionsToReadUsesTheOnesTheSetWasPickedAgainst(t *testing
 			}
 			p.server.running = running
 			code, stdout, stderr := p.run("shaders")
-			warning := "mcplay: warning: the server gives no versions mcplay can read, so this uses the ones the set was picked against\n"
+			warning := "mcplay: warning: the server gives no versions mcplay can read, so this uses the ones the set was picked against. If the game can't join, run `mcplay update`\n"
 			if code != 0 || !strings.HasPrefix(stderr, warning) || !strings.HasSuffix(stderr, starting) || !strings.HasSuffix(stdout, started("shaders")) {
 				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}

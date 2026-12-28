@@ -154,8 +154,8 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 		failure wire.Failure
 		want    []string
 	}{
-		"the world is newer":          {wire.FailureNewer, []string{"the protected backup on Block Party refused: a newer Minecraft saved the world\n"}},
-		"there is too little room":    {wire.FailureOutOfRoom, []string{"refused: there isn't enough free disk\n"}},
+		"the world is newer":          {wire.FailureNewer, []string{"the protected backup on Block Party refused: a newer Minecraft saved the world. Release that version or a newer one"}},
+		"there is too little room":    {wire.FailureOutOfRoom, []string{"refused: there isn't enough free disk. Free room on the host's disk"}},
 		"the last stop was cut short": {wire.FailureCutShort, []string{"the game's last stop was cut short", "by itself\n`mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"}},
 	} {
 		o := releasing(t, wire.OutcomeRefused, tt.failure)
@@ -250,12 +250,33 @@ func TestTheFirstReleaseOfANewServer(t *testing.T) {
 	}
 }
 
+// Nothing but a release can start a new server's game, so what it says of a first one that
+// doesn't go through mustn't have the owner lift the hold.
+func TestAFirstReleaseThatDoesNotGoThroughSaysToLeaveTheGameHeld(t *testing.T) {
+	const another = "Before you run it with another version or flag, set MCS_NEXT_VERSION back to \"\" in the infra repo, and commit and push that\n"
+	for name, tt := range map[string]struct {
+		version, want string
+	}{
+		"it can't be worked out":      {"1.99", "The game stays held until the server's first release, so leave its replicas at 0. " + another},
+		"the last stop was cut short": {"26.4.1", "To go ahead without a backup instead, add --accept-cut-stop. " + another},
+	} {
+		o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
+		o.server.held, o.server.asked = true, hold.Unfinished{}
+		o.server.pins, o.server.history = release.Release{Mods: []release.ModPin{{Project: "fabric-api"}}}, nil
+		o.server.repo.Errs = []error{errors.New("the infra repo's own check refused the commit")}
+		code, _, stderr := o.release("y\n", tt.version)
+		if code != 1 || !strings.HasSuffix(stderr, tt.want) || strings.Contains(stderr, "Once that has lifted the hold") {
+			t.Errorf("%s: exit %d, stderr %q, want %q", name, code, stderr, tt.want)
+		}
+	}
+}
+
 // While the game is held, only the same command goes ahead.
 func TestACutShortStopWithTheGameStillHeldSaysWhatToRunFirst(t *testing.T) {
 	o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
 	o.server.repo.Errs = []error{errors.New("git push failed")}
 	code, _, stderr := o.release("y\n", "26.4.1")
-	want := "The game stays held. Run `mcsctl release 26.4.1` again to finish it\n" +
+	want := "The game stays held. Run `mcsctl release 26.4.1` again to finish it. Before you lift the hold by hand, see docs/runbooks/stuck-hold.md in the mc-managed repo\n" +
 		"Once that has lifted the hold, `mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"
 	if code != 1 || !strings.HasSuffix(stderr, want) {
 		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
@@ -467,7 +488,7 @@ func TestReleaseGoesOnWhenThePacksCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, stdout, stderr := o.release("y\n", "26.4.1")
-	want := "it can't be told which packs have no set for Minecraft 26.4.1: the packs on this Mac can't be read: "
+	want := "it can't be told which packs have no set for Minecraft 26.4.1, which doesn't stop the release: the packs on this Mac can't be read: "
 	if code != 0 || !strings.Contains(stderr, want) || !strings.Contains(stdout, "Go ahead?") {
 		t.Errorf("exit %d, stdout %q, stderr %q, want %q and the question", code, stdout, stderr, want)
 	}

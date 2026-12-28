@@ -120,19 +120,19 @@ func TestAModThatCannotBeReleased(t *testing.T) {
 			[]string{"distanthorizons", "stairs", "fabric-api"},
 			func(c *releasetest.Catalog) { c.Mods[0].Version, c.Mods[1].Version = "", "" },
 			allowed,
-			[]string{"distanthorizons has no stable version for Minecraft 26.4.1 and Fabric", "fabric-api has no stable version for Minecraft 26.4.1 and Fabric"},
+			[]string{"distanthorizons has no stable version for Minecraft 26.4.1 and Fabric: wait for one, or take the mod out", "fabric-api has no stable version for Minecraft 26.4.1 and Fabric: wait for one, or take the mod out"},
 		},
 		"a licence isn't allowed": {
 			[]string{"distanthorizons", "fabric-api"}, func(*releasetest.Catalog) {}, []string{"Apache-2.0"},
-			[]string{"distanthorizons has the licence LGPL-3.0-only, which isn't in the allowed-licences setting"},
+			[]string{"distanthorizons has the licence LGPL-3.0-only, which isn't in the allowed-licences setting: take the mod out, or allow it with `mcsctl config set allowed-licences <licences>`, giving the whole list"},
 		},
 		"nor that of one another needs": {
 			[]string{"stairs"}, func(*releasetest.Catalog) {}, []string{"MIT"},
-			[]string{"fabric-api, which stairs needs, has the licence Apache-2.0, which isn't in the allowed-licences setting"},
+			[]string{"fabric-api, which stairs needs, has the licence Apache-2.0, which isn't in the allowed-licences setting: take the mod out, or allow it with `mcsctl config set allowed-licences <licences>`, giving the whole list"},
 		},
 		"both at once": {
 			[]string{"chunky"}, func(*releasetest.Catalog) {}, allowed,
-			[]string{"chunky has no stable version for Minecraft 26.4.1 and Fabric", "chunky has the licence GPL-3.0-only, which isn't in the allowed-licences setting"},
+			[]string{"chunky has no stable version for Minecraft 26.4.1 and Fabric: wait for one, or take the mod out", "chunky has the licence GPL-3.0-only, which isn't in the allowed-licences setting: take the mod out, or allow it with `mcsctl config set allowed-licences <licences>`, giving the whole list"},
 		},
 	} {
 		sites := releasetest.Known()

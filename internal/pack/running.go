@@ -38,7 +38,7 @@ func VersionsLine(fabricLoader string, mods []string) string {
 // is no error.
 func ReadRunning(minecraft, description string) (Running, error) {
 	if !minecraftVersion(minecraft) {
-		return Running{}, errors.New("the server says it runs a Minecraft version that can't be read")
+		return Running{}, errors.New("the server says it runs a Minecraft version that can't be read, so check the address that `mcplay config` shows")
 	}
 	running := Running{Minecraft: minecraft}
 	lines := strings.Split(description, "\n")

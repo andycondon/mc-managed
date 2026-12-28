@@ -27,7 +27,7 @@ func recordCopyCommand(out outside) *cli.Command {
 					return err
 				}
 				if copied == nil {
-					return errors.New("there is no record of an offsite copy in the exchange folder")
+					return errors.New("there is no record of an offsite copy in the exchange folder: the next one that `mcsctl watch` makes leaves it")
 				}
 				// Only the warning about the copy is used, since this job doesn't look at
 				// the backups.

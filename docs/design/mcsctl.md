@@ -107,7 +107,7 @@ This layer is kept tight: it decides nothing about releases, undos or warnings, 
 - lifting the hold itself failed
 - a later run of an unfinished command ends before its job, because its hold commit fails, the owner says no, or the release or undo can't be worked out any more, as when a mod no longer has a stable version
 
-Running the same command again finishes it, once what the message names is put right. If the release can't be worked out any more, the owner lifts the hold by hand, as [the runbook on a stuck hold](../runbooks/stuck-hold.md) shows. The messages are explained in [troubleshooting](../runbooks/troubleshooting.md).
+Running the same command again finishes it, once what the message names is put right. If the release can't be worked out any more, the owner lifts the hold by hand, as [the runbook on a stuck hold](../runbooks/stuck-hold.md) shows. Where a message needs more than it can hold, it names the runbook that has the rest.
 
 Before the hold, `mcsctl` waits up to 15 minutes for a starting game, and goes ahead if it still isn't up. After the last commit it waits up to 40 minutes for the game to be `Up`, and says so if it isn't known to be.
 
@@ -213,7 +213,7 @@ The host's store is read over ssh. Its folder, ID, daily, weekly and monthly cou
 A copy is due when the newest backup in the offsite store is older than `copy-interval`, or there is none. Then `watch`:
 
 1. Copies every backup the offsite store lacks, tags included, so protected backups always arrive.
-2. Sets the `protected` tags there to match the host's, trims the store with the same counts as the host's, and checks it. When the host's store has [lost backups](../runbooks/troubleshooting.md#the-hosts-store-has-lost-backups), it takes no tag off and trims nothing: it only gives the host's tags to backups that have none, and checks the store.
+2. Sets the `protected` tags there to match the host's, trims the store with the same counts as the host's, and checks it. When the host's store has [lost backups](../runbooks/backup-store.md#the-hosts-store-has-lost-backups), it takes no tag off and trims nothing: it only gives the host's tags to backups that have none, and checks the store.
 3. Writes the record of the copy to the exchange folder and runs the `record-copy` job, so players see the new date at once. The copy counts even if the job can't run; players then see the date after the next backup.
 
 A backup that was in the offsite store and is gone from the host's is lost when restic's own dry run of the counts, over all known backups, still keeps it. A protected one is also lost when the host's [rule for ending protection](mcs-guard.md#before-a-release), as of its last trim, wouldn't have ended its protection. The time of a protection is judged as of the last backup job that ended well, and none has run out when the last job didn't end well or isn't known.
@@ -232,7 +232,7 @@ Every command except `config`, `install` and `update`, which never reach the hos
 
 A game held by hand, with no unfinished command, doesn't make them refuse.
 
-`mcsctl` adds three warnings of its own to those in `Status`:
+Under each warning, `mcsctl` says what to do about it. It adds three of its own to those in `Status`:
 
 | `Warning` | Raised when |
 |---|---|

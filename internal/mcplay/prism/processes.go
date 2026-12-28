@@ -58,7 +58,7 @@ func (l Launcher) commands(ctx context.Context) ([]string, error) {
 		err = fmt.Errorf("ps failed with exit code %d", got.ExitCode)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("mcplay can't tell which programs are running: %w", err)
+		return nil, fmt.Errorf("mcplay can't tell which programs are running, so launch again: %w", err)
 	}
 	return strings.Split(string(got.Stdout), "\n"), nil
 }

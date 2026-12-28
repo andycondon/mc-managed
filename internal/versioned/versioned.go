@@ -22,7 +22,7 @@ type NewerError struct {
 }
 
 func (e *NewerError) Error() string {
-	return fmt.Sprintf("it is in format %d, and this program knows none newer than %d: this program needs updating", e.Format, e.Known)
+	return fmt.Sprintf("it is in format %d, and this program knows none newer than %d: this program needs updating, by `mcsctl update`, `mcplay update` or a newer mcs-guard image in the compose file", e.Format, e.Known)
 }
 
 // Encode returns body as JSON in the given format, which counts from 1.

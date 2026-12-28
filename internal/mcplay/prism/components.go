@@ -36,7 +36,7 @@ func parseComponents(data []byte) (components, error) {
 		}
 	}
 	if format != 1 {
-		return components{}, fmt.Errorf("it is in format %d, and mcplay knows only format 1", format)
+		return components{}, fmt.Errorf("it is in format %d, and mcplay knows only format 1, so run `mcplay update`", format)
 	}
 	if raw, ok := c.file["components"]; ok {
 		if err := json.Unmarshal(raw, &c.list); err != nil {

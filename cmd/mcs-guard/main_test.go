@@ -69,7 +69,7 @@ func TestABadSettingStopsEachJobBeforeItStarts(t *testing.T) {
 			t.Errorf("%s: exit %d, stdout %q, want exit 2 and nothing on stdout", job, code, stdout)
 		}
 		lines := strings.Split(stderr, "\n")
-		if len(lines) != 4 || lines[0] != "mcs-guard: the "+job+" job's settings in the host's compose file need putting right:" ||
+		if len(lines) != 4 || lines[0] != "mcs-guard: the "+job+" job's settings in the host's compose file need putting right in the infra repo, and the job run again once that is deployed:" ||
 			!strings.HasPrefix(lines[1], `MCS_STORE_ID is "mine"`) || !strings.HasPrefix(lines[2], `MCS_MIN_FREE_DISK is "lots"`) {
 			t.Errorf("%s: stderr doesn't name both settings and nothing else:\n%s", job, stderr)
 		}

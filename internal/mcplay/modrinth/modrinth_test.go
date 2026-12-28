@@ -153,7 +153,7 @@ func TestADownloadFollowsNoRedirect(t *testing.T) {
 	e := &elsewhere{}
 	s := modrinth.Site{Client: &http.Client{Transport: e}}
 	err := s.Download(t.Context(), pack.File{Address: "https://cdn.modrinth.com/data/made-up/main.jar"}, io.Discard)
-	if err == nil || err.Error() != "cdn.modrinth.com answered 302 Found" {
+	if err == nil || err.Error() != "cdn.modrinth.com answered 302 Found, so try again later" {
 		t.Errorf("got the error %v", err)
 	}
 	if !slices.Equal(e.hosts, []string{"cdn.modrinth.com"}) {

@@ -17,7 +17,7 @@ How Block Party is, at Dec 22, 2026 16:30:
 
 **Check the line above the table.** If it says "The last report is from …", the table is old, and the server may be down. The lines above say why. Below the table, "Needs attention" lists what a report found wrong.
 
-**Nothing sends you an alert,** so look regularly. Players who join see the dates of the last backup and offsite copy, but not every problem with them. Watch the free disk yourself: nothing warns you until a job refuses for lack of room.
+**Nothing sends you an alert,** so look regularly. Players who join see the dates of the last backup and offsite copy, but not every problem with them. Watch the free disk yourself: nothing warns you until a job refuses for lack of room. If the server loses backups, only `mcsctl watch` and its log [say so](../runbooks/backup-store.md#the-hosts-store-has-lost-backups).
 
 ## What the warnings ask of you
 
@@ -28,9 +28,9 @@ How Block Party is, at Dec 22, 2026 16:30:
 | "the newest backup is too old" | Run `mcsctl backup`. The game stops for it. |
 | "the newest offsite copy is too old" | On the Mac that makes the copies, run `mcsctl watch`. It makes a copy if one is due, or says why it can't. |
 | "the last backup failed" | Put right what the words after the colon say, then run `mcsctl backup`. |
-| "the backup store is missing" | Look for the old store, such as a disk that isn't mounted. Don't make a new one in its place. |
+| "the backup store is missing" | Look for the old store, such as a disk that isn't mounted. Don't make a new one in its place. See [the backup store](../runbooks/backup-store.md). |
 
-[Troubleshooting](../runbooks/troubleshooting.md) has every message.
+If a command fails, see [when something fails](../runbooks/README.md#when-something-fails).
 
 ## When to upgrade
 
@@ -54,9 +54,9 @@ flowchart TD
   D -- "no" --> F["Wait for a mod's fix or take the mod out,<br>then release again"]
 ```
 
-- **Fix the reason:** [when a release is refused](../runbooks/release.md#when-a-release-is-refused) lists the usual ones, and Troubleshooting the rest. If you edited the mods, [that edit stays](../runbooks/release.md#add-or-remove-a-mod) until you take it back.
+- **Fix the reason:** the message gives it. If you edited the mods, that edit stays until you [take it back](../runbooks/release.md#take-a-mod-edit-back).
 - **Held:** read [a stuck hold](../runbooks/stuck-hold.md) before lifting it by hand. After a failed undo or world trouble, that could cost the world.
-- **Undo:** [undo a release](../runbooks/undo.md) brings back the old release and its world. Decide early. The replaced world stays on the disk until you [delete it](../runbooks/undo.md#the-world-it-replaced).
+- **Undo:** [undo a release](../runbooks/undo.md) brings back the old release and its world. Decide early. The replaced world stays on the disk until you [delete it](../runbooks/undo.md#delete-the-world-it-replaced).
 - **Release again:** see [make a release](../runbooks/release.md), or [a game that keeps crashing](../runbooks/crashing-game.md).
 
 If only the world is damaged, [restore a backup](../runbooks/restore.md), which keeps the release.
