@@ -59,6 +59,10 @@ type Work struct {
 	Pin     func(compose []byte) ([]byte, error) // puts the pins to commit in the game's compose file, once the job succeeded
 	First   bool                                 // whether it is the server's first release, so that having no world is right
 	NoWorld bool                                 // whether the newest report from before it has no world that can be read, though it isn't the first release
+	// Back puts back, in the game's compose file, the mods that the current release
+	// was made with, when the current release comes back. It is nil when they weren't
+	// edited.
+	Back func(compose []byte) ([]byte, error)
 }
 
 // Finisher finishes what has the game held. Finish gives no report back, so a
@@ -343,16 +347,20 @@ func (f Finisher) commit(ctx context.Context, w Work) error {
 	return f.bringBack(ctx, w, why)
 }
 
-// bringBack lifts the hold on the current release, and returns why with what
-// came of that.
+// bringBack lifts the hold on the current release, with w.Back's edit in the same
+// commit, and returns why with what came of that.
 func (f Finisher) bringBack(ctx context.Context, w Work, why error) error {
 	if ctx.Err() != nil {
 		return stillHeld(w, why)
 	}
-	if err := f.Repo.Lift(ctx, w.Command+": not done, so the current release comes back", nil); err != nil {
+	if err := f.Repo.Lift(ctx, w.Command+": not done, so the current release comes back", w.Back); err != nil {
 		return stillHeld(w, fmt.Errorf("%w\nThe current release couldn't be brought back: %w", why, err))
 	}
-	return fmt.Errorf("%w\nThe hold is lifted, so the current release comes back by itself", why)
+	back := fmt.Errorf("%w\nThe hold is lifted, so the current release comes back by itself", why)
+	if w.Back != nil {
+		return fmt.Errorf("%w\nYour edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it", back)
+	}
+	return back
 }
 
 func stillHeld(w Work, why error) error { return StillHeldError{why: why, command: w.Command} }

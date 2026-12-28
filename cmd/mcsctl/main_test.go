@@ -60,6 +60,7 @@ type server struct {
 	askErr  error             // why it can't be read which one has the game held
 	pinned  string            // package infra's sample file, once the pins of a release are put in it
 	answer  string            // what the owner types
+	compose []byte            // the game's compose file that Lift puts pins in; nil for sample
 
 	hostStore    offsite.HostStore // what the infra repo says of the host's store
 	hostStoreErr error             // why it can't say, or nil
@@ -99,11 +100,15 @@ func (r infraOf) Hold(ctx context.Context, message string, job wire.RunKind, ask
 	return r.repo.Hold(ctx, message, job, ask)
 }
 
-// Lift puts the pins in package infra's sample file, since holdtest's has no place
-// for them.
+// Lift puts the pins in compose, or in package infra's sample file, since
+// holdtest's has no place for them.
 func (r infraOf) Lift(ctx context.Context, message string, pin func([]byte) ([]byte, error)) error {
 	if pin != nil {
-		pinned, err := pin(sample)
+		compose := r.compose
+		if compose == nil {
+			compose = sample
+		}
+		pinned, err := pin(compose)
 		if err = errors.Join(errSample, err); err != nil {
 			return err
 		}

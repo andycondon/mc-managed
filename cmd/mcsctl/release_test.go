@@ -168,6 +168,9 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 		if only := tt.failure != wire.FailureCutShort; only == strings.Contains(stderr, "--accept-cut-stop") {
 			t.Errorf("%s: stderr %q", name, stderr)
 		}
+		if strings.Contains(stderr, "taken back") {
+			t.Errorf("%s: stderr %q says that an edit was taken back", name, stderr)
+		}
 		if strings.Contains(stderr, "Look at the world") {
 			t.Errorf("%s: stderr %q says to look at the world", name, stderr)
 		}
@@ -178,6 +181,52 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 			t.Errorf("%s: pushed %q, want %q", name, o.messages(), want)
 		}
 		o.kept(protectedAt)
+	}
+}
+
+// The owner's edit of the mods went up with the hold, so lifting that alone would
+// start the game on it, with no backup.
+func TestReleaseThatDoesNotGoThroughTakesBackAnEditOfTheMods(t *testing.T) {
+	distant, stairs := release.ModPin{Project: "distanthorizons", Version: "dhOld001"}, release.ModPin{Project: "stairs", Version: "stNew001"}
+	for name, tt := range map[string]struct {
+		mods    []release.ModPin // as the owner left them
+		written string           // the same, in the compose file
+	}{
+		"a mod was removed": {[]release.ModPin{distant}, "distanthorizons:dhOld001"},
+		"a mod was added":   {[]release.ModPin{distant, stairs, {Project: "fabric-api"}}, "distanthorizons:dhOld001,stairs:stNew001,fabric-api"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
+			// An earlier commit of the same release, which the last one stands over.
+			earlier := o.server.pins
+			earlier.Mods = []release.ModPin{stairs}
+			o.server.history = slices.Insert(o.server.history, 1, earlier)
+			o.server.pins.Mods = tt.mods
+			o.server.pins.FabricLoader = "0.18.9" // changed by hand too
+			o.server.compose = []byte(strings.NewReplacer(
+				`"distanthorizons:dhOld001,stairs:stOld001"`, `"`+tt.written+`"`,
+				"FABRIC_LOADER_VERSION: 0.18.4", "FABRIC_LOADER_VERSION: 0.18.9",
+			).Replace(string(sample)))
+			code, _, stderr := o.release("y\n", "26.4.1")
+			want := "The hold is lifted, so the current release comes back by itself\n" +
+				"Your edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it\n" +
+				"`mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"
+			if code != 1 || !strings.HasSuffix(stderr, want) {
+				t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
+			}
+			if want := []string{held, notDone}; !slices.Equal(o.messages(), want) {
+				t.Errorf("pushed %q, want %q", o.messages(), want)
+			}
+			for _, pin := range []string{
+				`MCS_RELEASE: "1.21.11-20261201-1200"`, `VERSION: "1.21.11"`, "FABRIC_LOADER_VERSION: 0.18.9",
+				`MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stNew001"`,
+				`MOTD: "Welcome to our world\nmcs1:0.18.9:dhOld001.stNew001"`,
+			} {
+				if !strings.Contains(o.server.pinned, " "+pin+"\n") {
+					t.Errorf("the lift commits no %s in:\n%s", pin, o.server.pinned)
+				}
+			}
+		})
 	}
 }
 

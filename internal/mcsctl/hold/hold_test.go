@@ -454,3 +454,71 @@ func TestACommitThatFails(t *testing.T) {
 		})
 	}
 }
+
+// releasesMods is a Work.Back that marks the file it is given.
+func releasesMods(compose []byte) ([]byte, error) {
+	return append(slices.Clone(compose), "# the release's mods\n"...), nil
+}
+
+func TestTheCurrentReleaseComesBackWithItsModsInOneCommit(t *testing.T) {
+	const takenBack = "\nThe hold is lifted, so the current release comes back by itself\nYour edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it"
+	edited := release
+	edited.Back = releasesMods
+	want := back(edited)
+	want[0].Compose += "# the release's mods\n"
+	for name, tt := range map[string]struct {
+		ends jobtest.Host
+		errs []error
+	}{
+		"the job refuses":             {refused(wire.RunProtect, "new", wire.FailureNewer), nil},
+		"the job fails":               {failed(wire.RunProtect, "new", wire.FailureOther), nil},
+		"the release isn't committed": {done(wire.RunProtect, "new"), []error{errors.New("git push failed")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &holdtest.Repo{Errs: tt.errs}
+				err := finish(t.Context(), &server{turns: []jobtest.Host{tt.ends}}, r, edited)
+				if err == nil || !strings.HasSuffix(err.Error(), takenBack) {
+					t.Errorf("got %v, want %q", err, takenBack)
+				}
+				if !slices.Equal(r.Commits, want) {
+					t.Errorf("pushed %q, want %q", r.Commits, want)
+				}
+			})
+		})
+	}
+}
+
+func TestAGameThatStaysHeldKeepsTheEditOfTheMods(t *testing.T) {
+	broken := errors.New("git push failed")
+	unused := func(compose []byte) ([]byte, error) {
+		t.Error("the mods were put back, though the game stays held")
+		return compose, nil
+	}
+	for name, tt := range map[string]struct {
+		ends jobtest.Host
+		errs []error
+		back func([]byte) ([]byte, error)
+	}{
+		"the world can't be read":    {refused(wire.RunProtect, "new", wire.FailureUnknown), nil, unused},
+		"contact is lost":            {lost, nil, unused},
+		"the release is left behind": {done(wire.RunProtect, "new"), []error{errors.Join(broken, hold.ErrCommitLeft)}, releasesMods},
+		"the hold can't be lifted":   {refused(wire.RunProtect, "new", wire.FailureNewer), []error{broken}, releasesMods},
+		"the mods can't be put back": {refused(wire.RunProtect, "new", wire.FailureNewer), nil, func([]byte) ([]byte, error) { return nil, broken }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				work := release
+				work.Back = tt.back
+				r := &holdtest.Repo{Errs: tt.errs}
+				err := finish(t.Context(), &server{turns: []jobtest.Host{tt.ends}}, r, work)
+				if !errors.As(err, new(hold.StillHeldError)) || strings.Contains(err.Error(), "taken back") {
+					t.Errorf("got %v, want the game to stay held, with nothing taken back", err)
+				}
+				if len(r.Commits) != 0 {
+					t.Errorf("pushed %q, want nothing", r.Commits)
+				}
+			})
+		})
+	}
+}

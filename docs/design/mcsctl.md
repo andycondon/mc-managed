@@ -95,7 +95,7 @@ This layer is kept tight: it decides nothing about releases, undos or warnings, 
    - Nobody can say how the run went. `mcsctl` gives up after three tries in a row.
 4. Goes on only when the run succeeded and `LastRun.For` is this release or undo.
 
-**When it can't go on,** `mcsctl` says why and commits the hold's lifting, so the current release comes back. The game stays held only when:
+**When it can't go on,** `mcsctl` says why and commits the hold's lifting, so the current release comes back. When the mods in `MODRINTH_PROJECTS` were edited since that release was made, `release` puts its mods back in the same commit, since the edit went up with the hold, and says to make the edit again. The other pins stay as they are. The game stays held only when:
 
 - an `undo` failed partway, left no record of how it went, didn't start again after it may have run, or is recorded as done but Doco-CD says its job failed
 - a `protect` refused because there is no world (`no-world`) or because it can't tell which Minecraft saved it (`unknown`), also when that was an earlier attempt's and the hold isn't applied in time, or the job then doesn't start or leaves no record. The message then says to put a missing world back before the game starts, and to look at an unreadable one first
