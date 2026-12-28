@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcplay/updatefirst"
@@ -158,8 +159,9 @@ func TestAStartUpdatesFirst(t *testing.T) {
 }
 
 func TestALimitEndsTheLookAndTheUpdate(t *testing.T) {
-	// The other limit stays long, so only the short one can end its request.
-	const short = 200 * time.Millisecond
+	// The package selfupdate has limits of its own, which end a request with the
+	// same message, so the time Do took shows which limit ended it.
+	const short = 5 * time.Second
 	for _, row := range []struct {
 		name   string
 		silent string
@@ -174,21 +176,27 @@ func TestALimitEndsTheLookAndTheUpdate(t *testing.T) {
 			[]string{downloading, "warn: not updated, so mcplay is as it was: couldn't download mcplay-darwin-arm64 of release 0.2.0: files.example didn't answer in time"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			self, releases := selfupdatetest.Installed(t, "mcplay", "0.1.0", true), selfupdatetest.Newer()
-			releases.Silent = row.silent
-			var s start
-			u := s.updater(t, &self, releases)
-			row.limit(&u)
-			if u.Do(context.Background()) {
-				t.Error("Do returned true")
-			}
-			if n := len(row.told); len(s.told) == n && strings.HasPrefix(s.told[n-1], row.told[n-1]+": ") {
-				s.told[n-1] = row.told[n-1]
-			}
-			if !reflect.DeepEqual(s.told, row.told) {
-				t.Errorf("told %q, want %q", s.told, row.told)
-			}
-			selfupdatetest.Holds(t, self.Path, "old mcplay")
+			synctest.Test(t, func(t *testing.T) {
+				self, releases := selfupdatetest.Installed(t, "mcplay", "0.1.0", true), selfupdatetest.Newer()
+				releases.Silent = row.silent
+				var s start
+				u := s.updater(t, &self, releases)
+				row.limit(&u)
+				began := time.Now()
+				if u.Do(t.Context()) {
+					t.Error("Do returned true")
+				}
+				if took := time.Since(began); took != short {
+					t.Errorf("Do took %s, want %s", took, short)
+				}
+				if n := len(row.told); len(s.told) == n && strings.HasPrefix(s.told[n-1], row.told[n-1]+": ") {
+					s.told[n-1] = row.told[n-1]
+				}
+				if !reflect.DeepEqual(s.told, row.told) {
+					t.Errorf("told %q, want %q", s.told, row.told)
+				}
+				selfupdatetest.Holds(t, self.Path, "old mcplay")
+			})
 		})
 	}
 }
