@@ -14,6 +14,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
+	"github.com/andycondon/mc-managed/internal/mcsctl/updatefirst"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -54,8 +55,9 @@ func printLastUpdate(env *cli.Env, out outside, path string) {
 	if update == nil {
 		return
 	}
-	if running, err := out.self(); err == nil && running.Version == update.To {
-		fmt.Fprintln(env.Stdout, update.line(out.zone))
+	told := updatefirst.Update(*update)
+	if running, err := out.self(); err == nil && told.Brought(running) {
+		fmt.Fprintln(env.Stdout, told.Line(func(t time.Time) string { return when(t, out.zone) }))
 	}
 }
 
