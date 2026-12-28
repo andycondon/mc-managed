@@ -82,10 +82,20 @@ func (w World) Held() (bool, error) {
 var (
 	stopBegan  = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\](:| \([^)]*\)) Stopping (the )?server$`)
 	worldSaved = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\](:| \([^)]*\)) (\w+: )?All dimensions are saved$`)
+	rconEnded  = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\](:| \([^)]*\)) Thread RCON Listener stopped$`)
+	saveFailed = regexp.MustCompile(`^\[[^\]]+\] \[.+/(WARN|ERROR)\](:| \([^)]*\)) (` +
+		`Exception (stopping the server|closing the level)` +
+		`|Failed to (store chunk|store entity chunk|save chunk|save level|save player data|close storage|synchronize chunks)` +
+		`|Could not save data to|Couldn't save (stats|player advancements) to)`)
 )
 
 // LastStop is backup.World's. The stop is clean when the game's last log has the
 // world saved anywhere after the stop began: mods can write more lines after that.
+//
+// Minecraft 26.3 and newer have no line for that. Theirs is the end of the RCON
+// console, which the game stops only once its save step is over. It does so after a
+// failed save too, so there a line about one, from any thread, makes the stop cut. With
+// RCON off there is no such line, and every stop is cut.
 func (w World) LastStop() (wire.StopKind, error) {
 	file, err := os.Open(filepath.Join(w.Data, "logs", "latest.log"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -95,19 +105,27 @@ func (w World) LastStop() (wire.StopKind, error) {
 		return "", fmt.Errorf("the game's log can't be opened: %w", err)
 	}
 	defer file.Close()
-	stopping, stop := false, wire.StopCut
+	var stopping, saved, ended, failed bool
 	lines := bufio.NewReader(file) // not a Scanner, which refuses a very long line
 	for {
 		line, err := lines.ReadString('\n')
 		line = strings.TrimRight(line, "\r\n")
 		switch {
 		case stopBegan.MatchString(line):
-			stopping, stop = true, wire.StopCut
-		case stopping && worldSaved.MatchString(line):
-			stop = wire.StopClean
+			stopping, saved, ended, failed = true, false, false, false
+		case !stopping:
+		case worldSaved.MatchString(line):
+			saved = true
+		case rconEnded.MatchString(line):
+			ended = true
+		case saveFailed.MatchString(line):
+			failed = true
 		}
 		if errors.Is(err, io.EOF) {
-			return stop, nil
+			if saved || ended && !failed {
+				return wire.StopClean, nil
+			}
+			return wire.StopCut, nil
 		}
 		if err != nil {
 			return "", fmt.Errorf("the game's log can't be read: %w", err)

@@ -118,7 +118,7 @@ Settings are environment variables on the service they change. The one exception
 
 | Service | Settings |
 |---|---|
-| `minecraft` | the release (above), `LEVEL`, `MEMORY`, `STOP_SERVER_ANNOUNCE_DELAY`, `STOP_SERVER_DELAY_COMMAND`, `STOP_DURATION`, `PAUSE_WHEN_EMPTY_SECONDS`, `RCON_CMDS_ON_CONNECT=function mcs:join` for the join message, `BROADCAST_RCON_TO_OPS=false` so that operators don't see that command at each join, and `RCON_PASSWORD`, a sops secret; the console's port isn't published on the host |
+| `minecraft` | the release (above), `LEVEL`, `MEMORY`, `STOP_SERVER_ANNOUNCE_DELAY`, `STOP_SERVER_DELAY_COMMAND`, `STOP_DURATION`, `PAUSE_WHEN_EMPTY_SECONDS`, `RCON_CMDS_ON_CONNECT=function mcs:join` for the join message, `BROADCAST_RCON_TO_OPS=false` so that operators don't see that command at each join, and `RCON_PASSWORD`, a sops secret; the console's port isn't published on the host. Leave `ENABLE_RCON` at its default, on: without the console there is no join message, and from Minecraft 26.3 on [no backup](mcs-guard.md#before-a-release) either |
 | `backup` | the schedule, as the job's cron label with its time zone in it: `CRON_TZ=<time-zone> 0 4 * * *` |
 | Doco-CD | `API_KEYS_FILE` (a key with the write role), its port bound to the loopback, and the age key for the repo's sops secrets. `restart_timeout` and the deploy `timeout` are in the stack's `.doco-cd.yaml` |
 

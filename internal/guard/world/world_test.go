@@ -14,6 +14,7 @@ import (
 )
 
 func TestLastStopReadsTheGamesOwnLines(t *testing.T) {
+	const ioWorker = "[04:05:01] [IO-Worker-5/ERROR]: "
 	const line = "[04:05:03] [Server thread/INFO]: "
 	fabric := func(log string) string { return strings.ReplaceAll(log, "/INFO]:", "/INFO] (Minecraft)") }
 	for name, tt := range map[string]struct {
@@ -33,6 +34,24 @@ func TestLastStopReadsTheGamesOwnLines(t *testing.T) {
 		"a player types the saved line":       {worldtest.Stopping + line + "<Sam> All dimensions are saved\n", wire.StopCut},
 		"a player types the stop line":        {worldtest.Stopping + worldtest.Saved + line + "<Sam> Stopping server\n", wire.StopClean},
 		"an empty log":                        {"", wire.StopCut},
+
+		// Minecraft 26.3 and newer
+		"the console ended":                       {worldtest.Stopping + worldtest.RCONEnded, wire.StopClean},
+		"the console ended, in Fabric's form":     {fabric(worldtest.Stopping + worldtest.RCONEnded), wire.StopClean},
+		"killed during the save, or RCON off":     {worldtest.Stopping + line + "Saving chunks for level 'ServerLevel[world]'/minecraft:overworld\n", wire.StopCut},
+		"the console ended only before the stop":  {worldtest.RCONEnded + worldtest.Stopping, wire.StopCut},
+		"a player types the console's line":       {worldtest.Stopping + line + "<Sam> Thread RCON Listener stopped\n", wire.StopCut},
+		"the stop failed":                         {worldtest.Stopping + "[04:05:01] [Server thread/ERROR]: Exception stopping the server\njava.io.IOException: No space left on device\n" + worldtest.RCONEnded, wire.StopCut},
+		"a level didn't close":                    {worldtest.Stopping + "[04:05:01] [Server thread/ERROR]: Exception closing the level\n" + worldtest.RCONEnded, wire.StopCut},
+		"a chunk wasn't stored":                   {worldtest.Stopping + ioWorker + "Failed to store chunk [6, 39]\n" + worldtest.RCONEnded, wire.StopCut},
+		"a chunk wasn't saved, in Fabric's form":  {worldtest.Stopping + "[04:05:01] [IO-Worker-5/ERROR] (Minecraft) Failed to save chunk 6,39\n" + worldtest.RCONEnded, wire.StopCut},
+		"level.dat wasn't saved":                  {worldtest.Stopping + "[04:05:01] [Server thread/ERROR]: Failed to save level ./world\n" + worldtest.RCONEnded, wire.StopCut},
+		"the world's data wasn't saved":           {worldtest.Stopping + ioWorker + "Could not save data to raids.dat\n" + worldtest.RCONEnded, wire.StopCut},
+		"a player wasn't saved":                   {worldtest.Stopping + "[04:05:01] [Server thread/WARN]: Failed to save player data for Sam\n" + worldtest.RCONEnded, wire.StopCut},
+		"a failed save after the console ended":   {worldtest.Stopping + worldtest.RCONEnded + ioWorker + "Failed to save chunk 6,39\n", wire.StopCut},
+		"a failed save, then a second clean stop": {worldtest.Stopping + ioWorker + "Failed to save chunk 6,39\n" + worldtest.Stopping + worldtest.RCONEnded, wire.StopClean},
+		"an error that isn't about a save":        {worldtest.Stopping + "[04:05:01] [Server thread/ERROR]: A mod has a problem\n" + worldtest.RCONEnded, wire.StopClean},
+		"an older game with a failed save":        {worldtest.Stopping + ioWorker + "Failed to save chunk 6,39\n" + worldtest.Saved + worldtest.RCONEnded, wire.StopClean},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := t.TempDir()

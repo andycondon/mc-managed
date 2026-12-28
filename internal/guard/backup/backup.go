@@ -194,9 +194,9 @@ func lockWorld(ctx context.Context, store Store, storeID string, world World) (u
 	return unlock, nil
 }
 
-// cutShort refuses a job because the last stop didn't save the world.
+// cutShort refuses a job because nothing shows that the last stop saved the world.
 func cutShort() error {
-	return refuse(wire.FailureCutShort, "the last stop was cut short: the game's log doesn't show the world saved after the stop began, so the world may be only half saved. Start the game, look over the world, then run the job again after a clean stop")
+	return refuse(wire.FailureCutShort, "the game's log doesn't show the whole world saved after the last stop began, so the world may be only half saved. Put right any failed save in the log, such as from a full disk. Start the game, look over the world, then run the job again after a clean stop. Minecraft 26.3 and newer show a save only with RCON on, so leave ENABLE_RCON on")
 }
 
 // unreadable refuses a job because the world's version can't be read. errors.Is finds

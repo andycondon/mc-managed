@@ -99,7 +99,7 @@ func Advice(f wire.Failure) string {
 	case wire.FailureRunning:
 		return "The job needs it stopped, and Doco-CD should have done that: `sudo docker compose -p doco-cd logs` on the host shows its log"
 	case wire.FailureCutShort:
-		return "Once the game is up, look over the world, then run the same command again, which stops the game afresh. If it won't stay up, see " + runbook.CrashingGame
+		return "Once the game is up, look over the world, then run the same command again, which stops the game afresh. If it stopped as it should, check that the compose file doesn't turn ENABLE_RCON off, since Minecraft 26.3 and newer show a finished save only with it on. If the game won't stay up, see " + runbook.CrashingGame
 	case wire.FailureUnknown:
 		return "The world may be missing or damaged, so keep the game from making a new one: see " + runbook.Restore
 	case wire.FailureNoWorld:

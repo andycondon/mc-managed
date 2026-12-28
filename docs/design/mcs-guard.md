@@ -44,6 +44,7 @@ classDiagram
 - `Maker.Release` is the release the world was last played on. `NextRelease` is the one asked for.
 - The world's version comes from `level.dat`, and versions are compared by their `DataVersion`. There is no world when its folder is missing, or holds nothing but datapacks and the lock.
 - The last stop is `clean` when the line saying all dimensions are saved comes anywhere after the last stop began, and `cut` otherwise. It is empty when the game has never run.
+- Minecraft 26.3 and newer don't write that line. There the stop is `clean` when `Thread RCON Listener stopped` comes after it began, with no line about a failed save. The game stops the RCON console only once its save step is over. With RCON off (`ENABLE_RCON` set to `false`), every stop on these versions counts as `cut`, and no backup is taken.
 - A run's `For` is the release a protect was for.
 
 `protect`:

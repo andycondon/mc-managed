@@ -59,9 +59,9 @@ func TestProtectRefusesAndBacksNothingUp(t *testing.T) {
 		"the game is running": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { w.Running = true },
 			wire.FailureRunning, "the game is still running"},
 		"the last stop was cut short": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { w.Stop = wire.StopCut },
-			wire.FailureCutShort, "the last stop was cut short"},
+			wire.FailureCutShort, "the game's log doesn't show the whole world saved"},
 		"the game never ran, and there is a world": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { w.Stop = "" },
-			wire.FailureCutShort, "the last stop was cut short"},
+			wire.FailureCutShort, "the game's log doesn't show the whole world saved"},
 		"the world's version can't be read": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) { w.SavedBy = wire.GameVersion{} },
 			wire.FailureUnknown, "it can't tell which Minecraft saved the world"},
 		"the last stop was cut short, and the world's version can't be read": {func(_ *backup.Protection, w *backuptest.World, _ *backuptest.Store) {

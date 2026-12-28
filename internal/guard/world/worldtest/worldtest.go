@@ -19,6 +19,8 @@ const (
 		"[04:05:00] [Server thread/INFO]: Stopping server\n" +
 		"[04:05:00] [Server thread/INFO]: Saving worlds\n"
 	Saved = "[04:05:02] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved\n"
+	// RCONEnded is what Minecraft 26.3 and newer have in place of Saved, with RCON on.
+	RCONEnded = "[04:05:02] [Server thread/INFO]: Thread RCON Listener stopped\n"
 )
 
 // Write writes a file at the path that the parts make, and the folders it is in.
