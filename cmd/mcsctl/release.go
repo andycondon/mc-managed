@@ -68,7 +68,10 @@ func releaseCommand(out outside) *cli.Command {
 					return nil
 				}
 
-				err = carryOut(ctx, env, out, c, places, releaseWork(next, args[0], *accept))
+				work := releaseWork(next, args[0], *accept)
+				work.First = current.ID == "" // as mcs-guard tells
+				work.NoWorld = !work.First && now.Guard != nil && now.Guard.World.Version == nil
+				err = carryOut(ctx, env, out, c, places, work)
 				if job := (hold.JobError{}); errors.As(err, &job) && job.Failure == wire.FailureCutShort {
 					stillHeld := errors.As(err, new(hold.StillHeldError))
 					if stillHeld && current.Minecraft.Name == "" { // nothing can lift that hold but a release

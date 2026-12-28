@@ -191,6 +191,33 @@ func TestReleaseOverAMissingWorldKeepsTheGameHeld(t *testing.T) {
 		"Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `", "` again to finish it\n")
 }
 
+// The job looks for its store before the world, so a second run can be refused for the
+// store alone while the world is still missing.
+func TestReleaseThatIsRunAgainOverAMissingWorldKeepsTheGameHeld(t *testing.T) {
+	const putBack = "The game stays held. Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `mcsctl release 26.4.1` again to finish it\n"
+	for name, tt := range map[string]struct {
+		err  error // why the job doesn't start, or nil
+		want string
+	}{
+		"the store is missing too": {nil, "refused: the backup store is missing"},
+		"the job doesn't start":    {errors.New("no such job"), "didn't start: no such job\nBefore that, the host said that there is no world"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := releasing(t, wire.OutcomeRefused, wire.FailureNoStore)
+			o.server.held, o.server.asked = true, aRelease("26.4.1", false)
+			o.server.Status.World, o.server.jobs.Ended.Status.World = wire.World{}, wire.World{}
+			o.server.jobs.Err = tt.err
+			code, _, stderr := o.release("y\n", "26.4.1")
+			if code != 1 || !strings.Contains(stderr, tt.want) || !strings.HasSuffix(stderr, putBack) {
+				t.Errorf("exit %d, stderr %q, want %q and %q", code, stderr, tt.want, putBack)
+			}
+			if want := []string{held}; !slices.Equal(o.messages(), want) {
+				t.Errorf("pushed %q, want %q", o.messages(), want)
+			}
+		})
+	}
+}
+
 // keepsTheGameHeld checks that a release whose protect job refuses with failure,
 // with and without --accept-cut-stop, says the refusal and keeps the game held.
 // before and after are what it says around the command to run again.

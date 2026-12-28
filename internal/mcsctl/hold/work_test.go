@@ -11,6 +11,7 @@ import (
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold/holdtest"
+	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job/jobtest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -205,4 +206,54 @@ func TestStoppingWhileTheGameStartsHoldsNothing(t *testing.T) {
 			t.Errorf("got %v, and pushed %q, want %q", err, r.Commits, want)
 		}
 	})
+}
+
+// The game is held, since an earlier run of the release found no world, or couldn't read
+// it. The job checks other things before the world, so it can refuse for one of those.
+// Its report still says that no world can be read, and the game would make a new one.
+func TestAReleaseThatIsRunAgainWithoutAWorldNeverLiftsTheHold(t *testing.T) {
+	unseen := release
+	unseen.NoWorld = true
+	first := release
+	first.First = true
+	noStore := refused(wire.RunProtect, "new", wire.FailureNoStore)
+	early := refused(wire.RunProtect, "", wire.FailureNotAsked)
+	notStarted := jobtest.Host{Err: errors.New("no such job")}
+	const (
+		alsoNoWorld = "\nThe host also says that there is no world, or that it can't be read\n" + putBackOrLook
+		reported    = "\nBefore that, the host said that there is no world, or that it can't be read\n" + putBackOrLook
+		lifted      = "\nThe hold is lifted, so the current release comes back by itself"
+	)
+	for name, tt := range map[string]struct {
+		work  hold.Work
+		turns []jobtest.Host
+		held  bool
+		want  string // how the error ends
+	}{
+		"the backup store is missing":                       {release, []jobtest.Host{noWorld(noStore)}, true, "refused: " + job.Why(wire.FailureNoStore) + alsoNoWorld},
+		"the job failed":                                    {release, []jobtest.Host{noWorld(failed(wire.RunProtect, "new", wire.FailureOther))}, true, "failed: " + job.Why(wire.FailureOther) + alsoNoWorld},
+		"the hold is never applied":                         {release, []jobtest.Host{noWorld(early)}, true, "refused: " + job.Why(wire.FailureNotAsked) + alsoNoWorld},
+		"the job doesn't start":                             {unseen, []jobtest.Host{notStarted}, true, "didn't start: no such job" + reported},
+		"it is too early, then doesn't start":               {release, []jobtest.Host{noWorld(early), notStarted}, true, "didn't start: no such job\nBefore that, the protected backup on Block Party refused: " + job.Why(wire.FailureNotAsked) + alsoNoWorld},
+		"an earlier refusal over the world, then too early": {release, []jobtest.Host{refused(wire.RunProtect, "older", wire.FailureUnknown), noWorld(early)}, true, "\nThe host also says that there is no world, or that it can't be read\nBefore that, the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst},
+		"the world is back, the store isn't":                {unseen, []jobtest.Host{noStore}, false, "refused: " + job.Why(wire.FailureNoStore) + lifted},
+		"the server never had a release":                    {first, []jobtest.Host{noWorld(noStore)}, false, "refused: " + job.Why(wire.FailureNoStore) + lifted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &holdtest.Repo{} // held, by the earlier run
+				_, _, err := do(t.Context(), &game{}, r, tt.work, tt.turns...)
+				if err == nil || !strings.HasSuffix(err.Error(), tt.want) {
+					t.Errorf("got %v, want %q", err, tt.want)
+				}
+				want := []holdtest.Commit{{Message: "mcsctl release 1.21.11: hold the game for new", Compose: holdtest.Held}}
+				if !tt.held {
+					want = append(want, back(release)...)
+				}
+				if len(r.Commits) != len(want) || r.Commits[len(want)-1].Message != want[len(want)-1].Message {
+					t.Errorf("pushed %q, want %q", r.Commits, want)
+				}
+			})
+		})
+	}
 }
