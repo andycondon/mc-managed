@@ -54,7 +54,7 @@ flowchart TD
   D -- "no" --> F["Wait for a mod's fix or take the mod out,<br>then release again"]
 ```
 
-- **Fix the reason:** the message gives it. If you edited the mods, that edit stays until you [take it back](../runbooks/release.md#take-a-mod-edit-back).
+- **Fix the reason:** the message gives it. If it says your mod edit was taken back, make it again.
 - **Held:** read [a stuck hold](../runbooks/stuck-hold.md) before lifting it by hand. After a failed undo or world trouble, that could cost the world.
 - **Undo:** [undo a release](../runbooks/undo.md) brings back the old release and its world. Decide early. The replaced world stays on the disk until you [delete it](../runbooks/undo.md#delete-the-world-it-replaced).
 - **Release again:** see [make a release](../runbooks/release.md), or [a game that keeps crashing](../runbooks/crashing-game.md).

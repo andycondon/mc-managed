@@ -62,8 +62,14 @@ Do this when the release can't go ahead any more, with two exceptions:
   With no version set, the game runs the newest Minecraft and converts the world to it.
   [The setup](setup-server.md#the-world-and-the-first-release) says how to go on.
 
-1. If you edited the mods for this release, [take the edit back](release.md#take-a-mod-edit-back)
-   first. Otherwise the game starts on the edited mods.
-2. In the compose file, set the game's `replicas` back to 1, and each `MCS_NEXT_` setting back
-   to `""`. Commit and push.
-3. Run `mcsctl status` until the game is up, which can take several minutes.
+1. In the compose file, set the game's `replicas` back to 1, and each `MCS_NEXT_` setting back
+   to `""`. **If you edited the mods for this release, put `MODRINTH_PROJECTS` back in the same
+   commit,** or the game starts on the edited mods. This shows its old value, in the `-` line
+   under your commit:
+
+   ```sh
+   git -C <infra-clone> log -3 --oneline -L '/MODRINTH_PROJECTS:/,+1:<compose-file>'
+   ```
+
+   Commit and push.
+2. Run `mcsctl status` until the game is up, which can take several minutes.

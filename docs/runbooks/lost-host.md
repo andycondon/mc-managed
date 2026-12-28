@@ -26,9 +26,6 @@ world's own folder, such as the mods' config files, because backups don't have i
    the game's `image`, `MCS_RELEASE`, `VERSION`, `MCS_DATA_VERSION`, the two `FABRIC_`
    settings and `MODRINTH_PROJECTS`. Put back the second line of `MOTD` too, the one with
    the versions, because `mcplay` picks the players' mods by it.
-
-   If the tags match, first [take back any mod edit](release.md#take-a-mod-edit-back) for a
-   release that was never finished.
 6. **Check on the host that the world is there**, because the game makes a new one when it
    isn't:
 

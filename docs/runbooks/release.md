@@ -28,32 +28,12 @@ played since.
    - **To remove one,** take it out, and the mods that only it needed. **What a removed mod added
      to the world can go with it.**
 2. Commit the edit, but **don't push it**. A push would change the running game without a
-   backup. The release pushes it.
+   backup. The release pushes it. If you give up on the edit before that, revert your commit,
+   or the next release carries it along.
 3. If you removed a mod, check that with `git -C <infra-clone> show`, since the release doesn't
    list it.
 4. Release the version that runs now, and look round the world as after an upgrade:
 
    ```sh
    mcsctl release <minecraft-version>
-   ```
-
-## Take a mod edit back
-
-Do this when you give up on a release that you edited the mods for, since the server may be
-running with the edit already, and the next release would carry it along. If the game is still
-held, do this before you [lift the hold](stuck-hold.md#lift-a-releases-hold-by-hand).
-
-1. Find the commit with your edit:
-
-   ```sh
-   git -C <infra-clone> pull
-   git -C <infra-clone> log -20 --oneline
-   ```
-
-2. Revert that commit by its ID, and push. **Don't use `HEAD`**, which may be one of
-   `mcsctl`'s: that could hold the game again, or start it with your edit.
-
-   ```sh
-   git -C <infra-clone> revert --no-edit <your-commit-ID>
-   git -C <infra-clone> push
    ```
