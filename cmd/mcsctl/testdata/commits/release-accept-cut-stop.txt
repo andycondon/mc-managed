@@ -1,0 +1,56 @@
+commit: mcsctl release 26.4.1 --accept-cut-stop: hold the game for 26.4.1-20261222-1645
+line 43
+-      replicas: 1 # 0 holds the game
++      replicas: 0 # 0 holds the game
+line 93
+-      MCS_NEXT_RELEASE: ""
++      MCS_NEXT_RELEASE: "26.4.1-20261222-1645"
+line 94
+-      MCS_NEXT_VERSION: ""
++      MCS_NEXT_VERSION: "26.4.1"
+line 95
+-      MCS_NEXT_DATA_VERSION: ""
++      MCS_NEXT_DATA_VERSION: "5012"
+line 96
+-      MCS_ACCEPT_CUT_STOP: ""
++      MCS_ACCEPT_CUT_STOP: "true"
+commit: mcsctl release 26.4.1 --accept-cut-stop: done, with the hold lifted
+line 8
+-  MCS_RELEASE: "1.21.11-20261201-1200"
++  MCS_RELEASE: "26.4.1-20261222-1645"
+line 9
+-  VERSION: "1.21.11" # my friends have this one
++  VERSION: "26.4.1" # my friends have this one
+line 10
+-  MCS_DATA_VERSION: "4671"
++  MCS_DATA_VERSION: "5012"
+line 34
+-    image: itzg/minecraft-server:2026.12.0-java21@sha256:1111111111111111111111111111111111111111111111111111111111111111
++    image: "itzg/minecraft-server:2026.12.1-java25@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+line 43
+-      replicas: 0 # 0 holds the game
++      replicas: 1 # 0 holds the game
+line 48
+-      FABRIC_LAUNCHER_VERSION: 1.1.0
++      FABRIC_LAUNCHER_VERSION: "2.0.1"
+line 49
+-      FABRIC_LOADER_VERSION: 0.18.4
++      FABRIC_LOADER_VERSION: "0.20.1"
+line 52
+-      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stOld001"
++      MODRINTH_PROJECTS: "distanthorizons:dhNew001,stairs:stNew001,fabric-api:apiNew01"
+line 56
+-      MOTD: "Welcome to our world\nmcs1:0.18.4:dhOld001.stOld001"
++      MOTD: "Welcome to our world\nmcs1:0.20.1:dhNew001.stNew001.apiNew01"
+line 93
+-      MCS_NEXT_RELEASE: "26.4.1-20261222-1645"
++      MCS_NEXT_RELEASE: ""
+line 94
+-      MCS_NEXT_VERSION: "26.4.1"
++      MCS_NEXT_VERSION: ""
+line 95
+-      MCS_NEXT_DATA_VERSION: "5012"
++      MCS_NEXT_DATA_VERSION: ""
+line 96
+-      MCS_ACCEPT_CUT_STOP: "true"
++      MCS_ACCEPT_CUT_STOP: ""

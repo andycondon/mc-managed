@@ -44,6 +44,7 @@ type owner struct {
 	self     selfupdate.Copy
 	releases *selfupdatetest.GitHub
 	guard    run.Runner // when set, the host is the real one, reached through it
+	clone    run.Runner // when set, the infra repo is the real one, reached through it
 }
 
 // server stands in for the host, and for the infra repo that may hold the game.
@@ -157,7 +158,7 @@ func newOwner(t *testing.T) owner {
 	// A copy built by hand and no release: no test can reach GitHub, or replace
 	// the test's own program.
 	return owner{t, files.In(filepath.Join(empty, "mcsctl")), &server{}, packfiles.Under(empty),
-		selfupdate.Copy{Program: "mcsctl", Version: "dev"}, selfupdatetest.Release("", map[string][]byte{}), nil}
+		selfupdate.Copy{Program: "mcsctl", Version: "dev"}, selfupdatetest.Release("", map[string][]byte{}), nil, nil}
 }
 
 func (o owner) run(args ...string) (code int, stdout, stderr string) {
@@ -167,13 +168,15 @@ func (o owner) run(args ...string) (code int, stdout, stderr string) {
 	if o.guard != nil {
 		host = realOutside(o.guard).host
 	}
+	repo := func(config.Config) infraRepo { return infraOf{o.server} }
+	if o.clone != nil {
+		repo = realOutside(o.clone).infra
+	}
 	code = newApp(outside{
 		places: func() (files.Places, error) { return o.places, nil },
 		host:   host,
-		infra: func(config.Config) infraRepo {
-			return infraOf{o.server}
-		},
-		packs: o.mcplay.Packs,
+		infra:  repo,
+		packs:  o.mcplay.Packs,
 		stores: func(_ config.Config, hostFolder string) offsite.Stores {
 			o.server.askedFolder = hostFolder
 			return offsite.Stores{Host: &o.server.backups, Offsite: &o.server.away}

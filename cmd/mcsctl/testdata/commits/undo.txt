@@ -1,0 +1,35 @@
+commit: mcsctl undo 1.21.10-20261101-1200: hold the game for undo-20261222-164500
+line 43
+-      replicas: 1 # 0 holds the game
++      replicas: 0 # 0 holds the game
+line 104
+-      MCS_UNDO_ID: ""
++      MCS_UNDO_ID: "undo-20261222-164500"
+line 105
+-      MCS_UNDO_TO: ""
++      MCS_UNDO_TO: "1.21.10-20261101-1200"
+commit: mcsctl undo 1.21.10-20261101-1200: done, with the hold lifted
+line 8
+-  MCS_RELEASE: "1.21.11-20261201-1200"
++  MCS_RELEASE: "1.21.10-20261101-1200"
+line 9
+-  VERSION: "1.21.11" # my friends have this one
++  VERSION: "1.21.10" # my friends have this one
+line 10
+-  MCS_DATA_VERSION: "4671"
++  MCS_DATA_VERSION: "4556"
+line 43
+-      replicas: 0 # 0 holds the game
++      replicas: 1 # 0 holds the game
+line 52
+-      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stOld001"
++      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stOlder01"
+line 56
+-      MOTD: "Welcome to our world\nmcs1:0.18.4:dhOld001.stOld001"
++      MOTD: "Welcome to our world\nmcs1:0.18.4:dhOld001.stOlder01"
+line 104
+-      MCS_UNDO_ID: "undo-20261222-164500"
++      MCS_UNDO_ID: ""
+line 105
+-      MCS_UNDO_TO: "1.21.10-20261101-1200"
++      MCS_UNDO_TO: ""
