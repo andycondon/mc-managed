@@ -478,19 +478,24 @@ func TestLaunchFollowsTheServer(t *testing.T) {
 }
 
 func TestLaunchWithoutVersionsToReadUsesTheOnesTheSetWasPickedAgainst(t *testing.T) {
-	for name, description := range map[string]string{
-		"only the owner's line":            "A made up server",
-		"a second line in an unknown form": "A made up server\nmcs2:0.19.0:dhNew001",
+	const instead = ", so this uses the ones the set was picked against. If the game can't join, "
+	for name, c := range map[string]struct{ description, why, advice string }{
+		"only the owner's line": {"A made up server",
+			"the server doesn't say which versions of Fabric and its mods it runs", "tell the server's owner, whose next `mcsctl release` adds them to its description"},
+		"a second line in an unknown form": {"A made up server\nmcs2:0.19.0:dhNew001",
+			"the server gives its versions in a form this mcplay doesn't know", "run `mcplay update` and launch again"},
+		"a second line that is damaged": {"A made up server\nmcs1:0.19.0",
+			"the versions in the server's description can't be read", "tell the server's owner, whose next `mcsctl release` writes them again"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := launching(t)
-			running, err := pack.ReadRunning("1.21.11", description)
+			running, err := pack.ReadRunning("1.21.11", c.description)
 			if err != nil {
 				t.Fatal(err)
 			}
 			p.server.running = running
 			code, stdout, stderr := p.run("shaders")
-			warning := "mcplay: warning: the server gives no versions mcplay can read, so this uses the ones the set was picked against. If the game can't join, run `mcplay update`\n"
+			warning := "mcplay: warning: " + c.why + instead + c.advice + "\n"
 			if code != 0 || !strings.HasPrefix(stderr, warning) || !strings.HasSuffix(stderr, starting) || !strings.HasSuffix(stdout, started("shaders")) {
 				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}

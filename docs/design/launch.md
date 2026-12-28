@@ -92,7 +92,7 @@ A launch asks the game at `game-address` what it runs, with the status request t
 
 The set is the one on the Mac for that Minecraft version. A shared mod is an item with the version `server`, and a launch takes its version from those IDs. The record of the last launch in the instance says which of them is the mod's. For a mod where the record doesn't say, the launch asks Modrinth which project each of the server's versions belongs to, and matches it by the project's name or ID. Every other item has its own version in the set.
 
-When the description has no such line, or one that can't be read, the launch warns, and takes the Fabric loader and each shared mod's version from the set's `pickedAgainst`. When the game gives no answer, the launch warns, and starts the game as the last launch left it, with the server's address: it looks up no set, and changes nothing in the instance but the memory that `game-memory` sets. A game that is held, and a server that is down, give no answer.
+When the description has no such line, or one that can't be read, the launch warns, and takes the Fabric loader and each shared mod's version from the set's `pickedAgainst`. The warning says what can help if the game then can't join: a newer `mcplay` for a line in a form it doesn't know, and otherwise the server's owner, whose next release writes the line. When the game gives no answer, the launch warns, and starts the game as the last launch left it, with the server's address: it looks up no set, and changes nothing in the instance but the memory that `game-memory` sets. A game that is held, and a server that is down, give no answer.
 
 ## What a launch does
 
