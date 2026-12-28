@@ -95,7 +95,7 @@ func (u Updater) make(ctx context.Context, name, shown string, inst prism.Instan
 	if err := writeStartingSettings(made, want.StartingSettings); err != nil {
 		return err
 	}
-	installed := record{Pack: name, JavaArgs: javaArgs}
+	installed := record{Pack: name, JavaArgs: javaArgs, Minecraft: want.Minecraft}
 	for _, t := range targets {
 		installed.Files = append(installed.Files, t.file)
 	}

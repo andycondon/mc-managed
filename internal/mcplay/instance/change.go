@@ -54,8 +54,13 @@ func (u Updater) change(ctx context.Context, name string, inst prism.Instance, w
 	if u.Memory == 0 {
 		have.Memory = 0 // Prism's own setting is the player's
 	}
-	installed := record{Pack: name, JavaArgs: javaArgs, Files: installedFiles(rec, targets, get)}
-	if len(get) == 0 && game == have && installed.JavaArgs == rec.JavaArgs && slices.Equal(installed.Files, rec.Files) {
+	newJava, err := inst.HasPrismsJava()
+	if err != nil {
+		return err
+	}
+	newJava = newJava && (rec.Minecraft != want.Minecraft || have.Minecraft != want.Minecraft)
+	installed := record{Pack: name, JavaArgs: javaArgs, Minecraft: want.Minecraft, Files: installedFiles(rec, targets, get)}
+	if len(get) == 0 && !newJava && game == have && installed.JavaArgs == rec.JavaArgs && slices.Equal(installed.Files, rec.Files) {
 		return nil
 	}
 
@@ -72,7 +77,7 @@ func (u Updater) change(ctx context.Context, name string, inst prism.Instance, w
 	if err := u.download(ctx, staging, fetch); err != nil {
 		return err
 	}
-	if args != have.JavaArgs || newMemory {
+	if args != have.JavaArgs || newMemory || newJava {
 		if err := u.waitForPrismToClose(ctx); err != nil {
 			return err
 		}
@@ -86,7 +91,7 @@ func (u Updater) change(ctx context.Context, name string, inst prism.Instance, w
 	}
 	installed.Files = installedFiles(rec, targets, get)
 
-	if err := apply(inst, staging, rec, installed, targets, fetch, game); err != nil {
+	if err := apply(inst, staging, rec, installed, targets, fetch, game, newJava); err != nil {
 		return fmt.Errorf("the game of %s is only partly updated: launch again to finish it: %w", name, err)
 	}
 	return nil
@@ -178,7 +183,7 @@ func (u Updater) waitForPrismToClose(ctx context.Context) error {
 			return err
 		}
 		if !told {
-			u.Tell("the game's Java arguments or memory have to change, and Prism Launcher can write the old ones back: quit Prism Launcher, and this goes on by itself")
+			u.Tell("the game's Java settings or memory have to change, and Prism Launcher can write the old ones back: quit Prism Launcher, and this goes on by itself")
 			told = true
 		}
 		select {
@@ -190,11 +195,12 @@ func (u Updater) waitForPrismToClose(ctx context.Context) error {
 }
 
 // apply changes the instance from what old records to what installed does. fetched
-// are the targets that are in staging.
-func apply(inst prism.Instance, staging string, old, installed record, targets, fetched []target, game prism.Game) error {
+// are the targets that are in staging. newJava says whether Prism is to choose the
+// game's Java again.
+func apply(inst prism.Instance, staging string, old, installed record, targets, fetched []target, game prism.Game, newJava bool) error {
 	// The record has the old files and the new ones while they change, so that a
 	// launch that is stopped here still knows its own.
-	both := record{Pack: installed.Pack, JavaArgs: installed.JavaArgs}
+	both := record{Pack: installed.Pack, JavaArgs: installed.JavaArgs, Minecraft: old.Minecraft}
 	if both.JavaArgs == "" {
 		both.JavaArgs = old.JavaArgs
 	}
@@ -222,6 +228,11 @@ func apply(inst prism.Instance, staging string, old, installed record, targets, 
 			continue
 		}
 		if err := os.Remove(full); err != nil {
+			return err
+		}
+	}
+	if newJava {
+		if err := inst.LetPrismChooseJava(); err != nil {
 			return err
 		}
 	}

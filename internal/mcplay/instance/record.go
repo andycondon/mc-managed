@@ -19,6 +19,9 @@ type record struct {
 	Pack     string `json:"pack"`
 	JavaArgs string `json:"javaArgs"` // the ones a launch set last
 	Files    []file `json:"files"`
+	// Minecraft is the version that a launch set last. It is "" in a record from before
+	// mcplay kept it, so an instance that was moved then still gets its Java chosen again.
+	Minecraft string `json:"minecraft,omitempty"`
 }
 
 // file is one that a launch installed.
