@@ -17,7 +17,7 @@ import (
 
 const (
 	prismOpen = "/Applications/Prism Launcher.app/Contents/MacOS/prismlauncher\n"
-	quitPrism = "the game's Java arguments or memory have to change, and Prism Launcher can write the old ones back: quit Prism Launcher, and this goes on by itself"
+	quitPrism = "the game's Java settings or memory have to change, and Prism Launcher can write the old ones back: quit Prism Launcher, and this goes on by itself"
 )
 
 // launched is a Mac that has launched want() once.

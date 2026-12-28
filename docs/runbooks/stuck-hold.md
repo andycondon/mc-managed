@@ -21,8 +21,10 @@ carries on, and ends with the game up or says why it can't.
 ## Look at the world first
 
 The world is missing or can't be read. **Until a good world is in place, don't start the game
-and don't run the release again.** A release that is refused for another reason lifts the
-hold, and the game would then make a new world, or play on a damaged one.
+and don't run the release again.** The game would make a new world, or play on a damaged one.
+For as long as the world is missing or its `level.dat` can't be read, the release keeps the
+game held, whatever else it is refused for. But it sees no other damage: once `level.dat` can
+be read, a release that is refused for another reason lifts the hold.
 
 1. Look for the world on the host:
 

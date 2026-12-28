@@ -505,3 +505,55 @@ func TestSetMemoryWritesNothingForNoneOrTheSameAmount(t *testing.T) {
 		}
 	}
 }
+
+func TestPrismChoosesItsOwnJavaAgainAndNeverThePlayers(t *testing.T) {
+	const javas = "/prism data/java"
+	for name, c := range map[string]struct {
+		lines string
+		prism bool
+	}{
+		"one Prism downloaded":              {"AutomaticJava=true\nJavaPath=/prism data/java/java-runtime-delta/bin/java\nOverrideJavaLocation=true\n", true},
+		"one Prism found on the Mac":        {"AutomaticJava=true\nJavaPath=/usr/bin/java\nOverrideJavaLocation=true\n", true},
+		"one in its folder, with no mark":   {"JavaPath=/prism data/java/java-runtime-delta/bin/java\nOverrideJavaLocation=true\n", true},
+		"the player's":                      {"AutomaticJava=false\nJavaPath=/usr/bin/java\nOverrideJavaLocation=true\n", false},
+		"the player's, in a folder like it": {"JavaPath=/prism data/java-mine/bin/java\nOverrideJavaLocation=true\n", false},
+		"turned off":                        {"AutomaticJava=true\nJavaPath=/prism data/java/java-runtime-delta/bin/java\nOverrideJavaLocation=false\n", false},
+		"none":                              {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i := instance(t)
+			i.Javas = javas
+			before := "[General]\nConfigVersion=1.3\n" + c.lines + "name=A made up pack\n"
+			write(t, filepath.Join(i.Folder, "instance.cfg"), before)
+			if got, err := i.HasPrismsJava(); err != nil || got != c.prism {
+				t.Errorf("got %v, %v, want %v", got, err, c.prism)
+			}
+			if err := i.LetPrismChooseJava(); err != nil {
+				t.Fatal(err)
+			}
+			want := before
+			if c.prism {
+				want = strings.Replace(before, "OverrideJavaLocation=true", "OverrideJavaLocation=false", 1)
+			}
+			if cfg, _ := files(t, i); string(cfg) != want {
+				t.Errorf("instance.cfg is\n%s\nwant\n%s", cfg, want)
+			}
+		})
+	}
+}
+
+func TestTheFolderOfPrismsJavasIsTheOneItIsSetTo(t *testing.T) {
+	folder := t.TempDir()
+	for name, c := range map[string]struct{ cfg, want string }{
+		"none set":      {"[General]\n", filepath.Join(folder, "java")},
+		"in its folder": {"[General]\nJavaDir=runtimes\n", filepath.Join(folder, "runtimes")},
+		"elsewhere":     {"[General]\nJavaDir=/made up/java\n", "/made up/java"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, filepath.Join(folder, "prismlauncher.cfg"), c.cfg)
+			if i, err := (prism.Launcher{Folder: folder}).Instance("shaders"); err != nil || i.Javas != c.want {
+				t.Errorf("got %q, %v, want %q", i.Javas, err, c.want)
+			}
+		})
+	}
+}

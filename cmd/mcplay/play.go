@@ -142,7 +142,7 @@ func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config,
 // on the set's Minecraft version that says it runs running.
 func wantOnServer(ctx context.Context, env *cli.Env, out outside, updater instance.Updater, name string, set pack.Set, running pack.Running) (pack.Want, error) {
 	if !running.GivesVersions() {
-		env.Warnf("the server gives no versions mcplay can read, so this uses the ones the set was picked against. If the game can't join, run `mcplay update`")
+		env.Warnf("%s", withoutVersions(running.Why))
 		return set.WantAsPicked(), nil
 	}
 	installed, err := updater.Installed(name)
@@ -150,6 +150,19 @@ func wantOnServer(ctx context.Context, env *cli.Env, out outside, updater instan
 		return pack.Want{}, err
 	}
 	return set.Follow(ctx, running, installed, out.modrinth)
+}
+
+// withoutVersions is the warning for a server that gives no versions because of why. It
+// says what can help when the versions turn out not to fit.
+func withoutVersions(why pack.NoVersions) string {
+	const instead = ", so this uses the ones the set was picked against. If the game can't join, "
+	switch why {
+	case pack.VersionsInOtherForm:
+		return "the server gives its versions in a form this mcplay doesn't know" + instead + "run `mcplay update` and launch again"
+	case pack.VersionsDamaged:
+		return "the versions in the server's description can't be read" + instead + "tell the server's owner, whose next `mcsctl release` writes them again"
+	}
+	return "the server doesn't say which versions of Fabric and its mods it runs" + instead + "tell the server's owner, whose next `mcsctl release` adds them to its description"
 }
 
 // startAsLeft starts the game of the pack called name as the last start left it,

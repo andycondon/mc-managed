@@ -99,7 +99,7 @@ This layer is kept tight: it decides nothing about releases, undos or warnings, 
 
 - an `undo` failed partway, left no record of how it went, didn't start again after it may have run, or is recorded as done but Doco-CD says its job failed
 - a `protect` refused because there is no world (`no-world`) or because it can't tell which Minecraft saved it (`unknown`), also when that was an earlier attempt's and the hold isn't applied in time, or the job then doesn't start or leaves no record. The message then says to put a missing world back before the game starts, and to look at an unreadable one first
-- a `protect` left no record and the report has no world version, as when the world's disk isn't mounted and `mcs-guard` can't write its record there. The message then says to put the world back, or look at it, first
+- a `protect` left no record, or refused or failed for any other reason, and the report made after it has no world version. The job looks for the backup store before the world, so when both are on a disk that isn't mounted it refuses over the store alone. The same holds when the job doesn't start and the report from before the release has no world version. So running a release again while the world is still missing never lifts the hold. The message then says to put the world back, or look at it, first. The server's first release is the exception, since it may have no world: there only a missing record counts
 - `mcsctl` was stopped, or lost contact with the host three tries in a row, before it knew the result
 - an earlier undo already changed the world, and this attempt can't go on
 - an `undo` was done but its pins couldn't be committed

@@ -2,6 +2,7 @@ package pack
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -15,11 +16,24 @@ const (
 	modsBetween  = "."
 )
 
+// anyMark is versionsMark in any form, one of a newer mcsctl's included.
+var anyMark = regexp.MustCompile(`^mcs[0-9]+$`)
+
+// NoVersions is why a server gives no versions.
+type NoVersions int
+
+const (
+	NoVersionsLine      NoVersions = iota // its description has no line of them
+	VersionsInOtherForm                   // the line is in a form that this program doesn't know
+	VersionsDamaged                       // the line is in the known form, and doesn't keep to it
+)
+
 // Running is what a server says it runs.
 type Running struct {
 	Minecraft    string
-	FabricLoader string   // "" when the server gives no versions that can be read
-	Mods         []string // the versions of its mods, by their IDs on Modrinth
+	FabricLoader string     // "" when the server gives no versions that can be read
+	Mods         []string   // the versions of its mods, by their IDs on Modrinth
+	Why          NoVersions // why there are no versions, when FabricLoader is ""
 }
 
 // GivesVersions reports whether the server gave its Fabric and mod versions.
@@ -46,7 +60,15 @@ func ReadRunning(minecraft, description string) (Running, error) {
 		return running, nil
 	}
 	parts := strings.Split(lines[1], partsBetween)
-	if len(parts) != 3 || parts[0] != versionsMark || !versionShape.MatchString(parts[1]) {
+	switch {
+	case !anyMark.MatchString(parts[0]):
+		return running, nil
+	case parts[0] != versionsMark:
+		running.Why = VersionsInOtherForm
+		return running, nil
+	}
+	running.Why = VersionsDamaged
+	if len(parts) != 3 || !versionShape.MatchString(parts[1]) {
 		return running, nil
 	}
 	var mods []string
@@ -56,6 +78,5 @@ func ReadRunning(minecraft, description string) (Running, error) {
 	if slices.ContainsFunc(mods, func(v string) bool { return !versionShape.MatchString(v) }) {
 		return running, nil
 	}
-	running.FabricLoader, running.Mods = parts[1], mods
-	return running, nil
+	return Running{Minecraft: minecraft, FabricLoader: parts[1], Mods: mods}, nil
 }

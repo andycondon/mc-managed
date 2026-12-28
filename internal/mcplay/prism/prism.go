@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/atomicfile"
@@ -58,19 +59,30 @@ func (l Launcher) instance(name string) (Instance, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Instance{}, unusable(path, err)
 	}
-	instances, _ := parseSettings(data).get("InstanceDir")
-	if instances == "" {
-		instances = "instances"
+	cfg := parseSettings(data)
+	return Instance{
+		Folder: filepath.Join(l.folder(cfg, "InstanceDir", "instances"), name),
+		Javas:  l.folder(cfg, "JavaDir", "java"),
+	}, nil
+}
+
+// folder returns the folder that key sets, or the usual one when it sets none. Prism
+// takes a path that isn't absolute from its own folder.
+func (l Launcher) folder(cfg settings, key, usual string) string {
+	path, _ := cfg.get(key)
+	if path == "" {
+		path = usual
 	}
-	if !filepath.IsAbs(instances) {
-		instances = filepath.Join(l.Folder, instances)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(l.Folder, path)
 	}
-	return Instance{Folder: filepath.Join(instances, name)}, nil
+	return path
 }
 
 // Instance is one of Prism's instances, in its folder.
 type Instance struct {
 	Folder string
+	Javas  string // where Prism keeps the Javas it downloads, or "" when that isn't known
 }
 
 // Exists says whether anything is at the instance's folder.
@@ -145,6 +157,41 @@ func (i Instance) SetGame(g Game) error {
 	if !newArgs && !newMemory {
 		return nil
 	}
+	return write(filepath.Join(i.Folder, instanceFile), cfg.bytes())
+}
+
+// HasPrismsJava says whether the instance is set to one Java that is Prism's to choose:
+// one that Prism found by itself, or one that it downloaded. Prism sets that before a
+// start, and keeps to it when the instance moves to a Minecraft that needs another. A
+// Java that the player set doesn't count.
+func (i Instance) HasPrismsJava() (bool, error) {
+	cfg, _, err := i.read()
+	if err != nil {
+		return false, err
+	}
+	return i.hasPrismsJava(cfg), nil
+}
+
+func (i Instance) hasPrismsJava(cfg settings) bool {
+	if override, _ := cfg.get("OverrideJavaLocation"); override != "true" {
+		return false
+	}
+	// Prism turns this off when the player types or picks another Java.
+	if automatic, _ := cfg.get("AutomaticJava"); automatic == "true" {
+		return true
+	}
+	java, _ := cfg.get("JavaPath")
+	return i.Javas != "" && strings.HasPrefix(filepath.Clean(java), filepath.Clean(i.Javas)+string(filepath.Separator))
+}
+
+// LetPrismChooseJava has Prism choose the instance's Java again at the next start, when
+// the one it is set to is Prism's to choose.
+func (i Instance) LetPrismChooseJava() error {
+	cfg, _, err := i.read()
+	if err != nil || !i.hasPrismsJava(cfg) {
+		return err
+	}
+	cfg.set("OverrideJavaLocation", "false")
 	return write(filepath.Join(i.Folder, instanceFile), cfg.bytes())
 }
 

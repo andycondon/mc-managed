@@ -151,7 +151,7 @@ func TestATryWithoutVersionsToReadUsesTheOnesInTheSetAndJoins(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
-	says(t, stderr, "mcplay: warning: the server gives no versions mcplay can read, so this uses the ones the set was picked against. If the game can't join, run `mcplay update`\n")
+	says(t, stderr, "mcplay: warning: the server doesn't say which versions of Fabric and its mods it runs, so this uses the ones the set was picked against. If the game can't join, tell the server's owner, whose next `mcsctl release` adds them to its description\n")
 	says(t, stdout, "Fabric 0.19.0.\n", "has started, and is joining the server.\n")
 	p.hasMods("try-mcplay-shaders", "DistantHorizons-new.jar", "zoom.jar")
 	if got, want := p.opened(), []run.Command{joiningTry("shaders")}; !reflect.DeepEqual(got, want) {

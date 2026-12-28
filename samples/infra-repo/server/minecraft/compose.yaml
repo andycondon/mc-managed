@@ -59,10 +59,14 @@ services:
       # the second, with the versions of the release.
       MOTD: "Welcome to our world"
       MEMORY: 6G # yours: about half of the host's
-      STOP_SERVER_ANNOUNCE_DELAY: "300"
+      STOP_SERVER_ANNOUNCE_DELAY: "300" # in seconds
+      # What players read when that delay starts. Its minutes are only text, so change
+      # them along with the delay.
+      STOP_SERVER_DELAY_COMMAND: "say The server is stopping in 5 minutes. Find a safe spot!"
       STOP_DURATION: "600"
       PAUSE_WHEN_EMPTY_SECONDS: "0"
       RCON_CMDS_ON_CONNECT: function mcs:join
+      BROADCAST_RCON_TO_OPS: "false" # or operators see a grey "[Rcon: ...]" line at each join
       RCON_PASSWORD: ${RCON_PASSWORD}
     healthcheck:
       start_period: 10m

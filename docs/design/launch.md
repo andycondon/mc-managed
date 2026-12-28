@@ -92,7 +92,7 @@ A launch asks the game at `game-address` what it runs, with the status request t
 
 The set is the one on the Mac for that Minecraft version. A shared mod is an item with the version `server`, and a launch takes its version from those IDs. The record of the last launch in the instance says which of them is the mod's. For a mod where the record doesn't say, the launch asks Modrinth which project each of the server's versions belongs to, and matches it by the project's name or ID. Every other item has its own version in the set.
 
-When the description has no such line, or one that can't be read, the launch warns, and takes the Fabric loader and each shared mod's version from the set's `pickedAgainst`. When the game gives no answer, the launch warns, and starts the game as the last launch left it, with the server's address: it looks up no set, and changes nothing in the instance but the memory that `game-memory` sets. A game that is held, and a server that is down, give no answer.
+When the description has no such line, or one that can't be read, the launch warns, and takes the Fabric loader and each shared mod's version from the set's `pickedAgainst`. The warning says what can help if the game then can't join: a newer `mcplay` for a line in a form it doesn't know, and otherwise the server's owner, whose next release writes the line. When the game gives no answer, the launch warns, and starts the game as the last launch left it, with the server's address: it looks up no set, and changes nothing in the instance but the memory that `game-memory` sets. A game that is held, and a server that is down, give no answer.
 
 ## What a launch does
 
@@ -103,13 +103,13 @@ When the description has no such line, or one that can't be read, the launch war
 5. Takes the Fabric loader and each shared mod's version from the answer, or else from `pickedAgainst`.
 6. Looks at the pack's instance, and works out which files are missing.
 7. Gets each missing file from Modrinth, and checks it against its sha512, before it changes anything in the game.
-8. Puts the new files in, removes the ones an earlier launch installed that the set no longer has, and sets the Minecraft version, its matching intermediary, the Fabric loader, the Java arguments and, with `game-memory` set, the memory.
+8. Puts the new files in, removes the ones an earlier launch installed that the set no longer has, and sets the Minecraft version, its matching intermediary, the Fabric loader, the Java arguments and, with `game-memory` set, the memory. On another Minecraft version it also has Prism [choose the Java again](#what-it-may-change).
 9. Has Prism Launcher start the instance's game and join the server at `game-address`.
 10. Looks for the running game itself, since Prism's command reports success even when no game started.
 
 The pack's everyday instance is the folder `mcplay-<pack>` among Prism's instances, shown there as `<pack>`. The first launch without `--try` makes it, with the set's starting settings in its `config` folder, before the game's first start. The instance is made whole or not at all: a first launch that stops before it is there leaves no instance, and the next one makes it, with the settings.
 
-An instance with nothing to change is left alone, and a running game is never changed. When the Java arguments or the amount of memory has to change while Prism Launcher is open, the launch asks for Prism to be quit and goes on once it has.
+An instance with nothing to change is left alone, and a running game is never changed. When the Java arguments, the choice of Java or the amount of memory has to change while Prism Launcher is open, the launch asks for Prism to be quit and goes on once it has.
 
 When the server doesn't answer, it does none of steps 4 to 8: it starts the game as the last launch left it, and still sets the memory when `game-memory` is set.
 
@@ -142,7 +142,8 @@ Each instance holds `mcplay.json`, which lists the files a launch installed, eac
 - An instance in the folder `mcplay-<pack>` that `mcplay` didn't make isn't changed. The launch stops, to have its folder renamed or removed.
 - The set's Java arguments replace the instance's. When the set has none, arguments the player chose stay, and those an earlier launch put there go.
 - With `game-memory` set, the amount goes in Prism's own memory setting of every pack's instance. Without it, Prism's own is left alone, and an instance keeps what it has.
-- Prism's own two files of the instance are `mmc-pack.json` and `instance.cfg`. When a launch updates an instance, it changes in them only the versions (Minecraft, its intermediary and the Fabric loader), the Java arguments and the memory. A Minecraft or Fabric loader version that the player chose in Prism is set back to the launch's.
+- Prism's own two files of the instance are `mmc-pack.json` and `instance.cfg`. When a launch updates an instance, it changes in them only the versions (Minecraft, its intermediary and the Fabric loader), the Java arguments, the memory and, as below, whether the instance has a Java of its own. A Minecraft or Fabric loader version that the player chose in Prism is set back to the launch's.
+- Prism chooses the Java that a game needs, and then keeps the instance to that one, even on a Minecraft version that needs a newer one. So when a launch or a [try](#trying-a-set-from-a-file) moves an instance to another Minecraft version, it turns that setting off (`OverrideJavaLocation` in `instance.cfg`), and Prism chooses again at the start. It does this only for a Java that Prism found by itself or keeps in its own `java` folder. A Java that the player set stays, and Prism says so if the game can't run on it. `mcplay.json` holds the Minecraft version a launch set last. An instance whose record is from before that was kept has its Java chosen again once, since it may have been moved already.
 
 A launch that stops before it changes the game leaves it as it was. One that fails partway says that the game is only partly updated: launch again to finish it.
 

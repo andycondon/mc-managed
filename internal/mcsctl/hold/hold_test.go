@@ -46,15 +46,26 @@ func (s *server) RunJob(ctx context.Context, kind wire.RunKind) (job.Ended, erro
 	return turn.RunJob(ctx, kind)
 }
 
-// over is a job that is over, with run as mcs-guard's record of it.
+// over is a job that is over, with run as mcs-guard's record of it. The report after it has
+// a world, unless the job found none or couldn't read it.
 func over(kind wire.RunKind, succeeded bool, run wire.Run) jobtest.Host {
 	started := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	run.At = started.Add(time.Minute)
-	return jobtest.Host{Ended: job.Ended{Succeeded: succeeded, Started: started, Status: wire.Status{LastRun: map[wire.RunKind]wire.Run{kind: run}}}}
+	status := wire.Status{LastRun: map[wire.RunKind]wire.Run{kind: run}}
+	if run.Failure != wire.FailureUnknown && run.Failure != wire.FailureNoWorld {
+		status.World.Version = &wire.GameVersion{Name: "1.21.11"}
+	}
+	return jobtest.Host{Ended: job.Ended{Succeeded: succeeded, Started: started, Status: status}}
 }
 
 func refused(kind wire.RunKind, id string, f wire.Failure) jobtest.Host {
 	return over(kind, false, wire.Run{For: id, Outcome: wire.OutcomeRefused, Failure: f})
+}
+
+// noWorld is h with a report that has no world, or couldn't read it.
+func noWorld(h jobtest.Host) jobtest.Host {
+	h.Ended.Status.World = wire.World{}
+	return h
 }
 
 func failed(kind wire.RunKind, id string, f wire.Failure) jobtest.Host {
@@ -241,14 +252,14 @@ func TestAnEarlierReleaseThatCouldNotReadTheWorld(t *testing.T) {
 	}{
 		"then never applied": {[]jobtest.Host{unread}, nil,
 			"the hold wasn't applied in time: the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst},
-		"then another answer": {[]jobtest.Host{unread, early}, back(release),
+		"then another answer, with a world": {[]jobtest.Host{unread, early}, back(release),
 			job.Why(wire.FailureNotAsked) + "\nThe hold is lifted, so the current release comes back by itself"},
 		"then no start": {[]jobtest.Host{unread, notStarted}, nil, "didn't start: no such job" + before},
 		"then no record": {[]jobtest.Host{unread, noRecord}, nil,
 			"left no record of how it went, and there is no world, or it can't be read: Doco-CD's log may say why, and `sudo docker compose -p doco-cd logs` there shows it" + before},
 		"then a lost one, then no start": {[]jobtest.Host{unread, lost, notStarted}, nil,
 			"didn't start: no such job" + before},
-		"then another answer, then no start": {[]jobtest.Host{unread, early, notStarted}, back(release),
+		"then another answer, with a world, then no start": {[]jobtest.Host{unread, early, notStarted}, back(release),
 			"didn't start: no such job\nThe hold is lifted, so the current release comes back by itself"},
 		"then this one succeeds": {[]jobtest.Host{unread, done(wire.RunProtect, "new")}, committed(release), ""},
 	} {

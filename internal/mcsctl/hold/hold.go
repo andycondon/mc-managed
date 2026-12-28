@@ -57,6 +57,8 @@ type Work struct {
 	Command string                               // what the owner ran, such as "mcsctl release 1.21.11"
 	Resumed bool                                 // whether the job may have been started for it already, as by an earlier run of the command
 	Pin     func(compose []byte) ([]byte, error) // puts the pins to commit in the game's compose file, once the job succeeded
+	First   bool                                 // whether it is the server's first release, so that having no world is right
+	NoWorld bool                                 // whether the newest report from before it has no world that can be read, though it isn't the first release
 }
 
 // Finisher finishes what has the game held. Finish gives no report back, so a
@@ -86,7 +88,8 @@ func (e JobError) Error() string {
 
 // StillHeldError is Finish's error, and Do's, when the game stays held. Until the hold
 // is lifted, only the same command goes ahead. When a release found the world
-// missing, or couldn't read it, it says what to do about the world before that.
+// missing, or couldn't read it, or the host's report has none, it says what to do about
+// the world before that.
 type StillHeldError struct {
 	why     error
 	command string // what the owner ran
@@ -127,7 +130,7 @@ type world int
 
 const (
 	fit        world = iota // nothing is known against it
-	unseen                  // the job left no record, and the report has no version of a world
+	unseen                  // the report has no version of a world, and the job didn't say why
 	unreadable              // a release couldn't tell which Minecraft saved it
 	missing                 // a release found none
 	changed                 // an earlier undo has put another in its place
@@ -158,13 +161,18 @@ type finding struct {
 }
 
 // remember returns the finding against the world that still counts after next, or the zero
-// one. A job that answers has looked at the world again, so its answer replaces an earlier
-// refusal. Nothing takes back that an undo has changed the world.
+// one. A job can refuse before it looks at the world, so only an answer with a report that
+// has a world takes an earlier refusal back. Nothing takes back that an undo has changed
+// the world.
 func (f finding) remember(next finding) finding {
 	switch {
 	case next.world == unreadable || next.world == missing || next.world == changed:
 		return next
-	case next.answered && f.world != changed:
+	case f.world == changed:
+		return f
+	case next.world == unseen && f.world == fit:
+		return next
+	case next.answered && next.world == fit:
 		return finding{}
 	}
 	return f
@@ -178,6 +186,9 @@ func (f finding) remember(next finding) finding {
 func (f Finisher) Finish(ctx context.Context, w Work) error {
 	inARow := 0        // how many tries were lost
 	var before finding // against the world, from this run of the job or an earlier one
+	if w.NoWorld {
+		before = finding{world: unseen, why: errors.New("the host said that there is no world, or that it can't be read")}
+	}
 	// Only the waits count, so an earlier attempt's long backup uses up none of
 	// the limit, nor does a machine that slept.
 	for waited := time.Duration(0); ; waited += f.Poll {
@@ -222,11 +233,11 @@ func (f Finisher) giveUp(ctx context.Context, w Work, last, before finding) erro
 	switch before.world {
 	case changed:
 		return stillHeld(w, fmt.Errorf("%w\nAn earlier undo has already changed the world, so the current release must not start on it", last.why))
-	case unreadable, missing:
+	case unreadable, missing, unseen:
+		if last.world == unseen && before.world == unseen { // last says it itself
+			return heldOver(w, unseen, last.why)
+		}
 		return heldOver(w, before.world, fmt.Errorf("%w\nBefore that, %w", last.why, before.why))
-	}
-	if last.world == unseen {
-		return heldOver(w, unseen, last.why)
 	}
 	return f.bringBack(ctx, w, last.why)
 }
@@ -254,6 +265,12 @@ func (f Finisher) try(ctx context.Context, w Work) finding {
 		return finding{work: over, why: fmt.Errorf("%s didn't start: %w", name, err)}
 	}
 	found := w.judge(ended)
+	// The job checks its store before the world, so it can refuse over a missing world
+	// without a word of it. The report is from after the job.
+	if w.Job == wire.RunProtect && !w.First && found.work != succeeded && found.world == fit && ended.Status.World.Version == nil {
+		found.world = unseen
+		found.why = fmt.Errorf("%w\nThe host also says that there is no world, or that it can't be read", found.why)
+	}
 	if found.why != nil {
 		found.why = fmt.Errorf("%s %w", name, found.why)
 	}
