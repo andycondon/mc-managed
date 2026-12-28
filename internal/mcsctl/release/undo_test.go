@@ -2,6 +2,7 @@ package release_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -121,5 +122,52 @@ func TestAReleaseHasThePinsLastCommitted(t *testing.T) {
 	history[3].Mods = []release.ModPin{{Project: "added by hand"}}
 	if got, err := release.Committed(history, "a"); err != nil || got.FabricLoader != "newer" {
 		t.Errorf("got %+v, %v, want the last that pins everything", got, err)
+	}
+}
+
+func TestAReleasesModsAsItWasMade(t *testing.T) {
+	distant, stairs := release.ModPin{Project: "distanthorizons", Version: "dhOld001"}, release.ModPin{Project: "stairs", Version: "stOld001"}
+	added := release.ModPin{Project: "fabric-api"}
+	made := current // its mods are distant and stairs
+	earlier, unpinned := made, made
+	earlier.Mods = []release.ModPin{distant}
+	unpinned.Mods = []release.ModPin{distant, stairs, added}
+	usual := []release.Release{earlier, made, unpinned}
+	for name, tt := range map[string]struct {
+		mods    []release.ModPin // as they are now
+		history []release.Release
+		edited  bool
+	}{
+		"a mod was added":                          {[]release.ModPin{distant, stairs, added}, usual, true},
+		"a mod was removed":                        {[]release.ModPin{distant}, usual, true},
+		"a mod is at another version":              {[]release.ModPin{distant, {Project: "stairs", Version: "stNew001"}}, usual, true},
+		"a mod is listed twice":                    {[]release.ModPin{distant, stairs, stairs}, usual, true},
+		"they are as they were":                    {[]release.ModPin{distant, stairs}, usual, false},
+		"only their order differs":                 {[]release.ModPin{stairs, distant}, usual, false},
+		"history has no such release":              {[]release.ModPin{distant}, nil, false},
+		"its only entry has a mod with no version": {[]release.ModPin{distant}, []release.Release{unpinned}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := made
+			now.Mods, now.FabricLoader = tt.mods, "0.18.9" // the loader was changed by hand
+			want := now
+			if tt.edited {
+				want.Mods = made.Mods
+			}
+			got, edited := now.WithModsAsMade(tt.history)
+			if edited != tt.edited || !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, %t, want %+v, %t", got, edited, want, tt.edited)
+			}
+		})
+	}
+}
+
+func TestBeforeTheFirstReleaseNoModsWereEdited(t *testing.T) {
+	entry := current
+	entry.ID = ""
+	now := entry
+	now.Mods = nil
+	if got, edited := now.WithModsAsMade([]release.Release{entry}); edited || !reflect.DeepEqual(got, now) {
+		t.Errorf("got %+v, %t, want it unchanged", got, edited)
 	}
 }

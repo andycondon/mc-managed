@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -131,25 +130,14 @@ func releaseWork(next release.Release, minecraft string, accept bool) hold.Work 
 	}
 }
 
-// modsBack returns what puts back the mods that current was made with, as the last
-// entry of history with its ID has them, and leaves its other pins as they are. It
-// returns nil when the mods are still those, before the first release, and when
-// history has no such entry.
+// modsBack returns what puts back the mods that current was made with, or nil when
+// they weren't edited.
 func modsBack(current release.Release, history []release.Release) func(compose []byte) ([]byte, error) {
-	if current.ID == "" {
+	made, edited := current.WithModsAsMade(history)
+	if !edited {
 		return nil
 	}
-	for _, was := range slices.Backward(history) {
-		if was.ID != current.ID {
-			continue
-		}
-		if slices.Equal(was.Mods, current.Mods) {
-			return nil
-		}
-		current.Mods = was.Mods
-		return infra.Pin(current)
-	}
-	return nil
+	return infra.Pin(made)
 }
 
 // printChanges shows the pins that a release changes, the new one of each under the
