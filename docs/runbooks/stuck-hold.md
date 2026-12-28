@@ -1,170 +1,83 @@
 # A stuck hold
 
-Use this when the game is held, so it stays down, after a release or an undo.
+Use this when `mcsctl status` says that the game is held and no release or undo is going
+on, or when a release says to look at the world or to put it back.
 
-`<infra-clone>` is your clone of the infra repo, and `<compose-file>` is
-the game's compose file in it. `<world-folder>` is the folder on the host that the
-backup job mounts at `/data`, and `<LEVEL>` is the world's folder in it, `LEVEL` in
-the compose file. For anything else, see [troubleshooting](troubleshooting.md).
+[Names in the commands](README.md#names-in-the-commands) says where to find the values.
 
-## Finish it
+## Finish what holds it
 
-1. See that the game is held:
+If a release said to look at the world or to put it back, [do that first](#look-at-the-world-first).
+Otherwise find the command in the last commits of the infra repo, and run it again:
 
-   ```sh
-   mcsctl status
-   ```
+```sh
+git -C <infra-clone> pull
+git -C <infra-clone> log -5 --format=%s
+```
 
-   You should see "the game is held".
-
-2. Find the command that has it held, in the message of the hold's commit:
-
-   ```sh
-   git -C <infra-clone> pull
-   git -C <infra-clone> log -5 --format=%s
-   ```
-
-   You should see a line such as
-   "mcsctl release <minecraft-version>: hold the game for <id>".
-
-3. If a release said to look at the world, or to put it back, before the game
-   starts, first [look at the world](#look-at-the-world-first).
-4. Run that same command again. You should see it carry on and end with the game
-   up, or say why it can't.
+The line to look for is like "mcsctl release 26.4.1: hold the game for …". The command
+carries on, and ends with the game up or says why it can't.
 
 ## Look at the world first
 
-A release says to do this when:
+The world is missing or can't be read. **Until a good world is in place, don't start the game
+and don't run the release again.** A release that is refused for another reason lifts the
+hold, and the game would then make a new world, or play on a damaged one.
 
-- it can't tell which Minecraft saved the world
-- there is no world, on a server that has had a release
-- it left no record, and there is no world or it can't be read
-
-The game stays held. It says to look at the world, to put it back, or either.
-Don't start the game, and don't run the release again, until the world is back and
-right. A game that starts without a world makes a new one in its place.
-
-One exception is [a server that has never had a world](#a-server-that-has-never-had-a-world).
-
-Do this on the host.
-
-1. Look for the old world. See that the world's disk is mounted:
+1. Look for the world on the host:
 
    ```sh
    findmnt -T <world-folder>
-   ```
-
-   You should see the disk you keep the world on.
-
-2. See that `LEVEL` in `<compose-file>` names the world's folder:
-
-   ```sh
-   sudo ls <world-folder>
-   ```
-
-   You should see a folder with the name that `LEVEL` gives.
-
-3. List the world's files:
-
-   ```sh
-   sudo ls -l <world-folder>/<LEVEL>
-   ```
-
-   You should see the world's files, with `level.dat` among them, not empty. When
-   there is no world, the folder isn't there, or is empty, or holds only
-   `datapacks` and `session.lock`.
-
-4. Read what the refusal names:
-
-   ```sh
+   sudo ls -l <world-folder> <world-folder>/<LEVEL>
    journalctl -n 50 -t mcs-guard
    ```
 
-   You should see "it can't tell which Minecraft saved the world", and after it
-   what is wrong. Or you see "there is no world in …, and the server has had a
-   release, so there should be one". After a release that left no record, you may
-   see neither.
+   The disk may not be mounted, `LEVEL` in the compose file may name another folder, or
+   `level.dat` may be missing or empty. Put right what you find.
 
-5. Put right what you found, such as a disk that isn't mounted, or a wrong `LEVEL`.
-   If the world is damaged, or really gone, put a good one in its place from a
-   backup, as [restore](restore.md) says, with these changes:
+2. If the world is gone or damaged, put a backup in its place, by steps 1, 2 and 4 of
+   [restore a backup](restore.md#restore-it). Leave `replicas` at 0.
+3. Run the same release again. If you don't want it any more,
+   [lift its hold](#lift-a-releases-hold-by-hand).
 
-   - Skip step 1 of "Swap it in": the game is held already.
-   - If there is no `<world-folder>/<LEVEL>` folder, there is nothing to set aside.
-     In step 3, leave out the first command.
-   - Stop after step 3. Leave step 4, which sets `replicas` back to 1, and what
-     follows it.
+If the game never came up after the server's first release, there has never been a world to
+put back. Then set `MCS_RELEASE` in the compose file back to `""`, commit and push, and run
+the release again. **Never do this on a server that has had a world**, because the game would
+make a new one in its place. If it is the first release itself that left no record, put right
+what kept its job from running, and run it again.
 
-6. Run the same release again, as in step 4 of [Finish it](#finish-it). Do this
-   only once the world is back and right: a release that refuses for another reason
-   lifts the hold, and the game starts on the world.
+## When an undo keeps failing
 
-If you don't want the release any more,
-[lift the hold by hand](#lift-the-hold-by-hand), but only once a good world is in
-place.
+**Never lift an undo's hold by hand.** The world may be missing at that moment, and the
+game would make a new one in its place. Or it may be the older world already, which the
+newer release would convert.
 
-### A server that has never had a world
+Read why it fails, on the host:
 
-This is so when the game never came up after its first release. There is no world
-to put back. **Never do this on a server that has had a world**: the game would
-make a new one in its place.
+```sh
+journalctl -n 50 -t mcs-guard
+```
 
-1. Get the latest infra repo:
+The log may ask you to rename a world's folder. What it calls `/data` is the folder on the
+host that the compose file mounts there. Rename as it says, delete none of the folders,
+and run the same undo again.
 
-   ```sh
-   git -C <infra-clone> pull
-   ```
+## Lift a release's hold by hand
 
-   You should see it end without a conflict.
+Do this when the release can't go ahead any more, for example because a mod has no version
+for it. The release hasn't touched the world, so the current one can start on it. There are two exceptions:
 
-2. In `<compose-file>`, set `MCS_RELEASE` back to `""`. You should see only that
-   line in `git -C <infra-clone> diff`.
-3. Commit and push:
+- **When a release said to look at the world or to put it back,** first get
+  [a good world in place](#look-at-the-world-first).
+- **On a server's first release,** leave `replicas` at 0. There is no earlier release to come
+  back, and [the setup](setup-server.md#the-world-and-the-first-release) says how to go on.
 
-   ```sh
-   git -C <infra-clone> commit -m "Make the next release the first one" <compose-file>
-   git -C <infra-clone> push
-   ```
+1. If you edited the mods for this release, [take the edit back](release.md#take-a-mod-edit-back)
+   first. Otherwise the game starts on the edited mods.
+2. In the compose file, set the game's `replicas` back to 1, and each `MCS_NEXT_` setting back
+   to `""`. Commit and push.
+3. Run `mcsctl status` until the game is up, which can take several minutes.
 
-   You should see the commit made and the push succeed.
-4. Run the same release again. It is now a first release. You should see it end
-   with the game up.
-
-A new server's first release that left no record needs none of this. Put right what
-kept the job from running, and run the release again.
-
-## Lift the hold by hand
-
-Do this only for a release that can't be finished, or for an undo that `mcsctl`
-said was refused.
-
-**After a release that said to look at the world, or to put it back,**
-[look at the world first](#look-at-the-world-first). Lift the hold only once a good
-world is in place.
-
-**Never lift it by hand after an undo when `mcsctl` said that:**
-
-- it failed part way
-- its result isn't known
-- it didn't start again
-- it "is done, but it couldn't be committed"
-- "An earlier undo has already changed the world"
-
-The same goes for a refused undo when an earlier run of it ended in one of these
-ways. The world may be missing, and the game would make a new one. Or it may be the
-older release's world, and the newer release would start on it.
-
-Instead, run the same undo again. If the message says to, run `git pull` in the clone
-first.
-
-1. In `<compose-file>`, set the game's `replicas` back to 1. You should see only
-   that line in `git -C <infra-clone> diff`.
-2. Commit and push. The commit runs the infra repo's `make check` first:
-
-   ```sh
-   git -C <infra-clone> commit -m "Lift the hold by hand" <compose-file>
-   git -C <infra-clone> push
-   ```
-
-   You should see the commit made and the push succeed.
-3. Run `mcsctl status` until you see the game up. This can take several minutes.
+If no command is named in the commits, somebody held the game by hand, as for
+[restoring a backup](restore.md). Finish that first, and then lift the hold in the same
+way.
