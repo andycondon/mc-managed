@@ -65,6 +65,13 @@ func TestHowARunEnds(t *testing.T) {
 			change: func(_ *offsite.Copier, away *offsitetest.Store, _ *offsitetest.Host) { away.StoreID = "" },
 			want:   "the offsite copy failed: the offsite store is missing",
 		},
+		"a copy is due, and copying fails": {
+			change: func(_ *offsite.Copier, away *offsitetest.Store, _ *offsitetest.Host) {
+				away.CopyErr = errors.New("restic failed")
+			},
+			want: "the offsite copy failed: restic failed",
+			said: []string{copying},
+		},
 		"a copy is due, and players can't be told of it": {
 			change: func(_ *offsite.Copier, _ *offsitetest.Store, host *offsitetest.Host) {
 				host.Err = &offsite.NotTold{Why: "its job failed"}
