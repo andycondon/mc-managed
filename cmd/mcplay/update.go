@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/andycondon/mc-managed/internal/cli"
+	"github.com/andycondon/mc-managed/internal/mcplay/updatefirst"
 	"github.com/andycondon/mc-managed/internal/selfupdate"
 )
 
@@ -32,53 +33,19 @@ func updateCommand(out outside) *cli.Command {
 	}
 }
 
-// updateFirst brings mcplay to the newest release before a start, and goes on in
-// the new version. It reports whether the new version has done the start. No
-// failure here stops the start, which then goes on in the version that is
-// running. A copy built by hand, or one that an update just started, is left
-// alone, without a word.
+// updateFirst brings mcplay to the newest release before a start, as package
+// updatefirst decides. It reports whether the new version has done the start.
 func updateFirst(ctx context.Context, env *cli.Env, out outside) (tookOver bool) {
-	if out.updated {
-		return false
-	}
-	running, err := out.self()
-	if err != nil {
-		warnNotUpdated(env, err)
-		return false
-	}
-	if !running.Released {
-		return false
-	}
-	looking, stopLooking := context.WithTimeout(ctx, out.lookLimit)
-	defer stopLooking()
-	newest, err := out.releases.Newest(looking)
-	if err != nil {
-		// The runbook's test finds the messages of a call named note.
-		note := env.Notef
-		note("couldn't look for a new version of mcplay, so this start goes on with %s; `mcplay update` says why", running.Version)
-		return false
-	}
-	if newest.Version == running.Version {
-		return false
-	}
-	env.Notef("downloading mcplay %s", newest.Version)
-	updating, stopUpdating := context.WithTimeout(ctx, out.updateLimit)
-	defer stopUpdating()
-	if err := out.releases.Install(updating, running, newest); err != nil {
-		warnNotUpdated(env, err)
-		return false
-	}
-	// The new version is in place, so a line that can't be written stops nothing.
-	_, _ = fmt.Fprintf(env.Stdout, "mcplay updated itself from %s to %s.\n", running.Version, newest.Version)
-	if err := out.restart(running.Path); err != nil {
-		env.Warnf("the new mcplay couldn't be started, so this start goes on with %s: %v", running.Version, err)
-		return false
-	}
-	return true
-}
-
-// warnNotUpdated warns that a start left mcplay as it was.
-func warnNotUpdated(env *cli.Env, err error) {
-	failed := selfupdate.NotUpdated("mcplay", err)
-	env.Warnf("%v", failed)
+	return updatefirst.Updater{
+		Releases:    out.releases,
+		Running:     out.self,
+		JustUpdated: out.updated,
+		LookLimit:   out.lookLimit,
+		UpdateLimit: out.updateLimit,
+		Restart:     out.restart,
+		// A line that can't be written stops nothing.
+		Say:  func(line string) { _, _ = fmt.Fprintln(env.Stdout, line) },
+		Note: func(text string) { env.Notef("%s", text) },
+		Warn: func(text string) { env.Warnf("%s", text) },
+	}.Do(ctx)
 }
