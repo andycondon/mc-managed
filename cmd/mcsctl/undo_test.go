@@ -125,6 +125,29 @@ func TestAnUnfinishedUndoIsFinishedWithoutAskingAgain(t *testing.T) {
 	}
 }
 
+// As after a release: the owner's edit of the mods went up with the hold.
+func TestUndoThatDoesNotGoThroughTakesBackAnEditOfTheMods(t *testing.T) {
+	for name, unfinished := range map[string]bool{"a new undo": false, "finishing one": true} {
+		t.Run(name, func(t *testing.T) {
+			o := undoing(t, newUndo)
+			if unfinished { // which reads the current release at another place
+				o.server.held, o.server.asked = true, anUndo(newUndo, older)
+			}
+			o.server.pins.Mods = o.server.pins.Mods[:1] // one was removed
+			o.server.jobs.Ended.Succeeded = false
+			o.server.jobs.Ended.Status.LastRun[wire.RunUndo] = wire.Run{For: newUndo, At: after, Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore}
+			code, _, stderr := o.undo("y\n")
+			want := "Your edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it\n"
+			if code != 1 || !strings.HasSuffix(stderr, want) {
+				t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
+			}
+			if pin := ` MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stNew001"` + "\n"; !strings.Contains(o.server.pinned, pin) {
+				t.Errorf("the lift commits no %s in:\n%s", pin, o.server.pinned)
+			}
+		})
+	}
+}
+
 // A push can arrive though git says that it failed. Then the command that mcsctl says
 // to run again must not go back one release more.
 func TestAnUndoRunAgainAfterItsLastPushGoesNoFurtherBack(t *testing.T) {
@@ -153,6 +176,12 @@ func TestUndoRefuses(t *testing.T) {
 		"its release is lost": {
 			func(s *server) { s.held, s.asked = true, anUndo("undo-1", "gone") }, nil,
 			"`git pull` in the repo's clone may bring them\nThe game stays held. Once they are in that history, run `mcsctl undo gone` again to finish it\n",
+		},
+		"its current release can't be read": {
+			func(s *server) {
+				s.held, s.asked, s.pinsErr = true, anUndo("undo-1", older), errors.New("TYPE isn't set")
+			}, nil,
+			"TYPE isn't set\nThe game stays held. Once that is put right, run `mcsctl undo " + older + "` again to finish it\n",
 		},
 		"no protected backup": {
 			func(s *server) { s.Status.Snapshots = s.Status.Snapshots[2:] }, nil,

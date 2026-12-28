@@ -55,11 +55,12 @@ func releaseCommand(out outside) *cli.Command {
 				if err := printChanges(env.Stdout, c.DisplayName, next.Changes(current)); err != nil {
 					return err
 				}
+				history, err := repo.History(ctx)
+				if err != nil {
+					return err
+				}
+				back := modsBack(current, history)
 				if *accept {
-					history, err := repo.History(ctx)
-					if err != nil {
-						return err
-					}
 					fmt.Fprint(env.Stdout, "\n"+noBackup(now, append(history, next), out.zone))
 				}
 				warnWithoutSets(env, out.packs, next.Minecraft.Name, now.Held)
@@ -69,6 +70,7 @@ func releaseCommand(out outside) *cli.Command {
 				}
 
 				work := releaseWork(next, args[0], *accept)
+				work.Back = back
 				work.First = current.ID == "" // as mcs-guard tells
 				work.NoWorld = !work.First && now.Guard != nil && now.Guard.World.Version == nil
 				err = carryOut(ctx, env, out, c, places, work)
@@ -126,6 +128,16 @@ func releaseWork(next release.Release, minecraft string, accept bool) hold.Work 
 		Job: wire.RunProtect, For: next.ID, Pin: infra.Pin(next), Ask: infra.ProtectAsk(next, accept),
 		Command: hold.Command{Job: wire.RunProtect, To: minecraft, AcceptCutStop: accept}.String(),
 	}
+}
+
+// modsBack returns what puts back the mods that current was made with, or nil when
+// they weren't edited.
+func modsBack(current release.Release, history []release.Release) func(compose []byte) ([]byte, error) {
+	made, edited := current.WithModsAsMade(history)
+	if !edited {
+		return nil
+	}
+	return infra.Pin(made)
 }
 
 // printChanges shows the pins that a release changes, the new one of each under the

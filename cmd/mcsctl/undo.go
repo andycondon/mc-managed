@@ -40,16 +40,18 @@ func undoCommand(out outside) *cli.Command {
 				}
 
 				id := unfinished.UndoID
-				var old release.Release
+				var current, old release.Release
 				if id != "" {
 					to := unfinished.Command.To
 					if old, err = release.Committed(history, to); err != nil {
 						return fmt.Errorf("%w\nThe game stays held. Once they are in that history, run `mcsctl undo %s` again to finish it", err, to)
 					}
+					if current, err = repo.Release(ctx); err != nil {
+						return fmt.Errorf("%w\nThe game stays held. Once that is put right, run `mcsctl undo %s` again to finish it", err, to)
+					}
 					fmt.Fprintf(env.Stdout, "Finishing the undo to the release %s, which you said yes to before.\n", to)
 				} else {
-					current, err := repo.Release(ctx)
-					if err != nil {
+					if current, err = repo.Release(ctx); err != nil {
 						return err
 					}
 					if now.Guard == nil {
@@ -69,7 +71,9 @@ func undoCommand(out outside) *cli.Command {
 					}
 					id, old = newUndoID(out.now().In(out.zone)), undo.To
 				}
-				if err := carryOut(ctx, env, out, c, places, undoWork(id, old)); err != nil {
+				work := undoWork(id, old)
+				work.Back = modsBack(current, history)
+				if err := carryOut(ctx, env, out, c, places, work); err != nil {
 					return err
 				}
 				fmt.Fprintf(env.Stdout, "The undo is done: the release %s is back with its world, and the game is up.\n", old.ID)

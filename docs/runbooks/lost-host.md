@@ -14,10 +14,9 @@ world's own folder, such as the mods' config files, because backups don't have i
 3. [Bring the backup store back](backup-store.md#bring-it-back-from-the-offsite-store).
 4. [Restore the newest backup](restore.md#restore-it), by steps 1, 2 and 4 there. Note its
    `release` tag.
-5. **Compare that tag with `MCS_RELEASE` in the compose file.** They differ when a release
-   or an undo came after the newest offsite backup. The game would then start with other
-   versions than the world was played on, which can damage it. In that case find the commit
-   of the tag's release:
+5. **Compare that tag with `MCS_RELEASE` in the compose file.** If they differ, the game
+   would start with other versions than the world was played on, which can damage it. In that
+   case find the commit of the tag's release:
 
    ```sh
    git -C <infra-clone> log -G'MCS_RELEASE:.*<release>' --oneline -- <compose-file>
@@ -27,6 +26,13 @@ world's own folder, such as the mods' config files, because backups don't have i
    the game's `image`, `MCS_RELEASE`, `VERSION`, `MCS_DATA_VERSION`, the two `FABRIC_`
    settings and `MODRINTH_PROJECTS`. Put back the second line of `MOTD` too, the one with
    the versions, because `mcplay` picks the players' mods by it.
-6. Set `replicas` to 1, and any `MCS_NEXT_` or `MCS_UNDO_` setting that isn't empty to `""`.
-   Commit and push.
+6. **Check on the host that the world is there**, because the game makes a new one when it
+   isn't:
+
+   ```sh
+   sudo ls -l <world-folder>/<LEVEL>/level.dat
+   ```
+
+   Then set `replicas` to 1, and any `MCS_NEXT_` or `MCS_UNDO_` setting that isn't empty to
+   `""`. Commit and push.
 7. When `mcsctl status` shows the game up, join and look at the world.

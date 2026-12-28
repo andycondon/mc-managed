@@ -168,6 +168,9 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 		if only := tt.failure != wire.FailureCutShort; only == strings.Contains(stderr, "--accept-cut-stop") {
 			t.Errorf("%s: stderr %q", name, stderr)
 		}
+		if strings.Contains(stderr, "taken back") {
+			t.Errorf("%s: stderr %q says that an edit was taken back", name, stderr)
+		}
 		if strings.Contains(stderr, "Look at the world") {
 			t.Errorf("%s: stderr %q says to look at the world", name, stderr)
 		}
@@ -178,6 +181,23 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 			t.Errorf("%s: pushed %q, want %q", name, o.messages(), want)
 		}
 		o.kept(protectedAt)
+	}
+}
+
+// The owner's edit of the mods went up with the hold, so lifting that alone would
+// start the game on it, with no backup.
+func TestReleaseThatDoesNotGoThroughTakesBackAnEditOfTheMods(t *testing.T) {
+	o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
+	o.server.pins.Mods = o.server.pins.Mods[:1] // one was removed
+	code, _, stderr := o.release("y\n", "26.4.1")
+	want := "The hold is lifted, so the current release comes back by itself\n" +
+		"Your edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it\n" +
+		"`mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"
+	if code != 1 || !strings.HasSuffix(stderr, want) {
+		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
+	}
+	if pin := ` MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stNew001"` + "\n"; !strings.Contains(o.server.pinned, pin) {
+		t.Errorf("the lift commits no %s in:\n%s", pin, o.server.pinned)
 	}
 }
 

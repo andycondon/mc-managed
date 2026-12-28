@@ -56,7 +56,7 @@ flowchart TD
   S --> P["the protect job checks the world and backs it up"]
   P -- "done" --> R["mcsctl commits the new pins and lifts the hold"]
   P -- "world missing or unreadable, whatever the job says: look first" --> T["the game stays held"]
-  P -- "refused or failed for any other reason" --> B["mcsctl lifts the hold only"]
+  P -- "refused or failed for any other reason" --> B["mcsctl lifts the hold without the new pins"]
   P -- "nobody can say, or mcsctl was stopped" --> T
   R --> N["the game starts on 26.4.1 and converts the world"]
   B --> O["the game starts on 1.21.11 again"]

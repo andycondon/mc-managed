@@ -31,25 +31,33 @@ and give `mcsctl` its ID with `mcsctl config set offsite-store-id <ID>`.
 ## It is damaged
 
 1. **On the Mac that makes the offsite copies, stop the hourly job first.** It changes the
-   offsite store, which may have the only good backups.
+   offsite store, which may have the only good backups. Without its file, it can't start again
+   at your next login.
 
    ```sh
    launchctl bootout gui/$(id -u)/mcsctl.watch
+   rm ~/Library/LaunchAgents/mcsctl.watch.plist
    ```
 
-2. Check the store on the host, then the offsite store from your Mac:
+2. Check the store on the host, then the offsite store from your Mac. Without `--read-data`,
+   `restic check` misses damage inside the backups. With it, a remote store can take long:
 
    ```sh
-   restic -r <store-folder> --insecure-no-password check
-   restic -r <offsite-store> --insecure-no-password check
+   restic -r <store-folder> --insecure-no-password check --read-data
+   restic -r <offsite-store> --insecure-no-password check --read-data
    ```
 
-   If the host's store has no errors, the [jobs' log](README.md#when-something-fails) says
-   what else went wrong, and you can go to step 5.
+   If neither has errors, the [jobs' log](README.md#when-something-fails) says what else went
+   wrong, and you can go to step 5.
+
+   If only the offsite store is damaged, move it aside. Don't delete it, since it may have
+   backups that the host's store has lost. Make a new one as in
+   [the backup stores](setup-server.md#the-backup-stores), give `mcsctl` its ID with
+   `mcsctl config set offsite-store-id <ID>`, and go to step 5.
 
    If both are damaged, change nothing in either. Hold the game, as in step 3 of
-   [restore a backup](restore.md#restore-it), and copy the world's folder somewhere safe
-   before you do anything else.
+   [restore a backup](restore.md#restore-it), **make the check in step 4 there,** and only then
+   copy the world's folder somewhere safe, before you do anything else.
 
 3. If only the host's store is damaged, move it aside. Don't delete it, since it may still
    have backups that were never copied. Look at the disk too: a failing one damages the
@@ -77,6 +85,8 @@ too: follow [the steps for that](#it-is-damaged) first.
 2. Bring back the backups that are gone, with the `restic copy` command
    [below](#bring-it-back-from-the-offsite-store). **Don't leave this for long.** Once they are so
    old that the host would have trimmed them by now, the hourly job trims them offsite too.
+   If you moved a damaged offsite store aside, copy from that one. When the copy stops at a
+   damaged backup, run it again with the IDs of the others at the end.
 
 If nothing is gone, the warning can come from a backup job that failed, and a good
 `mcsctl backup` ends it at the next copy. It can also come from a raised `MCS_KEEP_` or

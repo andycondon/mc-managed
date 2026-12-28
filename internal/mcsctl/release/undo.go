@@ -85,6 +85,33 @@ func Committed(history []Release, id string) (Release, error) {
 	return Release{}, fmt.Errorf("the pins of the release %s aren't in the infra repo's history, so mcsctl can't go back to it: `git pull` in the repo's clone may bring them", id)
 }
 
+// WithModsAsMade returns r with the mods that its release was made with, as
+// Committed gives them, and whether they were edited since: whether r has other
+// mods, or one at another version, whatever their order. Its other pins stay. It
+// returns r as it is, and false, before the first release, which has no ID, and
+// when Committed gives no release.
+func (r Release) WithModsAsMade(history []Release) (made Release, edited bool) {
+	if r.ID == "" {
+		return r, false
+	}
+	was, err := Committed(history, r.ID)
+	if err != nil || slices.Equal(sortedPins(was.Mods), sortedPins(r.Mods)) {
+		return r, false
+	}
+	r.Mods = was.Mods
+	return r, true
+}
+
+// sortedPins returns the project and version of each of mods, sorted.
+func sortedPins(mods []ModPin) []string {
+	var pins []string
+	for _, m := range mods {
+		pins = append(pins, m.Project+":"+m.Version)
+	}
+	slices.Sort(pins)
+	return pins
+}
+
 // complete says whether r pins everything, as each release that mcsctl made does.
 // An image without a digest isn't pinned, since its tag can be moved.
 func (r Release) complete() bool {
