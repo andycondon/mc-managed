@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"slices"
 	"text/tabwriter"
 	"time"
 
@@ -34,7 +33,7 @@ func statusCommand(out outside) *cli.Command {
 				if err := printReport(env.Stdout, c.DisplayName, r, out.zone); err != nil {
 					return err
 				}
-				if r.Err != nil || r.HeldErr != nil || len(r.Warnings()) > 0 {
+				if !r.AllWell() {
 					return cli.ErrFailed
 				}
 				return nil
@@ -81,9 +80,9 @@ func printReport(w io.Writer, name string, r report.Report, zone *time.Location)
 			return err
 		}
 	}
-	if warnings := r.Warnings(); len(warnings) > 0 {
+	if attention := r.Attention(); len(attention) > 0 {
 		fmt.Fprintln(w)
-		printWarnings(w, r, warnings)
+		printWarnings(w, attention)
 	}
 	return nil
 }
@@ -92,25 +91,23 @@ func printReport(w io.Writer, name string, r report.Report, zone *time.Location)
 // no new one, and what needs attention. It writes nothing when all is well.
 func printAttention(w io.Writer, name string, r report.Report, zone *time.Location) {
 	fmt.Fprint(w, noNewReport(name, r))
-	warnings := r.Warnings()
-	if len(warnings) == 0 {
+	attention := r.Attention()
+	if len(attention) == 0 {
 		return
 	}
-	// Whether the game is held comes from the infra repo, so that is never as old.
-	fromGuard := func(w wire.Warning) bool { return w.ID != report.Held }
-	if r.Guard != nil && !r.New && slices.ContainsFunc(warnings, fromGuard) {
+	if r.WarnsFromOldReport() {
 		fmt.Fprintf(w, "The last report is from %s.\n", when(r.Guard.At, zone))
 	}
-	printWarnings(w, r, warnings)
+	printWarnings(w, attention)
 	fmt.Fprintln(w)
 }
 
-func printWarnings(w io.Writer, r report.Report, warnings []wire.Warning) {
+func printWarnings(w io.Writer, attention []report.Attention) {
 	fmt.Fprintln(w, "Needs attention:")
-	for _, warning := range warnings {
-		fmt.Fprintf(w, "  - %s\n", warning.Text)
-		if advice := r.Advice(warning); advice != "" {
-			fmt.Fprintf(w, "    %s.\n", advice)
+	for _, a := range attention {
+		fmt.Fprintf(w, "  - %s\n", a.Warning.Text)
+		if a.Advice != "" {
+			fmt.Fprintf(w, "    %s.\n", a.Advice)
 		}
 	}
 }
@@ -149,19 +146,12 @@ func printStatus(w io.Writer, s wire.Status, zone *time.Location) error {
 		offsite = when(s.OffsiteCopy.At, zone)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintf(tw, "  game\t%s\n", gameWords(s.Game))
+	fmt.Fprintf(tw, "  game\t%s\n", report.GameWords(s.Game))
 	fmt.Fprintf(tw, "  world\t%s\n", version)
 	fmt.Fprintf(tw, "  last backup\t%s\n", backup)
 	fmt.Fprintf(tw, "  last offsite copy\t%s\n", offsite)
 	fmt.Fprintf(tw, "  free disk\t%.1f GB\n", float64(s.FreeDisk)/1e9)
 	return tw.Flush()
-}
-
-func gameWords(g wire.GameState) string {
-	if g == wire.GameSilent { //nolint:forbidigo // until the words for the game's state move to the domain
-		return "not answering"
-	}
-	return string(g)
 }
 
 func when(t time.Time, zone *time.Location) string {

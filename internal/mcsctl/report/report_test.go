@@ -9,6 +9,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report/reporttest"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -89,21 +90,144 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-func TestAFailedJobsAdviceIsForWhyItFailed(t *testing.T) {
-	r := report.Report{Guard: &wire.Status{LastRun: map[wire.RunKind]wire.Run{
-		wire.RunBackup: {Outcome: wire.OutcomeRefused, Failure: wire.FailureOutOfRoom},
-		wire.RunUndo:   {Outcome: wire.OutcomeFailed, Failure: wire.FailureUndoFailed},
-	}}}
-	for text, failure := range map[string]wire.Failure{
-		"the last backup failed: there isn't enough free disk":      wire.FailureOutOfRoom,
-		"the last undo failed: it couldn't finish, so run it again": wire.FailureUndoFailed,
+func TestAllWell(t *testing.T) {
+	well := &wire.Status{Game: wire.GameUp}
+	warned := &wire.Status{Game: wire.GameUp, Warnings: []wire.Warning{{ID: wire.WarningBackupOld, Text: "the newest backup is too old"}}}
+	for name, tt := range map[string]struct {
+		report report.Report
+		want   bool
+	}{
+		"a new report with no warning":                      {report.Report{Guard: well, New: true}, true},
+		"a new report with a warning":                       {report.Report{Guard: warned, New: true}, false},
+		"the host gives no new report":                      {report.Report{Guard: well, Err: errors.New("lost")}, false},
+		"the infra repo can't say whether the game is held": {report.Report{Guard: well, New: true, HeldErr: errors.New("no clone")}, false},
+		"a job is running, with no warning":                 {report.Report{Guard: well, Job: "backup"}, true},
 	} {
-		got := r.Advice(wire.Warning{ID: wire.WarningBackupFailed, Text: text})
-		if want := job.Advice(failure); got != want {
-			t.Errorf("%s: got %q, want %q", text, got, want)
+		if got := tt.report.AllWell(); got != tt.want {
+			t.Errorf("%s: got %t, want %t", name, got, tt.want)
 		}
 	}
-	if got := r.Advice(wire.Warning{ID: "from-a-newer-guard", Text: "something new"}); got != "" {
-		t.Errorf("a warning it doesn't know: got %q, want nothing", got)
+}
+
+func TestTheAdviceForAJobThatFailed(t *testing.T) {
+	failed := func(why wire.Failure) wire.Run { return wire.Run{Outcome: wire.OutcomeFailed, Failure: why} }
+	refused := func(why wire.Failure) wire.Run { return wire.Run{Outcome: wire.OutcomeRefused, Failure: why} }
+	warning := func(text string) wire.Warning { return wire.Warning{ID: wire.WarningBackupFailed, Text: text} }
+	type runs = map[wire.RunKind]wire.Run
+	for name, tt := range map[string]struct {
+		lastRun  runs
+		warnings []wire.Warning
+		want     []string // the advice under each warning
+	}{
+		"backup, the backup store is missing": {
+			runs{wire.RunBackup: refused(wire.FailureNoStore)},
+			[]wire.Warning{warning("the last backup failed: the backup store is missing")},
+			[]string{job.Advice(wire.FailureNoStore)}},
+		"protect, a newer Minecraft saved the world": {
+			runs{wire.RunProtect: refused(wire.FailureNewer)},
+			[]wire.Warning{warning("worded some other way")},
+			[]string{job.Advice(wire.FailureNewer)}},
+		"undo, it couldn't finish": {
+			runs{wire.RunUndo: failed(wire.FailureUndoFailed), wire.RunBackup: {Outcome: wire.OutcomeDone}},
+			[]wire.Warning{warning("the last undo failed: it couldn't finish, so run it again")},
+			[]string{job.Advice(wire.FailureUndoFailed)}},
+		"two jobs failed": {
+			runs{wire.RunBackup: refused(wire.FailureOutOfRoom), wire.RunUndo: failed(wire.FailureUndoFailed)},
+			[]wire.Warning{warning("the last undo, says the first"), warning("the last backup, says the second")},
+			[]string{job.Advice(wire.FailureOutOfRoom), job.Advice(wire.FailureUndoFailed)}},
+		"a protect that ran too early, and a failed backup": {
+			runs{wire.RunBackup: refused(wire.FailureCutShort), wire.RunProtect: refused(wire.FailureRunning)},
+			[]wire.Warning{warning("the last backup failed: the game's last stop was cut short")},
+			[]string{job.Advice(wire.FailureCutShort)}},
+		"a protect that wasn't asked for, and a failed backup": {
+			runs{wire.RunBackup: refused(wire.FailureCutShort), wire.RunProtect: refused(wire.FailureNotAsked)},
+			[]wire.Warning{warning("something failed")},
+			[]string{job.Advice(wire.FailureCutShort)}},
+		"an undo that ran too early, and a failed backup": {
+			runs{wire.RunBackup: refused(wire.FailureNoStore), wire.RunUndo: refused(wire.FailureRunning)},
+			[]wire.Warning{warning("something failed")},
+			[]string{job.Advice(wire.FailureNoStore)}},
+		"an undo that wasn't asked for, and a failed backup": {
+			runs{wire.RunBackup: refused(wire.FailureNoStore), wire.RunUndo: refused(wire.FailureNotAsked)},
+			[]wire.Warning{warning("something failed")},
+			[]string{job.Advice(wire.FailureNoStore)}},
+		"a backup that met a running game": {
+			runs{wire.RunBackup: refused(wire.FailureRunning)},
+			[]wire.Warning{warning("the last backup failed: the game was still running")},
+			[]string{job.Advice(wire.FailureRunning)}},
+		"all three jobs failed": {
+			runs{wire.RunUndo: failed(wire.FailureUndoFailed), wire.RunProtect: refused(wire.FailureNoWorld), wire.RunBackup: failed(wire.FailureDamaged)},
+			[]wire.Warning{warning("one"), warning("two"), warning("three")},
+			[]string{job.Advice(wire.FailureDamaged), job.Advice(wire.FailureNoWorld), job.Advice(wire.FailureUndoFailed)}},
+		"more warnings than failed jobs": {
+			runs{wire.RunBackup: refused(wire.FailureNoStore)},
+			[]wire.Warning{warning("one"), warning("two")},
+			[]string{"", ""}},
+		"fewer warnings than failed jobs": {
+			runs{wire.RunBackup: refused(wire.FailureNoStore), wire.RunUndo: failed(wire.FailureUndoFailed)},
+			[]wire.Warning{warning("the last undo failed: it couldn't finish, so run it again")},
+			[]string{""}},
+	} {
+		r := report.Report{Guard: &wire.Status{Game: wire.GameUp, LastRun: tt.lastRun, Warnings: tt.warnings}}
+		var want []report.Attention
+		for i, w := range tt.warnings {
+			want = append(want, report.Attention{Warning: w, Advice: tt.want[i]})
+		}
+		if got := r.Attention(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestTheAdviceForEachOtherWarning(t *testing.T) {
+	up := func(id wire.WarningID) report.Report {
+		return report.Report{Guard: &wire.Status{Game: wire.GameUp, Warnings: []wire.Warning{{ID: id, Text: "some words"}}}}
+	}
+	starting := "A game that is starting shows this for a few minutes. If it stays this way, see " + runbook.CrashingGame
+	for name, tt := range map[string]struct {
+		report report.Report
+		want   string
+	}{
+		"the game is down":    {report.Report{Guard: &wire.Status{Game: wire.GameDown}}, starting},
+		"the game is silent":  {report.Report{Guard: &wire.Status{Game: wire.GameSilent}}, starting},
+		"the game is held":    {report.Report{Held: true}, "The infra repo's last commits name that command. Before you lift the hold by hand, see " + runbook.StuckHold},
+		"the store":           {up(wire.WarningStoreMissing), "Look for the right store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore},
+		"an old backup":       {up(wire.WarningBackupOld), "Run `mcsctl backup`, for which the game stops, and put right what it reports"},
+		"an old copy":         {up(wire.WarningCopyOld), "Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't"},
+		"one it doesn't know": {up("from-a-newer-guard"), ""},
+	} {
+		got := tt.report.Attention()
+		if len(got) != 1 || got[0].Advice != tt.want {
+			t.Errorf("%s: got %+v, want the advice %q", name, got, tt.want)
+		}
+	}
+}
+
+func TestWhenAnOldReportIsDated(t *testing.T) {
+	warned := &wire.Status{Game: wire.GameUp, Warnings: []wire.Warning{{ID: wire.WarningBackupOld, Text: "the newest backup is too old"}}}
+	for name, tt := range map[string]struct {
+		report report.Report
+		want   bool
+	}{
+		"the last report has a warning": {report.Report{Guard: warned, Err: errors.New("lost")}, true},
+		"only the hold needs attention": {report.Report{Held: true, Guard: &wire.Status{Game: wire.GameUp}, Err: errors.New("lost")}, false},
+		"a new report with a warning":   {report.Report{Guard: warned, New: true}, false},
+		"an old report of a game that is down": {
+			report.Report{Guard: &wire.Status{Game: wire.GameDown}, Err: errors.New("lost")}, true},
+		"never a report": {report.Report{Held: true, Err: errors.New("lost")}, false},
+	} {
+		if got := tt.report.WarnsFromOldReport(); got != tt.want {
+			t.Errorf("%s: got %t, want %t", name, got, tt.want)
+		}
+	}
+}
+
+func TestTheWordsForTheGamesState(t *testing.T) {
+	for state, want := range map[wire.GameState]string{
+		wire.GameUp: "up", wire.GameDown: "down", wire.GameSilent: "not answering", "paused": "paused",
+	} {
+		if got := report.GameWords(state); got != want {
+			t.Errorf("%s: got %q, want %q", state, got, want)
+		}
 	}
 }

@@ -98,6 +98,16 @@ func TestWarnings(t *testing.T) {
 		"a job failed for a reason with no name": {
 			ended(wire.RunBackup, wire.OutcomeFailed, wire.FailureOther),
 			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last backup failed: its log says why"}}},
+		"a failed backup, protect and undo are warned of in that order": {
+			func(f *Facts) {
+				ended(wire.RunUndo, wire.OutcomeFailed, wire.FailureUndoFailed)(f)
+				ended(wire.RunProtect, wire.OutcomeRefused, wire.FailureNewer)(f)
+				ended(wire.RunBackup, wire.OutcomeRefused, wire.FailureNoStore)(f)
+			},
+			[]wire.Warning{
+				{ID: wire.WarningBackupFailed, Text: "the last backup failed: the backup store is missing"},
+				{ID: wire.WarningBackupFailed, Text: "the last protect failed: a newer Minecraft saved the world"},
+				{ID: wire.WarningBackupFailed, Text: "the last undo failed: it couldn't finish, so run it again"}}},
 		"the last protect wasn't asked for": {ended(wire.RunProtect, wire.OutcomeRefused, wire.FailureNotAsked), nil},
 		"the last protect came too early":   {ended(wire.RunProtect, wire.OutcomeRefused, wire.FailureRunning), nil},
 		"the last undo wasn't asked for":    {ended(wire.RunUndo, wire.OutcomeRefused, wire.FailureNotAsked), nil},
