@@ -1,6 +1,7 @@
 // Package hold does a release or an undo that the owner has agreed to: it holds the
 // game and has the job run on the host, and from how that went it decides what is
-// committed, and whether the game stays held.
+// committed, and whether the game stays held. It also decides whether an undo
+// finishes an earlier one or is a new one, and what stops either.
 package hold
 
 import (

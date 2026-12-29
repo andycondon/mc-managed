@@ -33,7 +33,9 @@ type UndoPlan struct {
 }
 
 // Plan returns the unfinished undo when there is one, and otherwise a new one,
-// which the owner has yet to say yes to. It returns why neither can be done.
+// which the owner has yet to say yes to. When the unfinished one can't go on, it
+// returns why, and never plans a new one in its place. With none unfinished, it
+// returns why a new one can't be planned.
 func (f UndoFacts) Plan() (UndoPlan, error) {
 	plan := UndoPlan{current: f.Current, history: f.History}
 	if f.Unfinished.UndoID != "" {
@@ -66,8 +68,8 @@ func (f UndoFacts) Plan() (UndoPlan, error) {
 	return plan, nil
 }
 
-// Work is the work of the undo. One that is finished keeps its ID, and a new one
-// gets its ID from now, in the zone that now has.
+// Work is the work of the undo. An undo that it finishes keeps its ID, and a new
+// one gets its ID from now, in the zone that now has.
 func (p UndoPlan) Work(now time.Time) Work {
 	id := p.id
 	if !p.Finishes {
