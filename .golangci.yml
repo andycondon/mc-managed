@@ -120,17 +120,18 @@ linters:
         - pattern: '^syscall\.(ForkExec|StartProcess|Exec)$'
           msg: *starts
         # The names a command would decide by: how a job ended and why, what the
-        # game is doing, and the maker of the pinned values. Their types are free.
+        # game is doing, and the makers of the pinned values and of a job's
+        # settings by name. Their types are free.
         - pattern: '^wire\.(Outcome|Failure)[A-Z]\w*$'
           pkg: &wire '^github\.com/andycondon/mc-managed/internal/wire$'
-          msg: &decides "a command doesn't decide on a job's outcome or failure or on the game's state, nor make the pinned values: that belongs in the domain, so ask it there"
+          msg: &decides "a command doesn't decide on a job's outcome or failure or on the game's state, nor make the pinned values or name a job's settings: that belongs in the domain, so ask it there"
         # A new GameState constant has to be added to this pattern by name. It
         # can't be a prefix match: the types GameState and GameVersion start with
         # Game too, and a command may use them.
         - pattern: '^wire\.Game(Down|Up|Silent)$'
           pkg: *wire
           msg: *decides
-        - pattern: '^infra\.Pin$'
+        - pattern: '^infra\.(Pin|Settings)$'
           pkg: '^github\.com/andycondon/mc-managed/internal/mcsctl/infra$'
           msg: *decides
     nolintlint:

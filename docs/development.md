@@ -29,10 +29,11 @@ No program uses another's code. `make lint` fails on an import that does.
 - **`main` builds everything.** It reads the arguments, the environment and the clock, builds each adapter and passes them in. No package holds a client or a command of its own.
 - **Commands stay thin.** A command reads its flags, calls the domain and prints the result. `make lint`
   holds part of this: a command's own code can't use the constants of `internal/wire` for a job's
-  outcome, a job's failure or the game's state, or `infra.Pin`, which makes the pinned values. Any
-  other decision in a command is left to review.
+  outcome, a job's failure or the game's state, or `infra.Pin`, which makes the pinned values, or
+  `infra.Settings`, which gives a job's settings by name. Any other decision in a command is left to
+  review.
 - **The domain asks through small interfaces.** It declares what it needs in its own words, and an adapter answers. Only `internal/run` starts other programs.
-- **Untyped data stays at the edges.** JSON, YAML and a program's output become typed values where they are read.
+- **Untyped data stays at the edges.** JSON, YAML and a program's output become typed values where they are read. In `mcsctl`, only `internal/mcsctl/infra` handles the compose file's text and its settings' names, and a sentence for the owner may name a setting.
 - **Every outside call has a limit,** a constant beside the code that uses it.
 - **Errors are for people, and never leak.** Name the program and what it was doing, never its full command line, its environment or a file's contents.
 - **A comment is true of the code as it is now.** Say what a thing is for, or how it differs from its neighbour.

@@ -246,7 +246,7 @@ const (
 	RunBackup       RunKind   = "backup"
 )
 `,
-		"internal/mcsctl/infra/pins.go": "package infra\n\nfunc Pin() {}\n",
+		"internal/mcsctl/infra/pins.go": "package infra\n\nfunc Pin() {}\n\nfunc Settings() {}\n",
 	}
 	maps.Copy(files, changed)
 	return files
@@ -274,6 +274,7 @@ func TestLintRefusesADecisionInACommand(t *testing.T) {
 		"mcs-guard compares the game's state": {"cmd/mcs-guard/bad.go", "internal/wire",
 			`wire.GameState("") == wire.GameUp`},
 		"mcsctl makes the pinned values":   {"cmd/mcsctl/bad.go", "internal/mcsctl/infra", "infra.Pin"},
+		"mcsctl names a job's settings":    {"cmd/mcsctl/bad.go", "internal/mcsctl/infra", "infra.Settings"},
 		"mcplay's main decides on a state": {"cmd/mcplay/main.go", "internal/wire", `wire.GameState("") == wire.GameUp`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -293,7 +294,7 @@ func TestLintLetsTheDomainAndTestsUseTheNamesOfADecision(t *testing.T) {
 	const imports = "import (\n\t\"" + module + "/internal/mcsctl/infra\"\n\t\"" + module + "/internal/wire\"\n)\n\n"
 	uses := func(name, function string) string {
 		return "package " + name + "\n\n" + imports + "func " + function +
-			"() {\n\t_, _, _ = wire.OutcomeRefused, wire.FailureNoStore, wire.GameUp\n\tinfra.Pin()\n}\n"
+			"() {\n\t_, _, _ = wire.OutcomeRefused, wire.FailureNoStore, wire.GameUp\n\tinfra.Pin()\n\tinfra.Settings()\n}\n"
 	}
 	changed := decidingNames(map[string]string{
 		"internal/mcsctl/plan/uses.go": uses("plan", "uses"),
