@@ -134,6 +134,9 @@ func TestIDReadsTheStoresID(t *testing.T) {
 	if got, err := id(failed(10, "")); !errors.Is(err, backup.ErrNoStore) || got != "" {
 		t.Errorf("got %q, %v, want a missing store", got, err)
 	}
+	if got, err := id(failed(1, `{"message_type":"exit_error","code":1,"message":"config is damaged"}`)); !errors.Is(err, backup.ErrDamaged) || got != "" {
+		t.Errorf("got %q, %v, want a damaged store", got, err)
+	}
 	// With no answer left, the runner can't run restic at all.
 	if got, err := id(); err == nil || err.Error() != "no answer left" || got != "" {
 		t.Errorf("got %q, %v, want the runner's error", got, err)
