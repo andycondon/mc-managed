@@ -157,32 +157,20 @@ func TestBackupSaysWhenTheWorldHasNotChanged(t *testing.T) {
 	}
 }
 
-func TestABackupThatDoesNotEndWellSaysWhyAndIsRecorded(t *testing.T) {
-	for name, tt := range map[string]struct {
-		settings map[string]string
-		ran      []string
-		says     string
-		want     wire.Run
-	}{
-		"there is too little room": {
-			map[string]string{"MCS_MIN_FREE_DISK": "8000000T"},
-			[]string{"cat", "backup --dry-run", "cat", "snapshots"},
-			"mcs-guard: the backup refused: there isn't enough room",
-			wire.Run{At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureOutOfRoom}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			restic := &fakeRestic{}
-			out := stopped(t, restic, tt.settings)
-			if code, stdout, stderr := backUp(out); code != 1 || stdout != "" || !strings.HasPrefix(stderr, tt.says) {
-				t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and %q", code, stdout, stderr, tt.says)
-			}
-			if !slices.Equal(restic.ran, tt.ran) {
-				t.Errorf("restic ran %q, want %q", restic.ran, tt.ran)
-			}
-			if last, err := runs.In(out.data).Last(); err != nil || last[wire.RunBackup] != tt.want {
-				t.Errorf("recorded %+v, %v, want %+v", last, err, tt.want)
-			}
-		})
+// Proves that MCS_MIN_FREE_DISK reaches the job.
+func TestABackupWithTooLittleRoomIsRefusedAndRecorded(t *testing.T) {
+	restic := &fakeRestic{}
+	out := stopped(t, restic, map[string]string{"MCS_MIN_FREE_DISK": "8000000T"})
+	const says = "mcs-guard: the backup refused: there isn't enough room"
+	if code, stdout, stderr := backUp(out); code != 1 || stdout != "" || !strings.HasPrefix(stderr, says) {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and %q", code, stdout, stderr, says)
+	}
+	if want := []string{"cat", "backup --dry-run", "cat", "snapshots"}; !slices.Equal(restic.ran, want) {
+		t.Errorf("restic ran %q, want %q", restic.ran, want)
+	}
+	want := wire.Run{At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureOutOfRoom}
+	if last, err := runs.In(out.data).Last(); err != nil || last[wire.RunBackup] != want {
+		t.Errorf("recorded %+v, %v, want %+v", last, err, want)
 	}
 }
 
@@ -214,31 +202,20 @@ func TestAFailedBackupKeepsTheDateOfTheLastGoodOneInTheJoinMessage(t *testing.T)
 	}
 }
 
-func TestAFailedBackupStillSaysWhatElseIsWrongWithTheStore(t *testing.T) {
-	for name, tt := range map[string]struct {
-		at      time.Time
-		answers map[string]run.Result
-		says    string
-	}{
-		"its newest backup is too old": {
-			night.Add(96 * time.Hour),
-			map[string]run.Result{
-				"check":     {ExitCode: 1, Stderr: []byte(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)},
-				"snapshots": {Stdout: []byte(listed)},
-			},
-			"the backup store is damaged. The newest backup is too old. The newest offsite copy is too old."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			out := stopped(t, &fakeRestic{answers: tt.answers}, nil)
-			out.now = func() time.Time { return tt.at }
-			offsiteCopy(t, out, night.Add(-24*time.Hour))
-			if code, _, stderr := backUp(out); code != 1 {
-				t.Errorf("exit %d, stderr %q, want exit 1", code, stderr)
-			}
-			if got, want := joined(t, out), "Last backup: not known. Offsite copy: Dec 21. The last backup failed: "+tt.says; got != want {
-				t.Errorf("a player is shown %q, want %q", got, want)
-			}
-		})
+// Proves that the limit for the age of the newest backup reaches the join message.
+func TestAFailedBackupStillSaysThatTheNewestBackupIsTooOld(t *testing.T) {
+	out := stopped(t, &fakeRestic{answers: map[string]run.Result{
+		"check":     {ExitCode: 1, Stderr: []byte(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)},
+		"snapshots": {Stdout: []byte(listed)},
+	}}, nil)
+	out.now = func() time.Time { return night.Add(96 * time.Hour) }
+	offsiteCopy(t, out, night.Add(-24*time.Hour))
+	if code, _, stderr := backUp(out); code != 1 {
+		t.Errorf("exit %d, stderr %q, want exit 1", code, stderr)
+	}
+	const want = "Last backup: not known. Offsite copy: Dec 21. The last backup failed: the backup store is damaged. The newest backup is too old. The newest offsite copy is too old."
+	if got := joined(t, out); got != want {
+		t.Errorf("a player is shown %q, want %q", got, want)
 	}
 }
 
