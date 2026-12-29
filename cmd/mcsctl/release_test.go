@@ -15,6 +15,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/pack"
 	"github.com/andycondon/mc-managed/internal/versioned"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -555,7 +556,7 @@ func TestReleaseChangesTheInfraRepoByTheConfig(t *testing.T) {
 	if out.catalog == nil || out.stdin == nil || time.Since(out.now()) > time.Hour {
 		t.Errorf("realOutside leaves something out: %+v", out)
 	}
-	if work := releaseWork(release.Release{ID: "new"}, "26.4.1", true); work.Command != "mcsctl release 26.4.1 --accept-cut-stop" || work.For != "new" || work.Pin == nil {
+	if work := hold.ReleaseWork(hold.Command{Job: wire.RunProtect, To: "26.4.1", AcceptCutStop: true}, release.Release{ID: "new"}, release.Release{}, nil, report.Report{}); work.Command != "mcsctl release 26.4.1 --accept-cut-stop" || work.For != "new" || work.Pin == nil {
 		t.Errorf("the work is %+v", work)
 	}
 }

@@ -32,7 +32,8 @@ func releaseCommand(out outside) *cli.Command {
 			accept := fs.Bool("accept-cut-stop", false, "go ahead, without a backup, though the game's stop is cut short, as when it keeps crashing")
 			return func(env *cli.Env, args []string, c config.Config, places files.Places) error {
 				ctx := context.Background()
-				now, _, err := beforeActing(ctx, env, out, c, places, hold.Command{Job: wire.RunProtect, To: args[0], AcceptCutStop: *accept})
+				command := hold.Command{Job: wire.RunProtect, To: args[0], AcceptCutStop: *accept}
+				now, _, err := beforeActing(ctx, env, out, c, places, command)
 				if err != nil {
 					return err
 				}
@@ -58,7 +59,6 @@ func releaseCommand(out outside) *cli.Command {
 				if err != nil {
 					return err
 				}
-				back := modsBack(current, history)
 				if *accept {
 					fmt.Fprint(env.Stdout, "\n"+noBackup(now, append(history, next), out.zone))
 				}
@@ -68,11 +68,7 @@ func releaseCommand(out outside) *cli.Command {
 					return nil
 				}
 
-				work := releaseWork(next, args[0], *accept)
-				work.Back = back
-				work.First = current.ID == "" // as mcs-guard tells
-				work.NoWorld = !work.First && now.Guard != nil && now.Guard.World.Version == nil
-				err = carryOut(ctx, env, out, c, places, work)
+				err = carryOut(ctx, env, out, c, places, hold.ReleaseWork(command, next, current, history, now))
 				if job := (hold.JobError{}); errors.As(err, &job) && job.Failure == wire.FailureCutShort { //nolint:forbidigo // until the advice after a stop that was cut short moves to the domain
 					stillHeld := errors.As(err, new(hold.StillHeldError))
 					if stillHeld && current.Minecraft.Name == "" { // nothing can lift that hold but a release
@@ -118,26 +114,6 @@ func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft st
 		env.Warnf("packs with no set for Minecraft %s: %s. Nobody can play with a pack named here after the release until its set is made. To make it first, answer no and follow %s",
 			minecraft, strings.Join(without, ", "), pack.Runbook)
 	}
-}
-
-// releaseWork is what the hold does for a release, with what it tells the protect
-// job.
-func releaseWork(next release.Release, minecraft string, accept bool) hold.Work {
-	return hold.Work{
-		Ask:     hold.Ask{Job: wire.RunProtect, For: next.ID, Minecraft: next.Minecraft, AcceptCutStop: accept},
-		Pin:     &next,
-		Command: hold.Command{Job: wire.RunProtect, To: minecraft, AcceptCutStop: accept}.String(),
-	}
-}
-
-// modsBack returns current with the mods that it was made with, or nil when they
-// weren't edited.
-func modsBack(current release.Release, history []release.Release) *release.Release {
-	made, edited := current.WithModsAsMade(history)
-	if !edited {
-		return nil
-	}
-	return &made
 }
 
 // printChanges shows the pins that a release changes, the new one of each under the

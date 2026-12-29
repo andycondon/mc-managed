@@ -70,9 +70,7 @@ func undoCommand(out outside) *cli.Command {
 					}
 					id, old = newUndoID(out.now().In(out.zone)), undo.To
 				}
-				work := undoWork(id, old)
-				work.Back = modsBack(current, history)
-				if err := carryOut(ctx, env, out, c, places, work); err != nil {
+				if err := carryOut(ctx, env, out, c, places, hold.UndoWork(id, old, current, history)); err != nil {
 					return err
 				}
 				fmt.Fprintf(env.Stdout, "The undo is done: the release %s is back with its world, and the game is up.\n", old.ID)
@@ -85,19 +83,6 @@ func undoCommand(out outside) *cli.Command {
 // newUndoID returns the ID of an undo made now. It has the seconds, since mcs-guard
 // does nothing for an undo whose ID it has done.
 func newUndoID(now time.Time) string { return "undo-" + now.Format("20060102-150405") }
-
-// undoWork is what the hold does for the undo with that ID, back to the release old.
-//
-// Its command names the release, also when the owner didn't, so that running it
-// again never goes back a release further: once the undo is committed, it refuses.
-// A plain `mcsctl undo` finishes an unfinished undo too, so it counts as the same command.
-func undoWork(id string, old release.Release) hold.Work {
-	return hold.Work{
-		Ask:     hold.Ask{Job: wire.RunUndo, For: id, To: old.ID},
-		Pin:     &old,
-		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
-	}
-}
 
 // printUndo shows what an undo of the release current goes back to, and what is
 // lost. When r isn't new it says so, since the host may have a newer backup. name is
