@@ -2,6 +2,8 @@
 
 Once [set up](../runbooks/setup-server.md), your server backs itself up every night, and your Mac copies the backups elsewhere. [The whole system](../design/README.md) says how it works.
 
+To back it up yourself, run `mcsctl backup`, for which the game stops. The daily limit keeps one ordinary backup for each day, so a second one on the same day replaces the first. A backup taken for a release is kept separately, for as long as it is protected.
+
 ## See how it's doing
 
 Run `mcsctl status` on your Mac. This healthy one is from `mcsctl`'s tests:
