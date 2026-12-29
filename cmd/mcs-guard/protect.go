@@ -24,7 +24,7 @@ func protectCommand(out outside) *cli.Command {
 				ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 				defer stop()
 				attempt := backup.Attempt{Kind: wire.RunProtect, For: s.NextRelease, Began: out.now()}
-				got, err := backup.Protection{
+				got, err := backup.Protect{
 					Maker:         maker(out, s),
 					NextRelease:   s.NextRelease,
 					Next:          wire.GameVersion{Name: s.NextVersion, DataVersion: s.NextDataVersion},

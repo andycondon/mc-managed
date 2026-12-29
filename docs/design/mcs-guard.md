@@ -21,7 +21,7 @@ It exits non-zero when it refuses or fails, so Doco-CD reports the run as failed
 
 ```mermaid
 classDiagram
-    class Protection {
+    class Protect {
         Maker: Maker
         NextRelease: string
         Next: GameVersion
@@ -38,7 +38,7 @@ classDiagram
         Release: string
         MinFreeDisk: int64
     }
-    Protection --> Maker
+    Protect --> Maker
 ```
 
 - `Maker.Release` is the release the world was last played on. `NextRelease` is the one asked for.

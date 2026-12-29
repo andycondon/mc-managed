@@ -10,9 +10,9 @@ import (
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
-// Protection is the protect job: before a release, it checks that the release can take
+// Protect is the protect job: before a release, it checks that the release can take
 // the world, and backs it up as the protected backup to go back to.
-type Protection struct {
+type Protect struct {
 	Maker         Maker
 	NextRelease   string           // the release asked for, or "" when none is
 	Next          wire.GameVersion // the Minecraft of the next release
@@ -38,7 +38,7 @@ type Protected struct {
 // cut-short stop and whether or not one is accepted: mcsctl keeps the game held for
 // those reasons, so a crash that also lost or damaged the world mustn't be reported as
 // just a cut-short stop.
-func (p Protection) Run(ctx context.Context) (Protected, error) {
+func (p Protect) Run(ctx context.Context) (Protected, error) {
 	if p.NextRelease == "" {
 		return Protected{}, refuse(wire.FailureNotAsked, "nothing was asked for: no next release is set, which `mcsctl release` does")
 	}
@@ -70,7 +70,7 @@ func (p Protection) Run(ctx context.Context) (Protected, error) {
 
 // backUp makes the backup of the world, or finds the one that holds it already, and
 // protects it in place of the others of its release.
-func (p Protection) backUp(ctx context.Context, version wire.GameVersion) (Saved, error) {
+func (p Protect) backUp(ctx context.Context, version wire.GameVersion) (Saved, error) {
 	saved, err := p.Maker.Make(ctx)
 	if err != nil {
 		return saved, err

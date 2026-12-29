@@ -30,9 +30,9 @@ func backingUp(change func(*backuptest.World, *backuptest.Store)) job {
 	return job{backup.Attempt{Kind: wire.RunBackup, Began: routine.Today}, routine.Run}
 }
 
-// protecting is protection's job, after change.
+// protecting is protect's job, after change.
 func protecting(change func(*backuptest.World, *backuptest.Store)) job {
-	p, world, store := protection()
+	p, world, store := protect()
 	if change != nil {
 		change(world, store)
 	}
