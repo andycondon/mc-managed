@@ -14,7 +14,7 @@ x-shared: &shared
   LEVEL: world # yours: the world's folder, inside the world folder
 
 x-job: &job
-  image: ghcr.io/andycondon/mcs-guard:v0.2.0@sha256:7899c303eb031eff9ce7721fb35faeb7c7dc662f371cfe14654badbf0dd6d107
+  image: ghcr.io/andycondon/mcs-guard:v0.3.5@sha256:ece8bf00c5dcbc63ac7ce068efb9164c0d76b9d4c9e952f2827b4225b8c238c4
   restart: "no"
   # The host's journal, since Doco-CD deletes a job's container when it ends.
   # To read it, on the host: journalctl -t mcs-guard
