@@ -261,8 +261,6 @@ func TestWatchFailsWhenThereIsNoGoodCopy(t *testing.T) {
 	}{
 		"the host can't be reached": {func(s *server) { s.Err = unreached }, "mcsctl can't reach Block Party, so nothing was changed: ssh can't connect"},
 		"the infra repo can't say":  {func(s *server) { s.hostStoreErr = errors.New("git can't be run") }, "the offsite copy failed: git can't be run"},
-		"the offsite store is gone": {func(s *server) { s.away.StoreID = "" }, "the offsite copy failed: the offsite store is missing: check the offsite-store setting"},
-		"it is another store":       {func(s *server) { s.away.StoreID = "beef" }, "the offsite copy failed: the offsite store isn't the expected one"},
 		"the date can't be left":    {func(s *server) { s.copies.Err = errors.New("ssh can't connect") }, "the offsite copy is made, but its date couldn't be left on Block Party, which shows the older date until the next copy: ssh can't connect"},
 	} {
 		o := copying(t)

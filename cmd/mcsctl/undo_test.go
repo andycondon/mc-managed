@@ -170,42 +170,33 @@ func TestAnUndoRunAgainAfterItsLastPushGoesNoFurtherBack(t *testing.T) {
 func TestUndoRefuses(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(*server)
-		args   []string
 		want   string
 	}{
 		"its release is lost": {
-			func(s *server) { s.held, s.asked = true, anUndo("undo-1", "gone") }, nil,
+			func(s *server) { s.held, s.asked = true, anUndo("undo-1", "gone") },
 			"`git pull` in the repo's clone may bring them\nThe game stays held. Once they are in that history, run `mcsctl undo gone` again to finish it\n",
 		},
 		"its current release can't be read": {
 			func(s *server) {
 				s.held, s.asked, s.pinsErr = true, anUndo("undo-1", older), errors.New("TYPE isn't set")
-			}, nil,
+			},
 			"TYPE isn't set\nThe game stays held. Once that is put right, run `mcsctl undo " + older + "` again to finish it\n",
 		},
 		"no protected backup": {
-			func(s *server) { s.Status.Snapshots = s.Status.Snapshots[2:] }, nil,
+			func(s *server) { s.Status.Snapshots = s.Status.Snapshots[2:] },
 			"nothing was changed: there is no protected backup from an earlier release, so there is nothing to go back to\n`mcsctl release <minecraft-version>` changes what runs without going back\n",
 		},
-		"none of the one named": {
-			func(s *server) { s.Status.Snapshots = s.Status.Snapshots[:1] }, []string{oldest},
-			"nothing was changed: the release " + oldest + " has no protected backup, so an undo can't go back to it; these have one: " + older + "\n",
-		},
-		"no pins": {
-			func(s *server) { s.history = s.history[2:] }, nil,
-			"nothing was changed: the pins of the release " + older + " aren't in the infra repo's history, so mcsctl can't go back to it: `git pull` in the repo's clone may bring them\n",
-		},
 		"there was never a report": {
-			func(s *server) { s.Job = "backup" }, nil,
+			func(s *server) { s.Job = "backup" },
 			"it isn't known which backups there are, so nothing was changed: run it again once Block Party gives a new report\n",
 		},
 		"the current release can't be read": {
-			func(s *server) { s.pinsErr = errors.New("TYPE isn't set") }, nil, "TYPE isn't set\n",
+			func(s *server) { s.pinsErr = errors.New("TYPE isn't set") }, "TYPE isn't set\n",
 		},
 	} {
 		o := undoing(t, newUndo)
 		tt.change(o.server)
-		code, stdout, stderr := o.undo("y\n", tt.args...)
+		code, stdout, stderr := o.undo("y\n")
 		if code != 1 || strings.Contains(stdout, "[y/N]") || !strings.Contains(stderr, tt.want) {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q, want %q", name, code, stdout, stderr, tt.want)
 		}

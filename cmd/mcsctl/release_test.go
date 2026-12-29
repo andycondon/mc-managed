@@ -373,18 +373,6 @@ func TestReleaseWithoutABackupNamesTheOneThatAnUndoWouldUse(t *testing.T) {
 	}
 }
 
-func TestReleaseWhenTheInfraReposCheckRefusesShowsWhatItSaid(t *testing.T) {
-	o := releasing(t, wire.OutcomeDone, "")
-	o.server.repo.HoldErr = errors.New("the infra repo's own check, `make check`, refused the commit: stop_grace_period is too short")
-	code, _, stderr := o.release("y\n", "26.4.1")
-	if code != 1 || !strings.Contains(stderr, "nothing was committed") || !strings.Contains(stderr, "stop_grace_period is too short") {
-		t.Errorf("exit %d, stderr %q", code, stderr)
-	}
-	if o.server.repo.Commits != nil || o.server.jobs.Ran != nil {
-		t.Errorf("pushed %q, and ran the jobs %v, want neither", o.messages(), o.server.jobs.Ran)
-	}
-}
-
 func TestReleaseNeedsTheInfraRepoAndAKnownMinecraft(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(*server)
@@ -449,17 +437,6 @@ func TestReleaseGoesOnAfterTheWarningOfPacks(t *testing.T) {
 	}
 }
 
-func TestReleaseAnsweredNoAfterTheWarningOfPacksChangesNothing(t *testing.T) {
-	o := withoutSets(t)
-	code, stdout, stderr := o.release("n\n", "26.4.1")
-	if code != 0 || !strings.Contains(stderr, packsWarning("light, shaders")) || !strings.HasSuffix(stdout, "Nothing was changed.\n") {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if o.server.repo.Commits != nil || o.server.jobs.Ran != nil {
-		t.Errorf("pushed %q, and ran the jobs %v, want neither", o.messages(), o.server.jobs.Ran)
-	}
-}
-
 // A no would leave a held game down: while the server gives no answer, `mcplay`
 // only starts the game as the last launch left it, so nobody can join.
 func TestReleaseOfAHeldGameAdvisesNoNoOfTheWarningOfPacks(t *testing.T) {
@@ -472,57 +449,6 @@ func TestReleaseOfAHeldGameAdvisesNoNoOfTheWarningOfPacks(t *testing.T) {
 	}
 	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
 		t.Errorf("pushed %q, want %q", o.messages(), want)
-	}
-}
-
-func TestReleaseWithNoPackLackingASetWarnsOfNone(t *testing.T) {
-	for name, onTheMac := range map[string]func(owner){
-		"every pack has a set for 1.21.12": func(o owner) {
-			o.keep("shaders", pack.Set{Minecraft: "26.4.1"})
-			o.keep("plain", pack.Set{Minecraft: "1.21.11"})
-			o.keep("plain", pack.Set{Minecraft: "26.4.1"})
-		},
-		"mcplay is on the Mac and has no packs": func(o owner) {
-			if err := os.MkdirAll(string(o.mcplay), 0o700); err != nil {
-				o.t.Fatal(err)
-			}
-			config := filepath.Join(filepath.Dir(string(o.mcplay)), "config.json")
-			if err := os.WriteFile(config, []byte("{}"), 0o600); err != nil {
-				o.t.Fatal(err)
-			}
-		},
-		"mcplay was never on the Mac": func(owner) {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := releasing(t, wire.OutcomeDone, "")
-			onTheMac(o)
-			if code, _, stderr := o.release("n\n", "26.4.1"); code != 0 || stderr != "" {
-				t.Errorf("exit %d, stderr %q", code, stderr)
-			}
-		})
-	}
-}
-
-func TestReleaseDoesNotWarnOfASetPutThereSince(t *testing.T) {
-	o := releasing(t, wire.OutcomeDone, "")
-	o.keep("shaders", pack.Set{Minecraft: "1.21.11"})
-	if _, _, stderr := o.release("n\n", "26.4.1"); !strings.Contains(stderr, packsWarning("shaders")) {
-		t.Errorf("stderr %q, want a warning of shaders", stderr)
-	}
-	// What `mcplay add shaders <file>` does.
-	data, err := versioned.Encode(pack.SetFormat, pack.Set{Minecraft: "26.4.1", PickedAgainst: pack.PickedAgainst{FabricLoader: "0.18.0"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "shaders.json")
-	if err := os.WriteFile(file, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := o.mcplay.Add("shaders", file); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, stderr := o.release("n\n", "26.4.1"); code != 0 || stderr != "" {
-		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 }
 

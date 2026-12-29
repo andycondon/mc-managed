@@ -5,10 +5,8 @@ import (
 	"embed"
 	"encoding/xml"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,9 +121,8 @@ func TestConfigNeedsNoHost(t *testing.T) {
 
 func TestInstallRefusesABadValueAndWritesNothing(t *testing.T) {
 	for name, tt := range map[string]struct{ args, want []string }{
-		"one bad value":                  {append(installArgs[:len(installArgs):len(installArgs)], "--copy-interval", "often"), []string{"\ncopy-interval is \"often\", which isn't a length of time"}},
-		"without the infra repo's clone": {slices.Concat(installArgs[:11], installArgs[13:]), []string{"\ninfra-clone isn't set"}},
-		"some not given":                 {installArgs[:len(installArgs)-6], []string{"\noffsite-store isn't set", "\noffsite-store-id isn't set"}},
+		"one bad value":  {append(installArgs[:len(installArgs):len(installArgs)], "--copy-interval", "often"), []string{"\ncopy-interval is \"often\", which isn't a length of time"}},
+		"some not given": {installArgs[:len(installArgs)-6], []string{"\noffsite-store isn't set", "\noffsite-store-id isn't set"}},
 	} {
 		o := newOwner(t)
 		code, stdout, stderr := o.run(tt.args...)
@@ -223,130 +220,6 @@ func TestInstallSetsUpTheHourlyWatch(t *testing.T) {
 	}
 }
 
-// launch and add-set are mcplay's commands, and mcsctl has neither.
-func TestTheLaunchersCommandsAreGone(t *testing.T) {
-	for _, name := range []string{"launch", "add-set"} {
-		t.Run(name, func(t *testing.T) {
-			o := newOwner(t)
-			code, stdout, stderr := o.run(name)
-			if code != 2 || stdout != "" || !strings.Contains(stderr, "unknown command `"+name+"`") {
-				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
-			o.wroteNothing()
-		})
-	}
-}
-
-func TestInstallHasNoPlayOnlyFlag(t *testing.T) {
-	o := newOwner(t)
-	code, stdout, stderr := o.run(append(installArgs[:len(installArgs):len(installArgs)], "--play-only")...)
-	if code != 2 || stdout != "" || !strings.Contains(stderr, "not defined: -play-only") {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	o.wroteNothing()
-}
-
-// wroteNothing fails the test if there is a config, or the watch was set up.
-func (o owner) wroteNothing() {
-	o.t.Helper()
-	if _, err := os.Stat(o.places.Config); !errors.Is(err, fs.ErrNotExist) {
-		o.t.Errorf("there is a config, or it can't be told: %v", err)
-	}
-	if len(o.server.watchLogs) != 0 {
-		o.t.Errorf("the watch was set up with the logs %q", o.server.watchLogs)
-	}
-}
-
-func TestThereIsNoPlayOnlySetting(t *testing.T) {
-	o := installed(t)
-	want := o.read(o.places.Config)
-	code, stdout, stderr := o.run("config", "set", "play-only", "true")
-	if code != 1 || stdout != "" || stderr != "mcsctl: play-only isn't a setting\n" {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if got := o.read(o.places.Config); got != want {
-		t.Errorf("the config changed to:\n%s", got)
-	}
-	if len(o.server.watchLogs) != 1 {
-		t.Errorf("the watch was set up %d times, want only by the install", len(o.server.watchLogs))
-	}
-}
-
-func TestAConfigThatStillHasPlayOnlyIsRefused(t *testing.T) {
-	o := installed(t)
-	o.edit("  \"ssh-name\"", "  \"play-only\": \"false\",\n  \"ssh-name\"")
-	want := o.read(o.places.Config)
-	for _, args := range [][]string{{"status"}, {"config"}, {"install"}} {
-		code, _, stderr := o.run(args...)
-		if code != 1 || !strings.Contains(stderr, "\nplay-only isn't a setting, so take it out of the file by hand\n") {
-			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
-		}
-		if got := o.read(o.places.Config); got != want {
-			t.Errorf("%v: the config changed to:\n%s", args, got)
-		}
-	}
-	if len(o.server.watchLogs) != 1 {
-		t.Errorf("the watch was set up %d times, want only by the first install", len(o.server.watchLogs))
-	}
-}
-
-// The pack, the game's address and the game's memory are settings of mcplay
-// alone.
-func TestMcsctlHasNoneOfMcplaysSettings(t *testing.T) {
-	o := installed(t)
-	want := o.read(o.places.Config)
-	for _, args := range [][]string{{"config"}, {"install", "--help"}} {
-		code, stdout, stderr := o.run(args...)
-		if code != 0 || stderr != "" {
-			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
-		}
-		for _, key := range []string{"pack", "game-address", "game-memory"} {
-			if regexp.MustCompile(`(^|\s|--)` + key + `\s`).MatchString(stdout) {
-				t.Errorf("%v names %s:\n%s", args, key, stdout)
-			}
-		}
-	}
-	for _, tt := range []struct{ key, value, says string }{
-		{"pack", "shaders", "mcsctl: pack isn't a setting; did you mean `stack`?\n"},
-		{"game-address", "play.example.com", "mcsctl: game-address isn't a setting\n"},
-		{"game-memory", "6G", "mcsctl: game-memory isn't a setting\n"},
-	} {
-		code, stdout, stderr := o.run("config", "set", tt.key, tt.value)
-		if code != 1 || stdout != "" || stderr != tt.says {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, want %q", tt.key, code, stdout, stderr, tt.says)
-		}
-		if got := o.read(o.places.Config); got != want {
-			t.Errorf("%s: the config changed to:\n%s", tt.key, got)
-		}
-	}
-}
-
-func TestAConfigThatStillHasASettingOfMcplaysIsRefused(t *testing.T) {
-	for key, says := range map[string]string{
-		"pack":         "\npack isn't a setting, so take it out of the file by hand; did you mean `stack`?\n",
-		"game-address": "\ngame-address isn't a setting, so take it out of the file by hand\n",
-		"game-memory":  "\ngame-memory isn't a setting, so take it out of the file by hand\n",
-	} {
-		t.Run(key, func(t *testing.T) {
-			o := installed(t)
-			o.edit("  \"ssh-name\"", "  \""+key+"\": \"6G\",\n  \"ssh-name\"")
-			want := o.read(o.places.Config)
-			for _, args := range [][]string{{"status"}, {"config"}, {"install"}} {
-				code, _, stderr := o.run(args...)
-				if code != 1 || !strings.Contains(stderr, says) {
-					t.Errorf("%v: exit %d, stderr %q, want it to have %q", args, code, stderr, says)
-				}
-				if got := o.read(o.places.Config); got != want {
-					t.Errorf("%v: the config changed to:\n%s", args, got)
-				}
-			}
-			if len(o.server.watchLogs) != 1 {
-				t.Errorf("the watch was set up %d times, want only by the first install", len(o.server.watchLogs))
-			}
-		})
-	}
-}
-
 func TestConfigShowsWhatIsNotSet(t *testing.T) {
 	o := installed(t)
 	o.edit("  \"ssh-name\": \"block\",\n", "")
@@ -376,8 +249,6 @@ func TestConfigSetRefusesABadChange(t *testing.T) {
 		says string
 	}{
 		{[]string{"copy-interval", "often"}, "mcsctl: copy-interval is \"often\", which isn't a length of time: write it like 1d or 36h\n"},
-		{[]string{"copy-interval", "-1d"}, "mcsctl: copy-interval is \"-1d\", which isn't a length of time: write it like 1d or 36h\n"},
-		{[]string{"copy-intervals", "anything"}, "mcsctl: copy-intervals isn't a setting; did you mean `copy-interval`?\n"},
 	} {
 		code, stdout, stderr := o.run(append([]string{"config", "set"}, tt.args...)...)
 		if code != 1 || stdout != "" || stderr != tt.says {

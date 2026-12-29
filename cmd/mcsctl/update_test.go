@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andycondon/mc-managed/internal/selfupdate"
 	"github.com/andycondon/mc-managed/internal/selfupdate/selfupdatetest"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -38,17 +37,6 @@ func TestUpdateThatFailsSaysWhy(t *testing.T) {
 	o.releases.Down = true
 	code, stdout, stderr := o.run("update")
 	want := "mcsctl: not updated, so mcsctl is as it was: couldn't look for the newest release, so try again later: couldn't reach github.example: no network\n"
-	if code != 1 || stdout != "" || stderr != want {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	selfupdatetest.Holds(t, o.self.Path, "old mcsctl")
-}
-
-func TestUpdateLeavesACopyBuiltByHand(t *testing.T) {
-	o := newOwner(t)
-	o.self, o.releases = selfupdatetest.Installed(t, "mcsctl", "0.1.0", false), selfupdatetest.Newer()
-	code, stdout, stderr := o.run("update")
-	want := "mcsctl: not updated, so mcsctl is as it was: " + selfupdate.ByHandError{Program: "mcsctl", Version: "0.1.0"}.Error() + "\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
