@@ -32,24 +32,19 @@ func backupCommand(out outside) *cli.Command {
 				// When the container is stopped, restic is too, and the run is recorded.
 				ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 				defer stop()
-				began := out.now()
-				saved, err := backup.Routine{Maker: maker(out, s), Retention: s.Retention, Today: began}.Run(ctx)
-				run := backup.Ended(began, saved, err)
+				attempt := backup.Attempt{Kind: wire.RunBackup, Began: out.now()}
+				saved, err := backup.Routine{Maker: maker(out, s), Retention: s.Retention, Today: attempt.Began}.Run(ctx)
 				last, lastErr := runs.In(out.data).Last()
 				if lastErr != nil {
 					last = map[wire.RunKind]wire.Run{} // Record reports that error
 				}
-				if recordErr := runs.In(out.data).Record(wire.RunBackup, run); recordErr != nil {
-					err = errors.Join(err, fmt.Errorf("how this backup ended couldn't be recorded: %w", recordErr))
-				}
+				run, err := attempt.Record(runs.In(out.data), saved, err)
 				if tellErr := tell(ctx, out, s, last, run); tellErr != nil {
 					err = errors.Join(err, fmt.Errorf("the join message couldn't be written, so players see older dates until the next good backup: %w", tellErr))
 				}
 				switch {
-				case run.Outcome == wire.OutcomeRefused: //nolint:forbidigo // until telling a refused job from a failed one moves to the domain
-					return fmt.Errorf("the backup refused: %w", err)
 				case err != nil:
-					return fmt.Errorf("the backup failed: %w", err)
+					return attempt.Failed(run, err)
 				case saved.New:
 					fmt.Fprintf(env.Stdout, "The world is backed up, in backup %s.\n", saved.ID)
 				default:

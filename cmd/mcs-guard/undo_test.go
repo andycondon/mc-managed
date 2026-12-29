@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/guard/runs"
+	"github.com/andycondon/mc-managed/internal/guard/world/worldtest"
 	"github.com/andycondon/mc-managed/internal/run"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -75,5 +76,13 @@ func TestUndoPutsTheBackupInTheWorldsPlaceAndRecordsIt(t *testing.T) {
 	}
 	if last, err := runs.In(out.data).Last(); err != nil || last[wire.RunUndo] != record {
 		t.Errorf("run again: recorded %+v, %v, want %+v", last[wire.RunUndo], err, record)
+	}
+}
+
+func TestAnUndoThatCannotBeRecordedFails(t *testing.T) {
+	out := stopped(t, &fakeRestic{}, undoSettings)
+	worldtest.Write(t, `{"format": 99}`, filepath.Join(out.data, "mcs", "runs"))
+	if code, stdout, stderr := undo(out); code != 1 || stdout != "" || !strings.Contains(stderr, "couldn't be recorded") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

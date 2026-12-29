@@ -1,7 +1,9 @@
 // Package backup is how mcs-guard backs up the world: what has to be true first,
 // the backup itself, and what is done for the store after it. It is also how
 // mcs-guard undoes, putting a protected backup in the world's place, and how a backup
-// is restored beside the world, to be brought back by hand.
+// is restored beside the world, to be brought back by hand. It records how each run
+// of the backup, protect and undo jobs ended, and fails a job whose run can't be
+// recorded.
 package backup
 
 import (

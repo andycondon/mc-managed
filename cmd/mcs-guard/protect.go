@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os/signal"
@@ -24,24 +23,18 @@ func protectCommand(out outside) *cli.Command {
 			return func(env *cli.Env, _ []string, s settings.Settings) error {
 				ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 				defer stop()
-				began := out.now()
+				attempt := backup.Attempt{Kind: wire.RunProtect, For: s.NextRelease, Began: out.now()}
 				got, err := backup.Protection{
 					Maker:         maker(out, s),
 					NextRelease:   s.NextRelease,
 					Next:          wire.GameVersion{Name: s.NextVersion, DataVersion: s.NextDataVersion},
 					AcceptCutStop: s.AcceptCutStop,
-					Today:         began,
+					Today:         attempt.Began,
 				}.Run(ctx)
-				run := backup.Ended(began, got.Saved, err)
-				run.For = s.NextRelease
-				if recordErr := runs.In(out.data).Record(wire.RunProtect, run); recordErr != nil {
-					err = errors.Join(err, fmt.Errorf("how this backup ended couldn't be recorded: %w", recordErr))
-				}
+				run, err := attempt.Record(runs.In(out.data), got.Saved, err)
 				switch {
-				case run.Outcome == wire.OutcomeRefused: //nolint:forbidigo // until telling a refused job from a failed one moves to the domain
-					return fmt.Errorf("protect refused: %w", err)
 				case err != nil:
-					return fmt.Errorf("protect failed: %w", err)
+					return attempt.Failed(run, err)
 				case got.None != "":
 					fmt.Fprintf(env.Stdout, "No backup was taken: %s.\n", got.None)
 				case got.Saved.New:
