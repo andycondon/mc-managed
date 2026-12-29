@@ -211,6 +211,29 @@ func TestTheAdviceForEachOtherWarning(t *testing.T) {
 	}
 }
 
+func TestEachWarningAmongOthersHasItsOwnAdvice(t *testing.T) {
+	backup := wire.Warning{ID: wire.WarningBackupFailed, Text: "the last backup failed: the backup store is missing"}
+	undo := wire.Warning{ID: wire.WarningBackupFailed, Text: "the last undo failed: it couldn't finish, so run it again"}
+	oldCopy := wire.Warning{ID: wire.WarningCopyOld, Text: "the newest offsite copy is too old"}
+	r := report.Report{Guard: &wire.Status{
+		Game: wire.GameDown,
+		LastRun: map[wire.RunKind]wire.Run{
+			wire.RunBackup: {Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore},
+			wire.RunUndo:   {Outcome: wire.OutcomeFailed, Failure: wire.FailureUndoFailed},
+		},
+		Warnings: []wire.Warning{backup, undo, oldCopy},
+	}}
+	want := []report.Attention{
+		{Warning: wire.Warning{ID: report.GameDown, Text: "the game is down"}, Advice: "A game that is starting shows this for a few minutes. If it stays this way, see " + runbook.CrashingGame},
+		{Warning: backup, Advice: job.Advice(wire.FailureNoStore)},
+		{Warning: undo, Advice: job.Advice(wire.FailureUndoFailed)},
+		{Warning: oldCopy, Advice: "Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't"},
+	}
+	if got := r.Attention(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestWhenAnOldReportIsDated(t *testing.T) {
 	warned := &wire.Status{Game: wire.GameUp, Warnings: []wire.Warning{{ID: wire.WarningBackupOld, Text: "the newest backup is too old"}}}
 	for name, tt := range map[string]struct {

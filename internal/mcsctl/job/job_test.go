@@ -6,6 +6,7 @@ import (
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job/jobtest"
+	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -56,6 +57,30 @@ func TestWhySaysWhatWentWrongAndWhatToDo(t *testing.T) {
 	} {
 		if got := job.Why(failure); got != want+". "+job.Advice(failure) {
 			t.Errorf("%s: got %q, want %q and the advice", failure, got, want)
+		}
+	}
+}
+
+func TestAdviceSaysWhatToDo(t *testing.T) {
+	log := "`journalctl -n 50 -t mcs-guard` on the host shows it"
+	for failure, want := range map[wire.Failure]string{
+		wire.FailureNotAsked:      "The host may not have applied the commit that asks for it: `sudo docker compose -p doco-cd logs` on the host shows why",
+		wire.FailureNoStore:       "Look for the store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore,
+		wire.FailureWrongStore:    "Put the right store back, and change MCS_STORE_ID only if you mean to change stores: see " + runbook.BackupStore,
+		wire.FailureRunning:       "The job needs it stopped, and Doco-CD should have done that: `sudo docker compose -p doco-cd logs` on the host shows its log",
+		wire.FailureCutShort:      "Once the game is up, look over the world, then run the same command again, which stops the game afresh. If it stopped as it should, check that the compose file doesn't turn ENABLE_RCON off, since Minecraft 26.3 and newer show a finished save only with it on. If the game won't stay up, see " + runbook.CrashingGame,
+		wire.FailureUnknown:       "The world may be missing or damaged, so keep the game from making a new one: see " + runbook.Restore,
+		wire.FailureNoWorld:       "Put the world back before the game starts, or it makes a new one in its place: see " + runbook.StuckHold,
+		wire.FailureNewer:         "Release that version or a newer one, or go back with `mcsctl undo`",
+		wire.FailureNothingToUndo: "Name another release to `mcsctl undo`, or restore a backup: see " + runbook.Restore,
+		wire.FailureOutOfRoom:     "Free room on the host's disk, such as from set-aside worlds that you no longer need, then run it again",
+		wire.FailureDamaged:       "Keep the offsite copy as it is until you know how bad it is: see " + runbook.BackupStore,
+		wire.FailureUndoFailed:    log + ". Keep the game stopped and run the same undo again. If that fails too, see " + runbook.StuckHold,
+		wire.FailureOther:         log,
+		"from-a-newer-guard":      log,
+	} {
+		if got := job.Advice(failure); got != want {
+			t.Errorf("%s: got %q, want %q", failure, got, want)
 		}
 	}
 }
