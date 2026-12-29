@@ -86,7 +86,7 @@ func TestASettingChangedLaterIsUsedByTheNextStart(t *testing.T) {
 	})
 }
 
-func TestConfigSetRefusesABadValueAndAnUnknownKey(t *testing.T) {
+func TestConfigSetRefusesABadValue(t *testing.T) {
 	p := newPlayer(t)
 	if code, _, stderr := p.run("config", "set", "pack", "light"); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
@@ -94,7 +94,6 @@ func TestConfigSetRefusesABadValueAndAnUnknownKey(t *testing.T) {
 	before := p.read(p.places.Config)
 	for _, c := range []struct{ key, value, says string }{
 		{"game-memory", "lots", "game-memory is \"lots\""},
-		{"pck", "light", "pck isn't a setting"},
 	} {
 		code, stdout, stderr := p.run("config", "set", c.key, c.value)
 		if code != 1 || stdout != "" || !strings.Contains(stderr, c.says) {

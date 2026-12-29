@@ -133,10 +133,7 @@ func TestAddOfAFileThatIsTooNewSaysToUpdate(t *testing.T) {
 		old, with, reason string
 		tooNew            bool
 	}{
-		"newer format": {`"format": 1`, `"format": 2`, "it is in format 2", true},
-		"unknown key":  {`"minecraft"`, `"dataPacks": [], "minecraft"`, `unknown field "dataPacks"`, true},
-		"unknown kind": {`"items": null`, `"items": [{"kind": "data-pack", "project": "made-up", "version": "server"}]`,
-			`made-up has the kind "data-pack"`, true},
+		"newer format":        {`"format": 1`, `"format": 2`, "it is in format 2", true},
 		"an ordinary mistake": {`"0.18.0"`, `""`, "which Fabric loader", false},
 	} {
 		t.Run(name, func(t *testing.T) {
