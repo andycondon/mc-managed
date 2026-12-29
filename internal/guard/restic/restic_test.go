@@ -124,6 +124,22 @@ func resticArgs(more ...string) []string {
 	return append([]string{"--repo=/backups", "--insecure-no-password", "--no-cache", "--json"}, more...)
 }
 
+func TestIDReadsTheStoresID(t *testing.T) {
+	id := func(left ...run.Result) (string, error) {
+		return restic.Store{Runner: &answers{left: left}, Folder: "/backups"}.ID(t.Context())
+	}
+	if got, err := id(run.Result{Stdout: []byte(`{"version":2,"id":"5b9a"}`)}); err != nil || got != "5b9a" {
+		t.Errorf("got %q, %v, want the ID 5b9a", got, err)
+	}
+	if got, err := id(failed(10, "")); !errors.Is(err, backup.ErrNoStore) || got != "" {
+		t.Errorf("got %q, %v, want a missing store", got, err)
+	}
+	// With no answer left, the runner can't run restic at all.
+	if got, err := id(); err == nil || err.Error() != "no answer left" || got != "" {
+		t.Errorf("got %q, %v, want the runner's error", got, err)
+	}
+}
+
 func TestSizeReadsTheSizeOfTheRestoredBackup(t *testing.T) {
 	runner := &answers{left: []run.Result{{Stdout: []byte(`{"total_size":10,"total_file_count":3}`)}}}
 	size, err := restic.Store{Runner: runner, Folder: "/backups"}.Size(t.Context(), "1f0c")
