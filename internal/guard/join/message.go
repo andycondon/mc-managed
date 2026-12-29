@@ -27,9 +27,11 @@ type Message struct {
 
 // AfterBackup writes what the message says once a backup has ended as run. last is
 // the runs from before it, or nil when they couldn't be read, and is not changed.
-// The store is asked only when the run itself doesn't say how it stands. When the
-// record of the copy can't be read, the backup's part is still written and the
-// copy's stays as it was.
+// The store isn't asked after a good run, nor after one that found it missing or
+// found another one, since the run says that already. After any other run it is asked
+// for its backups, and a failure to answer while ctx has ended isn't held against it.
+// When the record of the copy can't be read, the backup's part is still written and
+// the copy's stays as it was.
 func (m Message) AfterBackup(ctx context.Context, run wire.Run, last map[wire.RunKind]wire.Run, store backup.Store, storeID string) error {
 	copied, copyErr := m.Copies.Copied()
 	now := map[wire.RunKind]wire.Run{}

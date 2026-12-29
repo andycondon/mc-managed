@@ -57,6 +57,7 @@ func TestTheJoinMessageAfterABackup(t *testing.T) {
 		store  backuptest.Store
 		noLast bool
 		adds   bool // the backup adds one to the store
+		at     int  // the day of December the message is written, when not the 22nd
 		want   string
 	}{
 		{name: "is made", adds: true, store: unasked,
@@ -66,6 +67,9 @@ func TestTheJoinMessageAfterABackup(t *testing.T) {
 		{name: "fails, with the store damaged", ends: backup.ErrDamaged,
 			store: backuptest.Store{StoreID: storeID, Backups: earlier},
 			want:  "Last backup: Dec 20. Offsite copy: Dec 20. The last backup failed: the backup store is damaged."},
+		{name: "fails, with the backup and the copy both too old", ends: backup.ErrDamaged, at: 24,
+			store: backuptest.Store{StoreID: storeID, Backups: earlier},
+			want:  "Last backup: Dec 20. Offsite copy: Dec 20. The last backup failed: the backup store is damaged. The newest backup is too old. The newest offsite copy is too old."},
 		{name: "refuses, with the store missing", ends: noStore, store: unasked,
 			want: "Last backup: Dec 20. Offsite copy: Dec 20. The last backup failed: the backup store is missing."},
 		{name: "refuses, with the store another one", ends: wrongStore, store: unasked,
@@ -85,6 +89,9 @@ func TestTheJoinMessageAfterABackup(t *testing.T) {
 			m, last := messageOn(t, world, t.TempDir())
 			if c.noLast {
 				last = nil
+			}
+			if c.at != 0 {
+				m.At = december(c.at)
 			}
 			ctx := c.ctx
 			if ctx == nil {
@@ -135,24 +142,31 @@ func gameOn(t *testing.T, world string) *jointest.Game {
 const (
 	oldCopy = "Last backup: Dec 22. Offsite copy: Dec 18. The newest offsite copy is too old."
 	newCopy = "Last backup: Dec 22. Offsite copy: Dec 20."
+	// newCopyTooOld is newCopy once it is past its limit too.
+	newCopyTooOld = newCopy + " The newest offsite copy is too old."
 )
 
 func TestWhenPlayersSeeANewOffsiteCopy(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		held   bool
-		answer error // what a ping gets
+		answer error  // what a ping gets
+		at     int    // the day of December the message is written, when not the 22nd
+		wrote  string // what the pack then has
 		atJoin string
 		says   string
 		pings  int
 		asks   bool
 	}{
-		{name: "up", held: true, atJoin: newCopy,
+		{name: "up", held: true, wrote: newCopy, atJoin: newCopy,
 			says:  "The join message has the offsite copy's new date.",
 			pings: 1, asks: true},
-		{name: "down", atJoin: oldCopy,
+		{name: "up, with the new copy already too old", held: true, at: 24, wrote: newCopyTooOld, atJoin: newCopyTooOld,
+			says:  "The join message has the offsite copy's new date.",
+			pings: 1, asks: true},
+		{name: "down", wrote: newCopy, atJoin: oldCopy,
 			says: "The join message has the offsite copy's new date from the game's next start."},
-		{name: "holding its world, without an answer", held: true, answer: errors.New("no answer"), atJoin: oldCopy,
+		{name: "holding its world, without an answer", held: true, answer: errors.New("no answer"), wrote: newCopy, atJoin: oldCopy,
 			says:  "The game holds its world's lock but doesn't answer, so the join message has the offsite copy's new date from its next start.",
 			pings: 1},
 	} {
@@ -160,11 +174,14 @@ func TestWhenPlayersSeeANewOffsiteCopy(t *testing.T) {
 			world := t.TempDir()
 			m, _ := messageOn(t, world, t.TempDir())
 			game := gameOn(t, world)
+			if c.at != 0 {
+				m.At = december(c.at)
+			}
 			pings, asked := 0, false
 
 			says, err := m.AfterCopy(t.Context(), join.Game{
 				Held: func() (bool, error) {
-					wantJoined(t, jointest.Start(t, world), newCopy) // the pack has the date already
+					wantJoined(t, jointest.Start(t, world), c.wrote) // the pack has the date already
 					return c.held, nil
 				},
 				Ping: func(context.Context) error { pings++; return c.answer },
@@ -182,7 +199,7 @@ func TestWhenPlayersSeeANewOffsiteCopy(t *testing.T) {
 			}
 			wantJoined(t, game, c.atJoin)
 			game.Restart(t)
-			wantJoined(t, game, newCopy)
+			wantJoined(t, game, c.wrote)
 		})
 	}
 
