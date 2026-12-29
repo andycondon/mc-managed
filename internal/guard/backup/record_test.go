@@ -64,6 +64,9 @@ var jobs = map[string]func(*testing.T, func(*backuptest.World, *backuptest.Store
 	"undo":    puttingBack,
 }
 
+// errInUse is why a store's call failed that waited for its lock in vain.
+var errInUse = errors.New("the store was still in use")
+
 // missingStore is a store that isn't there.
 func missingStore(_ *backuptest.World, s *backuptest.Store) { s.StoreID = "" }
 
@@ -91,6 +94,14 @@ func TestHowEachJobEndedIsRecorded(t *testing.T) {
 			want:  wire.Run{Outcome: wire.OutcomeFailed, Failure: wire.FailureDamaged, Backup: backuptest.NewID},
 			says:  "the backup failed: ",
 			cause: backup.ErrDamaged,
+		},
+		"backup saves the world, and the store is in use after it": {
+			job: func(*testing.T) job {
+				return backingUp(func(_ *backuptest.World, s *backuptest.Store) { s.TrimErr = errInUse })
+			},
+			want:  wire.Run{Outcome: wire.OutcomeFailed, Failure: wire.FailureOther, Backup: backuptest.NewID},
+			says:  "what follows the backup failed: the world is saved, in backup " + backuptest.NewID + ", but ",
+			cause: errInUse,
 		},
 		"backup is stopped with its container": {
 			job: func(*testing.T) job {

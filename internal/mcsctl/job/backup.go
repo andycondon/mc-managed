@@ -30,6 +30,8 @@ func BackUp(ctx context.Context, h Host, hostName string, when func(time.Time) s
 		return "", fmt.Errorf("the backup on %s failed, and mcs-guard has no record of it, so it may not have run at all: Doco-CD's log says why, and `sudo docker compose -p doco-cd logs` there shows it", hostName)
 	case run.Outcome == wire.OutcomeRefused:
 		return "", fmt.Errorf("the backup on %s refused: %s", hostName, Why(run.Failure))
+	case run.Outcome != wire.OutcomeDone && run.Failure == wire.FailureOther && run.Backup != "":
+		return "", fmt.Errorf("the backup on %s saved the world, but cleaning up or checking the store after it failed: %s", hostName, Why(run.Failure))
 	case run.Outcome != wire.OutcomeDone:
 		return "", fmt.Errorf("the backup on %s failed: %s", hostName, Why(run.Failure))
 	}

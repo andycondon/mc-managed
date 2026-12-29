@@ -143,6 +143,8 @@ classDiagram
 3. It trims the store by `Retention`, keeping the protected backups. Lowering a count deletes the extra backups at the next trim; the commit that lowered it is the approval.
 4. It checks the store with `restic check`.
 
+When step 3 or 4 fails and no damage is found, the run is `failed`, and its warning says that the world was saved all the same. The next good run makes up for what was left. One cause is a job that was killed, whose lock stays in the store. A lock is cleared once it is over 30 minutes old, and not before, since it can't be told from that of a restic that is still running. Until then a backup can be made beside a killed backup's lock, but the store can't be trimmed or checked.
+
 Whatever the result, it then writes the [join message](#join-message).
 
 ## Restore
@@ -225,18 +227,18 @@ Warnings are worked out each time from the same facts, never stored:
 
 | Warning | When |
 |---|---|
-| `backup-failed` | the last backup, protect or undo refused or failed; the text names the failure. `not-asked` and `running` from a protect or undo only mean it ran too early, and don't count |
+| `backup-failed` | the last backup, protect or undo refused or failed; the text names the failure, and says so when the backup saved the world before it failed. `not-asked` and `running` from a protect or undo only mean it ran too early, and don't count |
 | `store-missing` | the host's store is missing, has the wrong ID, or can't be read |
 | `backup-old` | there is no backup, or the newest is too old |
 | `copy-old` | there is no offsite copy, or the newest is too old |
 
 ## Join message
 
-Players see one line when they join, such as `Last backup: Dec 22. Offsite copy: Dec 21.` It gives the date of the last good backup, the date of the newest offsite copy, and any warnings. This is the only notification there is. It gives dates, not ages, because an age goes stale while the game runs. What to do about a warning is for the owner, so `mcsctl status` says it and the join message doesn't.
+Players see one line when they join, such as `Last backup: Dec 22. Offsite copy: Dec 21.` It gives the date of the last backup that saved the world, the date of the newest offsite copy, and any warnings. This is the only notification there is. It gives dates, not ages, because an age goes stale while the game runs. What to do about a warning is for the owner, so `mcsctl status` says it and the join message doesn't.
 
 It is the `mcs:join` function in a small datapack in the world, which the game runs whenever a player joins. It is checked on Minecraft 1.21.11 and 26.4.1. On 1.21.4 it shows no dates or warnings. Two jobs keep it current:
 
-- `backup` writes the whole message while the game is stopped, and the game loads it at its next start. If the backup failed or refused, the old date stays and the message says so.
+- `backup` writes the whole message while the game is stopped, and the game loads it at its next start. If the backup refused, or failed before the world was saved or because the store is damaged, the old date stays. The message says of each failure.
 - `record-copy` updates the copy's date: in the datapack for the next start, and, if the game is `up`, in the running game through its console. The date sits in command storage, which is read each time, so nothing restarts or reloads. If the job can't run, the date catches up at the next backup. With no join message in the world yet, it leaves the date to the next backup.
 
 The message can't show a problem that keeps the game down, or a missing backup store, since the backup job can't start without one. `mcsctl status` shows both.

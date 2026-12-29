@@ -65,8 +65,12 @@ func warnings(f Facts, l Limits) []wire.Warning {
 	warn := func(id wire.WarningID, text string) { all = append(all, wire.Warning{ID: id, Text: text}) }
 	for _, kind := range []wire.RunKind{wire.RunBackup, wire.RunProtect, wire.RunUndo} {
 		run, ran := f.LastRun[kind]
+		failed := " failed: "
+		if kind == wire.RunBackup && backup.SavedWorld(run) {
+			failed = " saved the world, but cleaning up or checking the store after it failed: "
+		}
 		if ran && run.Outcome != wire.OutcomeDone && !tooEarly(kind, run.Failure) {
-			warn(wire.WarningBackupFailed, "the last "+string(kind)+" failed: "+why(run.Failure))
+			warn(wire.WarningBackupFailed, "the last "+string(kind)+failed+why(run.Failure))
 		}
 	}
 	// With no store to look in, nothing is known of the backups' age.

@@ -273,13 +273,9 @@ func (r Routine) Run(ctx context.Context) (Saved, error) {
 	defer unlock()
 	saved, err := r.Maker.Make(ctx)
 	if err == nil {
-		var all []wire.Snapshot
-		if all, err = r.Maker.Store.Snapshots(ctx); err == nil {
-			err = r.Maker.Store.Unprotect(ctx, protection.Lapsed(all, r.Retention.KeepReleases, r.Retention.ProtectFor, r.Today)...)
+		if err = r.cleanUp(ctx); err != nil && !errors.Is(err, ErrDamaged) {
+			err = fmt.Errorf("the world is saved, in backup %s, but the old backups weren't all cleaned up this time: %w", saved.ID, err)
 		}
-	}
-	if err == nil {
-		err = r.Maker.Store.Trim(ctx, r.Retention)
 	}
 	var refused *Problem
 	if errors.As(err, &refused) {
@@ -287,8 +283,24 @@ func (r Routine) Run(ctx context.Context) (Saved, error) {
 	}
 	// Damage can also be why the backup or the trim failed, so this comes after a
 	// failure too.
-	if checked := r.Maker.Store.Check(ctx); err == nil || errors.Is(checked, ErrDamaged) {
+	switch checked := r.Maker.Store.Check(ctx); {
+	case errors.Is(checked, ErrDamaged):
 		return saved, checked
+	case err == nil && checked != nil:
+		return saved, fmt.Errorf("the world is saved, in backup %s, but the store couldn't be checked: %w", saved.ID, checked)
 	}
 	return saved, err
+}
+
+// cleanUp ends the protection of the backups that have had their time, then trims the
+// store.
+func (r Routine) cleanUp(ctx context.Context) error {
+	all, err := r.Maker.Store.Snapshots(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.Maker.Store.Unprotect(ctx, protection.Lapsed(all, r.Retention.KeepReleases, r.Retention.ProtectFor, r.Today)...); err != nil {
+		return err
+	}
+	return r.Maker.Store.Trim(ctx, r.Retention)
 }

@@ -173,12 +173,30 @@ func TestADamagedStoreIsAFailureWhateverFailedFirst(t *testing.T) {
 	}
 }
 
-func TestAFailureInASoundStoreIsReportedAsItIs(t *testing.T) {
-	routine, _, store := night()
-	store.TrimErr = errors.New("restic forget: exit 1")
-	saved, err := routine.Run(t.Context())
-	if !errors.Is(err, store.TrimErr) || saved.ID != backuptest.NewID {
-		t.Errorf("got %+v, %v, want the backup, and why the trim failed", saved, err)
+func TestAFailureAfterTheWorldIsSavedSaysThatItIs(t *testing.T) {
+	inUse := errors.New("restic: the store was still in use")
+	for name, tt := range map[string]struct {
+		given func(*backuptest.Store)
+		says  string
+	}{
+		"the trim failed": {
+			func(s *backuptest.Store) { s.TrimErr = inUse },
+			"the world is saved, in backup " + backuptest.NewID + ", but the old backups weren't all cleaned up this time: restic: the store was still in use"},
+		"the trim failed, and the check too": {
+			func(s *backuptest.Store) { s.TrimErr, s.CheckErr = inUse, errors.New("restic check: exit 1") },
+			"the world is saved, in backup " + backuptest.NewID + ", but the old backups weren't all cleaned up this time: restic: the store was still in use"},
+		"only the check failed": {
+			func(s *backuptest.Store) { s.CheckErr = inUse },
+			"the world is saved, in backup " + backuptest.NewID + ", but the store couldn't be checked: restic: the store was still in use"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			routine, _, store := night()
+			tt.given(store)
+			saved, err := routine.Run(t.Context())
+			if !errors.Is(err, inUse) || err.Error() != tt.says || saved.ID != backuptest.NewID {
+				t.Errorf("got %+v, %v, want the backup, and %q", saved, err, tt.says)
+			}
+		})
 	}
 }
 

@@ -92,13 +92,14 @@ func TestWorld(t *testing.T, in func(t *testing.T, is World) backup.World) {
 
 // Store is a fake backup.Store, of a world that stays as it is.
 type Store struct {
-	StoreID string // "" when the store is missing
-	Newest  string // the ID of a backup that holds the world as it is now, or ""
-	Needs   int64  // what a backup would add to it
-	Damaged bool   // Check finds damage
-	IDErr   error  // what ID fails with, or nil
-	SaveErr error  // what Save fails with, or nil
-	TrimErr error  // what Trim fails with, or nil
+	StoreID  string // "" when the store is missing
+	Newest   string // the ID of a backup that holds the world as it is now, or ""
+	Needs    int64  // what a backup would add to it
+	Damaged  bool   // Check finds damage
+	CheckErr error  // why Check can't look, when it finds no damage
+	IDErr    error  // what ID fails with, or nil
+	SaveErr  error  // what Save fails with, or nil
+	TrimErr  error  // what Trim fails with, or nil
 
 	ProtectErr   error           // what Protect fails with, or nil
 	SnapshotsErr error           // what Snapshots fails with, or nil
@@ -216,7 +217,7 @@ func (s *Store) Check(context.Context) error {
 	if s.Damaged {
 		return backup.ErrDamaged
 	}
-	return nil
+	return s.CheckErr
 }
 
 // TestStore checks that a backup.Store keeps its contract. in returns the Store to

@@ -75,7 +75,7 @@ func TestAFailureSaysWhatResticSaidInOneLine(t *testing.T) {
 		answer run.Result
 		want   string
 	}{
-		"in use":        {failed(11, `{"message_type":"exit_error","code":11,"message":"unable to create lock"}`), "restic forget: the store was still in use after 5m, so run this again once the other job or copy is done"},
+		"in use":        {failed(11, `{"message_type":"exit_error","code":11,"message":"unable to create lock"}`), "restic forget: the store was still in use after 5m, so run this again once the other job or copy is done. When none is running, a job that was killed left its lock, and a run that starts 30 minutes after that clears it"},
 		"a stack trace": {failed(1, `{"message_type":"exit_error","code":1,"message":"Fatal: no\ngithub.com/restic/x.go:57"}`), "restic forget failed with exit code 1: Fatal: no"},
 		"plain text":    {failed(1, "it is broken\n\n"), "restic forget failed with exit code 1: it is broken"},
 		"nothing":       {failed(1, ""), "restic forget failed with exit code 1: it doesn't say why, so look the store over with `restic check`"},

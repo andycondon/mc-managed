@@ -299,7 +299,11 @@ var literal = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // unlock removes the locks that a killed restic left in the store, which would stop
 // every later run. It leaves a live one, such as an offsite copy's: restic removes only a
-// lock that is over 30 minutes old, or whose process has ended on this same host.
+// lock that is over 30 minutes old, or whose process has ended on this same host. Each
+// job's container is a host of its own to restic, so here a killed job's lock goes only
+// once it is that old. Until then nothing in it tells it from a live one, such as a
+// restore's by hand, and it is left: a backup can be made beside the lock of a killed
+// backup, but not a trim or a check.
 func (s Store) unlock(ctx context.Context) error {
 	got, err := s.restic(ctx, "", "unlock")
 	if err != nil {
@@ -363,7 +367,7 @@ func failure(doing string, got run.Result) error {
 	case resticcli.ExitNoStore:
 		return fmt.Errorf("%w: restic finds none in its folder. Look for it first, such as on a disk that isn't mounted, and never make a new one in its place", backup.ErrNoStore)
 	case resticcli.ExitInUse:
-		return fmt.Errorf("restic %s: the store was still in use after %s, so run this again once the other job or copy is done", doing, lockWait)
+		return fmt.Errorf("restic %s: the store was still in use after %s, so run this again once the other job or copy is done. When none is running, a job that was killed left its lock, and a run that starts 30 minutes after that clears it", doing, lockWait)
 	case exitSkipped:
 		return fmt.Errorf("restic %s couldn't read all of the world, which user 1000 has to be able to read: %s", doing, unread(got.Stderr))
 	}

@@ -38,6 +38,13 @@ func (a Attempt) Record(runs Runs, saved Saved, err error) (wire.Run, error) {
 	return run, err
 }
 
+// SavedWorld says whether run, of the backup job, saved the world, though what the job
+// does for the store after that may have failed. A backup in a store that was found
+// damaged isn't counted on.
+func SavedWorld(run wire.Run) bool {
+	return run.Outcome == wire.OutcomeDone || run.Failure == wire.FailureOther && run.Backup != ""
+}
+
 // Failed is what the job fails with, or nil when err is nil: a refusal when run was
 // refused, and a failure otherwise. It is apart from Record because the backup job
 // writes the join message between them, and a failure to do that is joined to err.
@@ -48,6 +55,9 @@ func (a Attempt) Failed(run wire.Run, err error) error {
 	job := string(a.Kind)
 	if a.Kind == wire.RunBackup {
 		job = "the backup"
+		if run.Outcome == wire.OutcomeFailed && SavedWorld(run) {
+			job = "what follows the backup"
+		}
 	}
 	if run.Outcome == wire.OutcomeRefused {
 		return fmt.Errorf("%s refused: %w", job, err)

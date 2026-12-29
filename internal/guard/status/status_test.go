@@ -98,6 +98,21 @@ func TestWarnings(t *testing.T) {
 		"a job failed for a reason with no name": {
 			ended(wire.RunBackup, wire.OutcomeFailed, wire.FailureOther),
 			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last backup failed: its log says why"}}},
+		"the last backup saved the world, and what follows it failed": {
+			func(f *Facts) {
+				f.LastRun[wire.RunBackup] = wire.Run{At: noon, Outcome: wire.OutcomeFailed, Failure: wire.FailureOther, Backup: "2e3d"}
+			},
+			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last backup saved the world, but cleaning up or checking the store after it failed: its log says why"}}},
+		"the last backup saved the world in a store that is damaged": {
+			func(f *Facts) {
+				f.LastRun[wire.RunBackup] = wire.Run{At: noon, Outcome: wire.OutcomeFailed, Failure: wire.FailureDamaged, Backup: "2e3d"}
+			},
+			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last backup failed: the backup store is damaged"}}},
+		"the last protect made a backup and couldn't protect it": {
+			func(f *Facts) {
+				f.LastRun[wire.RunProtect] = wire.Run{At: noon, Outcome: wire.OutcomeFailed, Failure: wire.FailureOther, Backup: "2e3d"}
+			},
+			[]wire.Warning{{ID: wire.WarningBackupFailed, Text: "the last protect failed: its log says why"}}},
 		"a failed backup, protect and undo are warned of in that order": {
 			func(f *Facts) {
 				ended(wire.RunUndo, wire.OutcomeFailed, wire.FailureUndoFailed)(f)

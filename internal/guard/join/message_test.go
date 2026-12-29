@@ -57,6 +57,7 @@ func TestTheJoinMessageAfterABackup(t *testing.T) {
 		store  backuptest.Store
 		noLast bool
 		adds   bool // the backup adds one to the store
+		none   bool // it ends before the world is saved
 		at     int  // the day of December the message is written, when not the 22nd
 		want   string
 	}{
@@ -77,9 +78,12 @@ func TestTheJoinMessageAfterABackup(t *testing.T) {
 		{name: "is refused for too little room, and the store can't be read", ends: noRoom,
 			store: backuptest.Store{StoreID: storeID, SnapshotsErr: errors.New("unreadable")},
 			want:  "Last backup: Dec 20. Offsite copy: Dec 20. The last backup failed: there isn't enough free disk. The backup store can't be read."},
-		{name: "is stopped with its container", ctx: stopped, ends: context.Canceled,
+		{name: "is stopped with its container before the world is saved", ctx: stopped, ends: context.Canceled, none: true,
 			store: backuptest.Store{StoreID: storeID, IDErr: context.Canceled},
 			want:  "Last backup: Dec 20. Offsite copy: Dec 20. The last backup failed: its log says why."},
+		{name: "saves the world, and the store can't be trimmed", ends: errors.New("in use"), adds: true,
+			store: backuptest.Store{StoreID: storeID, Backups: []wire.Snapshot{{ID: "tonight", Time: december(22)}}},
+			want:  "Last backup: Dec 22. Offsite copy: Dec 20. The last backup saved the world, but cleaning up or checking the store after it failed: its log says why."},
 		{name: "fails when the last runs couldn't be read", ends: backup.ErrDamaged, noLast: true,
 			store: backuptest.Store{StoreID: storeID, Backups: earlier},
 			want:  "Last backup: not known. Offsite copy: Dec 20. The last backup failed: the backup store is damaged."},
@@ -97,7 +101,11 @@ func TestTheJoinMessageAfterABackup(t *testing.T) {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			run := backup.Ended(december(22), backup.Saved{ID: "tonight", New: c.adds}, c.ends)
+			saved := backup.Saved{ID: "tonight", New: c.adds}
+			if c.none {
+				saved = backup.Saved{}
+			}
+			run := backup.Ended(december(22), saved, c.ends)
 
 			if err := m.AfterBackup(ctx, run, last, &c.store, storeID); err != nil {
 				t.Fatal(err)

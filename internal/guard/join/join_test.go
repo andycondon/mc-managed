@@ -96,6 +96,9 @@ func TestTheLastGoodBackupIsThisOneOrTheOneBefore(t *testing.T) {
 	}{
 		{"both are good", ended(22, wire.OutcomeDone), ended(21, wire.OutcomeDone), december(22)},
 		{"this one failed", ended(22, wire.OutcomeFailed), ended(21, wire.OutcomeDone), december(21)},
+		{"this one saved the world, and what follows it failed", wire.Run{At: december(22), Outcome: wire.OutcomeFailed, Failure: wire.FailureOther, Backup: "tonight"}, ended(21, wire.OutcomeDone), december(22)},
+		{"the one before did", ended(22, wire.OutcomeFailed), wire.Run{At: december(21), Outcome: wire.OutcomeFailed, Failure: wire.FailureOther, Backup: "earlier"}, december(21)},
+		{"this one found damage", wire.Run{At: december(22), Outcome: wire.OutcomeFailed, Failure: wire.FailureDamaged, Backup: "tonight"}, ended(21, wire.OutcomeDone), december(21)},
 		{"this one refused", ended(22, wire.OutcomeRefused), ended(21, wire.OutcomeDone), december(21)},
 		{"neither is good", ended(22, wire.OutcomeFailed), ended(21, wire.OutcomeRefused), time.Time{}},
 		{"this one failed and is the first", ended(22, wire.OutcomeFailed), wire.Run{}, time.Time{}},

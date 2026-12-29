@@ -66,6 +66,14 @@ func TestHowABackupEnded(t *testing.T) {
 			run: record(wire.OutcomeFailed, wire.FailureDamaged, ""),
 			why: []string{"failed: " + job.Why(wire.FailureDamaged)},
 		},
+		"failed, after it saved the world": {
+			run: record(wire.OutcomeFailed, wire.FailureOther, "new"),
+			why: []string{"saved the world, but cleaning up or checking the store after it failed: " + job.Why(wire.FailureOther)},
+		},
+		"failed, with the store damaged after it saved the world": {
+			run: record(wire.OutcomeFailed, wire.FailureDamaged, "new"),
+			why: []string{"the backup on Block Party failed: " + job.Why(wire.FailureDamaged)},
+		},
 		"succeeded, done with a backup that isn't listed": {succeeded: true, run: done("gone"), why: noSuchBackup},
 		"succeeded, done with no backup named":            {succeeded: true, run: done(""), why: noSuchBackup},
 		"failed, done with a backup that isn't listed":    {run: done("gone"), why: noSuchBackup},
