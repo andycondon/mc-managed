@@ -30,6 +30,9 @@ func TestOnlySentencesNameASettingOfTheComposeFile(t *testing.T) {
 		"      MCS_UNDO_ID: \"\"\n      MCS_UNDO_TO: \"\"": true,
 		"Set MCS_STORE_ID back, and run it again":          false,
 		"MCS_RELEASES is another word":                     false,
+		"services:\n  minecraft:\n    environment:\n      MCS_RELEASE: old\n    deploy:\n      replicas: 0\n":        true,
+		"services:\n  minecraft:\n    environment:\n      - EULA=TRUE\n      - MCS_RELEASE=old\n      - TYPE=FABRIC": true,
+		"Put the right store back, and change MCS_STORE_ID only if you mean to change stores: see ":                  false,
 	} {
 		if got := namesASettingBare(names, literal); got != want {
 			t.Errorf("namesASettingBare(%q) = %v, want %v", literal, got, want)
@@ -105,11 +108,18 @@ func settingNames(t *testing.T) *regexp.Regexp {
 	return regexp.MustCompile(`\b(` + strings.Join(quoted, "|") + `)\b`)
 }
 
-// namesASettingBare says whether literal names a setting without being a sentence,
-// or part of one: that takes at least three other words.
+// namesASettingBare says whether literal names a setting other than in a
+// sentence. It refuses a literal with a line that sets one as a compose file does,
+// with the name first on the line, after any indent and list dash, quoted or not,
+// and then a colon or an equals sign: a piece of the file has enough keys to pass
+// for a sentence. It also refuses a name with fewer than three other words.
 func namesASettingBare(names *regexp.Regexp, literal string) bool {
 	if !names.MatchString(literal) {
 		return false
+	}
+	sets := regexp.MustCompile(`(?m)^\s*(-\s+)?["']?` + names.String() + `["']?\s*[:=]`)
+	if sets.MatchString(literal) {
+		return true
 	}
 	words := 0
 	for _, word := range strings.Fields(names.ReplaceAllString(literal, " ")) {
