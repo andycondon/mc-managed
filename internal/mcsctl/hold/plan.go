@@ -14,13 +14,18 @@ import (
 // a report can say that there is no world, so no report at all isn't one without a
 // world.
 func ReleaseWork(command Command, next, current release.Release, history []release.Release, last report.Report) Work {
-	first := current.ID == ""
+	before := WorldDue
+	switch {
+	case current.ID == "":
+		before = WorldNotDue
+	case last.Guard != nil && last.Guard.World.Version == nil:
+		before = WorldNotSeen
+	}
 	return Work{
 		Ask:     Ask{Job: wire.RunProtect, For: next.ID, Minecraft: next.Minecraft, AcceptCutStop: command.AcceptCutStop},
 		Command: command.String(),
 		Pin:     &next,
-		First:   first,
-		NoWorld: !first && last.Guard != nil && last.Guard.World.Version == nil,
+		World:   before,
 		Back:    editTakenBack(current, history),
 	}
 }

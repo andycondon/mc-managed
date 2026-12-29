@@ -206,9 +206,9 @@ func TestStoppingWhileTheGameStartsHoldsNothing(t *testing.T) {
 // Its report still says that no world can be read, and the game would make a new one.
 func TestAReleaseThatIsRunAgainWithoutAWorldNeverLiftsTheHold(t *testing.T) {
 	unseen := releasing
-	unseen.NoWorld = true
+	unseen.World = hold.WorldNotSeen
 	first := releasing
-	first.First = true
+	first.World = hold.WorldNotDue
 	noStore := refused(wire.RunProtect, "new", wire.FailureNoStore)
 	early := refused(wire.RunProtect, "", wire.FailureNotAsked)
 	notStarted := jobtest.Host{Err: errors.New("no such job")}
