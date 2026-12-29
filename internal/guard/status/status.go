@@ -1,5 +1,6 @@
 // Package status works out mcs-guard's report: how the game, the world and the backups
-// are, and what needs attention. It reads nothing itself, and is given what was read.
+// are, and what needs attention. Job reads the facts, through what it is given, and leaves
+// the report in the exchange folder.
 package status
 
 import (

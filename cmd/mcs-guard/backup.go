@@ -70,7 +70,7 @@ func tell(ctx context.Context, out outside, s settings.Settings, last map[wire.R
 	case run.Failure == wire.FailureNoStore || run.Failure == wire.FailureWrongStore: //nolint:forbidigo // until what the join message is made from, and what becomes of it, moves to the domain
 		facts.StoreErr = status.ErrStoreNotAsked // why the run failed says it already
 	default:
-		facts.Snapshots, facts.StoreErr = snapshots(ctx, out, out.store, s.StoreID)
+		facts.Snapshots, facts.StoreErr = status.Backups(ctx, restic.Store{Runner: out.runner, Folder: out.store}, s.StoreID)
 		if facts.StoreErr != nil && ctx.Err() != nil {
 			facts.StoreErr = status.ErrStoreNotAsked // the job is being stopped, which is no fault of the store
 		}
