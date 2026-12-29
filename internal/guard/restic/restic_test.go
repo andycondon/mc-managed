@@ -209,6 +209,36 @@ func TestAFailedRestoreSaysWhichFileFailed(t *testing.T) {
 	}
 }
 
+func TestSaveKeepsAWholeBackupAndSaysThatItIsNew(t *testing.T) {
+	runner := &answers{left: []run.Result{
+		{}, // unlock
+		{Stdout: []byte(`{"message_type":"summary","snapshot_id":"1f0c"}`)},
+	}}
+	saved, err := restic.Store{Runner: runner}.Save(t.Context(), backup.Backup{Folder: "/data/world"})
+	if err != nil || saved != (backup.Saved{ID: "1f0c", New: true}) {
+		t.Errorf("got %+v, %v, want the new backup 1f0c", saved, err)
+	}
+	if len(runner.ran) != 2 {
+		t.Errorf("got the calls %+v, want none after the backup", runner.ran)
+	}
+}
+
+func TestCheckPassesOnlyAStoreThatResticCouldCheck(t *testing.T) {
+	check := func(left ...run.Result) error {
+		return restic.Store{Runner: &answers{left: left}}.Check(t.Context())
+	}
+	if err := check(run.Result{}); err != nil {
+		t.Errorf("a sound store: got %v", err)
+	}
+	if err := check(failed(1, `{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)); !errors.Is(err, backup.ErrDamaged) {
+		t.Errorf("got %v, want a damaged store", err)
+	}
+	// With no answer left, the runner can't run restic at all.
+	if err := check(); err == nil || err.Error() != "no answer left" {
+		t.Errorf("got %v, want the runner's error", err)
+	}
+}
+
 // tagged is what restic tag prints when it changed one backup for each new ID.
 func tagged(ids ...string) run.Result {
 	var out strings.Builder

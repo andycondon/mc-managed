@@ -63,6 +63,15 @@ func TestLastStopReadsTheGamesOwnLines(t *testing.T) {
 	}
 }
 
+func TestVersionIsReadPastEveryOtherKindOfValue(t *testing.T) {
+	version := wire.GameVersion{Name: "26.3", DataVersion: 5000}
+	w := world.World{Data: t.TempDir(), Name: "world"}
+	worldtest.Write(t, worldtest.LevelDat(t, version), w.Folder(), "level.dat")
+	if got, err := w.Version(); err != nil || got != version {
+		t.Errorf("got %+v, %v, want %+v", got, err, version)
+	}
+}
+
 func TestVersionSaysWhyItCannotBeRead(t *testing.T) {
 	good := worldtest.LevelDat(t, wire.GameVersion{Name: "26.3", DataVersion: 5000})
 	for name, tt := range map[string]struct{ level, want string }{
