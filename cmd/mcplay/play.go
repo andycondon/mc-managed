@@ -12,8 +12,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/cli"
 	"github.com/andycondon/mc-managed/internal/mcplay/config"
 	"github.com/andycondon/mc-managed/internal/mcplay/instance"
-	"github.com/andycondon/mc-managed/internal/mcplay/prism"
-	"github.com/andycondon/mc-managed/internal/pack"
+	"github.com/andycondon/mc-managed/internal/mcplay/launch"
 	"github.com/andycondon/mc-managed/internal/packfiles"
 )
 
@@ -70,14 +69,14 @@ func playCommand(out outside) *cli.Command {
 						return err
 					}
 				}
-				if file != "" {
-					return playTry(ctx, env, out, c, name, file)
-				}
-				running, err := out.ask(ctx, c.GameAddress)
+				starter, err := starterOf(env, out, c, places)
 				if err != nil {
-					return startAsLeft(ctx, env, out, c, name, err)
+					return err
 				}
-				return playInLine(ctx, env, out, c, places, name, running)
+				if file != "" {
+					return starter.Try(ctx, name, file)
+				}
+				return starter.Play(ctx, name)
 			}
 		},
 	}
@@ -111,185 +110,21 @@ func askAddress(env *cli.Env, answers io.Reader, path string, values config.Valu
 	}
 }
 
-// playInLine brings the game of the pack called name in line with what the
-// server runs, then starts it and has it join.
-func playInLine(ctx context.Context, env *cli.Env, out outside, c config.Config, at places, name string, running pack.Running) error {
-	set, err := addedSet(env.Stdout, packfiles.Folder(at.Packs), name, running.Minecraft)
-	if err != nil {
-		return err
-	}
-	updater, err := updaterOf(env, out, c)
-	if err != nil {
-		return err
-	}
-	want, err := wantOnServer(ctx, env, out, updater, name, set, running)
-	if err != nil {
-		return err
-	}
-	inst, err := updater.Update(ctx, name, want)
-	if err != nil {
-		return err
-	}
-	printGame(env.Stdout, name, want)
-	if err := startGame(ctx, env, updater.Prism, inst, c.GameAddress); err != nil {
-		return err
-	}
-	printJoining(env.Stdout, name)
-	return nil
-}
-
-// wantOnServer is what the game of the pack called name has of set, for a server
-// on the set's Minecraft version that says it runs running.
-func wantOnServer(ctx context.Context, env *cli.Env, out outside, updater instance.Updater, name string, set pack.Set, running pack.Running) (pack.Want, error) {
-	if !running.GivesVersions() {
-		env.Warnf("%s", withoutVersions(running.Why))
-		return set.WantAsPicked(), nil
-	}
-	installed, err := updater.Installed(name)
-	if err != nil {
-		return pack.Want{}, err
-	}
-	return set.Follow(ctx, running, installed, out.modrinth)
-}
-
-// withoutVersions is the warning for a server that gives no versions because of why. It
-// says what can help when the versions turn out not to fit.
-func withoutVersions(why pack.NoVersions) string {
-	const instead = ", so this uses the ones the set was picked against. If the game can't join, "
-	switch why {
-	case pack.VersionsInOtherForm:
-		return "the server gives its versions in a form this mcplay doesn't know" + instead + "run `mcplay update` and launch again"
-	case pack.VersionsDamaged:
-		return "the versions in the server's description can't be read" + instead + "tell the server's owner, whose next `mcsctl release` writes them again"
-	}
-	return "the server doesn't say which versions of Fabric and its mods it runs" + instead + "tell the server's owner, whose next `mcsctl release` adds them to its description"
-}
-
-// startAsLeft starts the game of the pack called name as the last start left it,
-// for a server that gave no answer because of silent. It fails when the pack was
-// never started here. The game is still given the address, since the server may
-// be back by the time it has started.
-func startAsLeft(ctx context.Context, env *cli.Env, out outside, c config.Config, name string, silent error) error {
-	updater, err := updaterOf(env, out, c)
-	if err != nil {
-		return err
-	}
-	inst, launched, err := updater.AsLeft(ctx, name)
-	if err != nil {
-		return err
-	}
-	if !launched {
-		return fmt.Errorf("the server doesn't answer, and %s was never launched here: launch it once while the server answers: %w", name, silent)
-	}
-	env.Warnf("the server doesn't answer, so the game starts as the last launch left it: %v", silent)
-	if err := startGame(ctx, env, updater.Prism, inst, c.GameAddress); err != nil {
-		return err
-	}
-	fmt.Fprintf(env.Stdout, "The game of %s has started.\n", name)
-	return nil
-}
-
-// playTry starts the pack's try instance with the set in file.
-func playTry(ctx context.Context, env *cli.Env, out outside, c config.Config, name, file string) error {
-	set, err := packfiles.Read(name, file)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(env.Stdout, "Trying the set of %s for Minecraft %s, from %s.\n", name, set.Minecraft, file)
-	printLeftOut(env.Stdout, set)
-	running, silent := out.ask(ctx, c.GameAddress)
-	updater, err := updaterOf(env, out, c)
-	if err != nil {
-		return err
-	}
-	joins := silent == nil && running.Minecraft == set.Minecraft
-	var want pack.Want
-	switch {
-	case joins:
-		if want, err = wantOnServer(ctx, env, out, updater, name, set, running); err != nil {
-			return err
-		}
-	case silent != nil:
-		env.Warnf("the server doesn't answer, so this uses the versions that are the set's own: %v", silent)
-		want = set.WantAsPicked()
-	default:
-		want = set.WantAsPicked()
-	}
-	inst, err := updater.Try(ctx, name, want)
-	if err != nil {
-		return err
-	}
-	printGame(env.Stdout, name, want)
-	address := c.GameAddress
-	if !joins {
-		address = ""
-	}
-	if err := startGame(ctx, env, updater.Prism, inst, address); err != nil {
-		return err
-	}
-	switch {
-	case joins:
-		printJoining(env.Stdout, name)
-	case silent != nil:
-		fmt.Fprintf(env.Stdout, "The game of %s has started.\n", name)
-	default:
-		fmt.Fprintf(env.Stdout, "The game of %s has started. It doesn't join the server, which runs Minecraft %s, and the set is for Minecraft %s: try the set in a single-player world.\n",
-			name, running.Minecraft, set.Minecraft)
-	}
-	return nil
-}
-
-// updaterOf is what changes and reads the instances in this Mac's Prism Launcher.
-func updaterOf(env *cli.Env, out outside, c config.Config) (instance.Updater, error) {
+// starterOf is what starts the games of this Mac's packs, and tells the player
+// of it on env.
+func starterOf(env *cli.Env, out outside, c config.Config, at places) (launch.Starter, error) {
 	launcher, err := out.prism()
 	if err != nil {
-		return instance.Updater{}, err
+		return launch.Starter{}, err
 	}
-	return instance.Updater{Prism: launcher, Modrinth: out.modrinth, Tell: env.Notef, Pause: prismPause, Memory: c.GameMemory}, nil
-}
-
-// printGame says which versions the instance of the pack called name has.
-func printGame(w io.Writer, name string, want pack.Want) {
-	fmt.Fprintf(w, "The game of %s in Prism Launcher has Minecraft %s and Fabric %s.\n", name, want.Minecraft, want.FabricLoader)
-}
-
-// startGame has Prism Launcher start inst's game, and join the server at address
-// unless it is empty.
-func startGame(ctx context.Context, env *cli.Env, launcher prism.Launcher, inst prism.Instance, address string) error {
-	env.Notef("Prism Launcher is starting the game. The first start can take some minutes, since Prism downloads the game then")
-	return launcher.Start(ctx, inst, address)
-}
-
-func printJoining(w io.Writer, name string) {
-	fmt.Fprintf(w, "The game of %s has started, and is joining the server.\n", name)
-}
-
-// addedSet is the set of the pack called name that was added on this Mac for the
-// server's Minecraft version. It says which set that is.
-func addedSet(w io.Writer, added packfiles.Folder, name, minecraft string) (pack.Set, error) {
-	packs, err := added.Packs()
-	if err != nil {
-		return pack.Set{}, err
-	}
-	if err := packs.Check(name, minecraft); err != nil {
-		return pack.Set{}, err
-	}
-	set, err := added.Set(name, minecraft)
-	if err != nil {
-		return pack.Set{}, err
-	}
-	fmt.Fprintf(w, "Using the set of %s for Minecraft %s.\n", name, set.Minecraft)
-	printLeftOut(w, set)
-	return set, nil
-}
-
-// printLeftOut says what the set leaves out.
-func printLeftOut(w io.Writer, set pack.Set) {
-	if len(set.LeftOut) == 0 {
-		return
-	}
-	fmt.Fprintln(w, "It leaves out:")
-	for _, out := range set.LeftOut {
-		fmt.Fprintf(w, "  - %s: %s\n", out.Project, out.Why)
-	}
+	return launch.Starter{
+		Packs:   packfiles.Folder(at.Packs),
+		Games:   instance.Updater{Prism: launcher, Modrinth: out.modrinth, Tell: env.Notef, Pause: prismPause, Memory: c.GameMemory},
+		Address: c.GameAddress,
+		Ask:     out.ask,
+		// A line that can't be written stops nothing.
+		Say:  func(line string) { _, _ = fmt.Fprintln(env.Stdout, line) },
+		Note: func(text string) { env.Notef("%s", text) },
+		Warn: func(text string) { env.Warnf("%s", text) },
+	}, nil
 }
