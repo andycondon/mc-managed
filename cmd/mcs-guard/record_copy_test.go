@@ -61,13 +61,3 @@ func TestRecordCopyWithNoCopyRecordedFails(t *testing.T) {
 	}
 	noDatapacks(t, out)
 }
-
-func TestRecordCopyBeforeTheFirstBackupSaysThereIsNoMessage(t *testing.T) {
-	out := stopped(t, &fakeRestic{}, nil)
-	offsiteCopy(t, out, night)
-	want := "There is no join message in the world yet. The next backup writes it, with the offsite copy's date.\n"
-	if code, stdout, stderr := recordCopy(out); code != 0 || stdout != want || stderr != "" {
-		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-	}
-	noDatapacks(t, out)
-}

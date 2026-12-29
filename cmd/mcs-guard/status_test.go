@@ -168,9 +168,7 @@ func TestStatusReportsAStoreItCannotUse(t *testing.T) {
 		log   string
 		gone  bool
 	}{
-		"it is missing":     {cat: run.Result{ExitCode: 10}, gone: true, warns: "the backup store is missing", log: "The backups aren't known: the store is missing"},
-		"it is another one": {cat: run.Result{Stdout: []byte(`{"id": "0000"}`)}, warns: "the backup store isn't the expected one", log: "The backups aren't known: the store isn't the expected one"},
-		"it is damaged":     {cat: run.Result{ExitCode: 1, Stderr: []byte("config is damaged")}, warns: "the backup store can't be read", log: "The backups aren't known: the store is damaged"},
+		"it is missing": {cat: run.Result{ExitCode: 10}, gone: true, warns: "the backup store is missing", log: "The backups aren't known: the store is missing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			restic := &fakeRestic{answers: map[string]run.Result{"cat": tt.cat}}

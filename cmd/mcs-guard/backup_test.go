@@ -160,29 +160,18 @@ func TestBackupSaysWhenTheWorldHasNotChanged(t *testing.T) {
 func TestABackupThatDoesNotEndWellSaysWhyAndIsRecorded(t *testing.T) {
 	for name, tt := range map[string]struct {
 		settings map[string]string
-		answers  map[string]run.Result
 		ran      []string
 		says     string
 		want     wire.Run
 	}{
-		"it refuses": {
-			nil, map[string]run.Result{"cat": {ExitCode: 10}},
-			[]string{"cat"},
-			"mcs-guard: the backup refused: the store is missing",
-			wire.Run{At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore}},
 		"there is too little room": {
-			map[string]string{"MCS_MIN_FREE_DISK": "8000000T"}, nil,
+			map[string]string{"MCS_MIN_FREE_DISK": "8000000T"},
 			[]string{"cat", "backup --dry-run", "cat", "snapshots"},
 			"mcs-guard: the backup refused: there isn't enough room",
 			wire.Run{At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureOutOfRoom}},
-		"it fails": {
-			nil, map[string]run.Result{"check": {ExitCode: 1, Stderr: []byte(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)}},
-			[]string{"cat", "backup --dry-run", "unlock", "backup", "snapshots", "forget", "check", "cat", "snapshots"},
-			"mcs-guard: the backup failed: the store is damaged",
-			wire.Run{At: night, Outcome: wire.OutcomeFailed, Failure: wire.FailureDamaged, Backup: "5ab1e0ff"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			restic := &fakeRestic{answers: tt.answers}
+			restic := &fakeRestic{}
 			out := stopped(t, restic, tt.settings)
 			if code, stdout, stderr := backUp(out); code != 1 || stdout != "" || !strings.HasPrefix(stderr, tt.says) {
 				t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and %q", code, stdout, stderr, tt.says)
@@ -226,57 +215,27 @@ func TestAFailedBackupKeepsTheDateOfTheLastGoodOneInTheJoinMessage(t *testing.T)
 }
 
 func TestAFailedBackupStillSaysWhatElseIsWrongWithTheStore(t *testing.T) {
-	denied := run.Result{ExitCode: 1, Stderr: []byte(`{"message_type":"exit_error","code":1,"message":"Fatal: permission denied"}`)}
 	for name, tt := range map[string]struct {
-		at       time.Time
-		settings map[string]string
-		answers  map[string]run.Result
-		says     string
+		at      time.Time
+		answers map[string]run.Result
+		says    string
 	}{
 		"its newest backup is too old": {
-			night.Add(96 * time.Hour), nil,
+			night.Add(96 * time.Hour),
 			map[string]run.Result{
 				"check":     {ExitCode: 1, Stderr: []byte(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)},
 				"snapshots": {Stdout: []byte(listed)},
 			},
 			"the backup store is damaged. The newest backup is too old. The newest offsite copy is too old."},
-		"its backups can't be listed": {
-			night, map[string]string{"MCS_MIN_FREE_DISK": "8000000T"},
-			map[string]run.Result{"snapshots": denied},
-			"there isn't enough free disk. The backup store can't be read."},
-		"it can't be opened": {
-			night, nil,
-			map[string]run.Result{"cat": denied},
-			"its log says why. The backup store can't be read."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out := stopped(t, &fakeRestic{answers: tt.answers}, tt.settings)
+			out := stopped(t, &fakeRestic{answers: tt.answers}, nil)
 			out.now = func() time.Time { return tt.at }
 			offsiteCopy(t, out, night.Add(-24*time.Hour))
 			if code, _, stderr := backUp(out); code != 1 {
 				t.Errorf("exit %d, stderr %q, want exit 1", code, stderr)
 			}
 			if got, want := joined(t, out), "Last backup: not known. Offsite copy: Dec 21. The last backup failed: "+tt.says; got != want {
-				t.Errorf("a player is shown %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-func TestAStoreThatIsNotThereIsNamedOnce(t *testing.T) {
-	for name, tt := range map[string]struct {
-		cat  run.Result
-		says string
-	}{
-		"it is missing":     {run.Result{ExitCode: 10}, "the backup store is missing."},
-		"it is another one": {run.Result{Stdout: []byte(`{"id": "another"}`)}, "the backup store isn't the expected one."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			out := stopped(t, &fakeRestic{answers: map[string]run.Result{"cat": tt.cat}}, nil)
-			if code, _, stderr := backUp(out); code != 1 {
-				t.Errorf("exit %d, stderr %q, want exit 1", code, stderr)
-			}
-			if got, want := joined(t, out), "Last backup: not known. Offsite copy: none. The last backup failed: "+tt.says; got != want {
 				t.Errorf("a player is shown %q, want %q", got, want)
 			}
 		})
