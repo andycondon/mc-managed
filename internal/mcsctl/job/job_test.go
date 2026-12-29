@@ -42,7 +42,7 @@ func TestOnlyARecordOfThisRunCounts(t *testing.T) {
 	}
 }
 
-func TestWhySaysWhatAReleaseOrUndoCanRunInto(t *testing.T) {
+func TestWhySaysWhatWentWrongAndWhatToDo(t *testing.T) {
 	for failure, want := range map[wire.Failure]string{
 		wire.FailureNotAsked:      "nothing was asked of it",
 		wire.FailureUnknown:       "it can't tell which Minecraft saved the world",
@@ -50,6 +50,9 @@ func TestWhySaysWhatAReleaseOrUndoCanRunInto(t *testing.T) {
 		wire.FailureNewer:         "a newer Minecraft saved the world",
 		wire.FailureNothingToUndo: "the release to go back to has no protected backup",
 		wire.FailureUndoFailed:    "the job's log there says why",
+		wire.FailureWrongStore:    "the backup store isn't the expected one",
+		wire.FailureRunning:       "the game was still running",
+		wire.FailureDamaged:       "the backup store is damaged",
 	} {
 		if got := job.Why(failure); got != want+". "+job.Advice(failure) {
 			t.Errorf("%s: got %q, want %q and the advice", failure, got, want)

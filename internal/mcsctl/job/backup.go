@@ -11,8 +11,9 @@ import (
 )
 
 // BackUp has h run the backup job, and says when the backup was made. It returns
-// an error when the host's records don't show one, whatever the job says.
-// hostName is what messages call the host, and when gives a time as they show it.
+// an error when the host's records don't show one, whatever the job says, and also
+// when they show one but the job failed, as the game may then not be running again.
+// So an error doesn't always mean there is no backup. hostName is what messages call the host, and when gives a time as they show it.
 func BackUp(ctx context.Context, h Host, hostName string, when func(time.Time) string) (string, error) {
 	ended, err := h.RunJob(ctx, wire.RunBackup)
 	switch {
