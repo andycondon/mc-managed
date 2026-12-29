@@ -3,8 +3,9 @@
 //
 // The store is a folder with no password. Nothing here makes one.
 //
-// The slow tests prove it on real restic. The fast ones answer for restic only where a
-// test can't easily bring the real one to it: a wait for the lock, and odd messages.
+// The slow tests prove the package on real restic. The fast tests run over a faked
+// runner and prove how an answer or a failure of restic is read, the wait for the lock,
+// and odd messages.
 package restic
 
 import (
