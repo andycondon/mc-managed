@@ -1,14 +1,18 @@
 package hold_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold/holdtest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release/releasetest"
+	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/pack"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -21,6 +25,28 @@ func versionNoID() release.Release {
 	r := nowMade
 	r.ID = ""
 	return r
+}
+
+// planned is the plan of releaseCmd, for a server that pins current.
+func planned(t *testing.T, current release.Release, held bool) hold.ReleasePlan {
+	t.Helper()
+	plan, err := hold.ReleaseFacts{
+		Command: releaseCmd, Current: current, Report: report.Report{Held: held}, AllowedLicences: []string{"MIT", "Apache-2.0"},
+	}.Plan(t.Context(), releasetest.Known(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+// noVersion is a release.Catalog that gives err when it is asked for a Minecraft release.
+type noVersion struct {
+	release.Catalog
+	err error
+}
+
+func (c noVersion) Game(context.Context, string) (wire.GameVersion, int, error) {
+	return wire.GameVersion{}, 0, c.err
 }
 
 // onlyAdvises checks that said has want, and none of the others.
@@ -55,7 +81,9 @@ func TestAReleaseThatCannotBeWorkedOut(t *testing.T) {
 		"a server before its first release, is free": {noRelease, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := hold.ReleaseNotPlanned(why, tt.current, tt.held)
+			_, got := hold.ReleaseFacts{
+				Command: releaseCmd, Current: tt.current, Report: report.Report{Held: tt.held},
+			}.Plan(t.Context(), noVersion{err: why}, time.Now())
 			if !errors.Is(got, why) {
 				t.Fatalf("got %v, want the reason in it", got)
 			}
@@ -106,7 +134,7 @@ func TestAStopThatWasCutShort(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				why := ended(t, tt.current, wire.FailureCutShort, tt.held)
-				got := hold.ReleaseNotDone(why, releaseCmd, tt.current)
+				got := planned(t, tt.current, false).NotDone(why)
 				job := hold.JobError{}
 				if !errors.Is(got, why) || !errors.As(got, &job) || job.Failure != wire.FailureCutShort {
 					t.Fatalf("got %v, want the reason in it", got)
@@ -118,7 +146,7 @@ func TestAStopThatWasCutShort(t *testing.T) {
 	t.Run("a job that refused for another reason", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			why := ended(t, nowMade, wire.FailureNewer, false)
-			if got := hold.ReleaseNotDone(why, releaseCmd, nowMade); got.Error() != why.Error() || !errors.Is(got, why) {
+			if got := planned(t, nowMade, false).NotDone(why); got.Error() != why.Error() || !errors.Is(got, why) {
 				t.Errorf("got %v, want %v unchanged", got, why)
 			}
 		})
@@ -142,7 +170,7 @@ func TestAPackWithNoSet(t *testing.T) {
 		"every pack, held":     {pack.Packs{"plain": {"26.4.1"}}, true, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := hold.WithoutSets(tt.packs, "26.4.1", tt.held)
+			got := planned(t, nowMade, tt.held).WithoutSets(tt.packs)
 			if tt.want == "" {
 				if got != "" {
 					t.Errorf("got %q, want no warning", got)

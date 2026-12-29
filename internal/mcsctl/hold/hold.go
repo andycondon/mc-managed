@@ -2,8 +2,9 @@
 // game and has the job run on the host, and from how that went it decides what is
 // committed, and whether the game stays held.
 //
-// Before that, it decides what the work asks of its job, what it pins and what it puts
-// back when it isn't done, and whether an undo finishes an earlier one or is a new one.
+// Before that, it plans the release or the undo that the owner is asked about, and decides
+// what the work asks of its job, what it pins and what it puts back when it isn't done, and
+// whether an undo finishes an earlier one or is a new one.
 // It says what the owner does next when a release can't go ahead, and warns of packs with
 // no set, in other words while the game is held. It also decides whether a command may
 // act on the host now, a backup and the hourly watch included.

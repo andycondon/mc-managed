@@ -21,10 +21,10 @@ const anotherFirst = "Before you run it with another version or flag, set MCS_NE
 // mcs-guard tells. A server with a version and no ID can start its game.
 func beforeFirst(current release.Release) bool { return current.Minecraft.Name == "" }
 
-// ReleaseNotPlanned returns why, which kept a release from being worked out, with
+// notPlanned returns why, which kept a release from being worked out, with
 // what the owner does next after it. current is what the infra repo pins now, and
 // held whether the game is held. why must not be nil.
-func ReleaseNotPlanned(why error, current release.Release, held bool) error {
+func notPlanned(why error, current release.Release, held bool) error {
 	switch {
 	case held && beforeFirst(current):
 		return fmt.Errorf("%w\nThe game stays held until the server's first release, so leave its replicas at 0. %s", why, anotherFirst)
@@ -34,16 +34,16 @@ func ReleaseNotPlanned(why error, current release.Release, held bool) error {
 	return why
 }
 
-// ReleaseNotDone returns why, which kept the release of command from being done,
-// with what the owner does next after it, when there is more to say than why does.
-// current is what the infra repo pinned before the release. why must not be nil.
-func ReleaseNotDone(why error, command Command, current release.Release) error {
+// NotDone returns why, which kept the release from being done, with what the owner
+// does next after it, when there is more to say than why does. why must not be nil.
+func (p ReleasePlan) NotDone(why error) error {
 	if job := (JobError{}); !errors.As(why, &job) || job.Failure != wire.FailureCutShort {
 		return why
 	}
+	command := p.facts.Command
 	command.AcceptCutStop = true
 	stillHeld := errors.As(why, new(StillHeldError))
-	if stillHeld && beforeFirst(current) { // nothing can lift that hold but a release
+	if stillHeld && beforeFirst(p.facts.Current) { // nothing can lift that hold but a release
 		return fmt.Errorf("%w\nThis is the server's first release, so the game can't come up before it. Stop the old server cleanly, copy its folder again, logs included, and run the same command. To go ahead without a backup instead, add --accept-cut-stop. %s", why, anotherFirst)
 	}
 	first := ""
@@ -53,15 +53,16 @@ func ReleaseNotDone(why error, command Command, current release.Release) error {
 	return fmt.Errorf("%w\n%s`%s` goes ahead without a backup", why, first, command)
 }
 
-// WithoutSets returns the warning of the packs that have no set for that Minecraft
-// version, or "" when there is none. While the game is held it doesn't advise a no,
-// which would leave the game down.
-func WithoutSets(packs pack.Packs, minecraft string, held bool) string {
+// WithoutSets returns the warning of the packs that have no set for the release's
+// Minecraft version, or "" when there is none. While the game is held it doesn't advise
+// a no, which would leave the game down.
+func (p ReleasePlan) WithoutSets(packs pack.Packs) string {
+	minecraft := p.Release.Minecraft.Name
 	without := packs.Without(minecraft)
 	switch {
 	case len(without) == 0:
 		return ""
-	case held:
+	case p.facts.Report.Held:
 		return fmt.Sprintf("packs with no set for Minecraft %s: %s. Nobody can play with a pack named here after the release until its set is made. The game is held and stays down until this release is done, so answer yes, and make the set after it, by following %s",
 			minecraft, strings.Join(without, ", "), pack.Runbook)
 	}

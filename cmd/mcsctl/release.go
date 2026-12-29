@@ -40,11 +40,13 @@ func releaseCommand(out outside) *cli.Command {
 				if err != nil {
 					return err
 				}
-				next, err := release.Plan(ctx, out.catalog, current, args[0], c.AllowedLicences, out.now().In(out.zone))
+				plan, err := hold.ReleaseFacts{
+					Command: command, Current: current, Report: now, AllowedLicences: c.AllowedLicences,
+				}.Plan(ctx, out.catalog, out.now().In(out.zone))
 				if err != nil {
-					return hold.ReleaseNotPlanned(err, current, now.Held)
+					return err
 				}
-				if err := printChanges(env.Stdout, c.DisplayName, next.Changes(current)); err != nil {
+				if err := printChanges(env.Stdout, c.DisplayName, plan.Changes()); err != nil {
 					return err
 				}
 				history, err := repo.History(ctx)
@@ -52,19 +54,18 @@ func releaseCommand(out outside) *cli.Command {
 					return err
 				}
 				if *accept {
-					fmt.Fprint(env.Stdout, "\n"+noBackup(now, append(history, next), out.zone))
+					fmt.Fprint(env.Stdout, "\n"+noBackup(now, append(history, plan.Release), out.zone))
 				}
-				warnWithoutSets(env, out.packs, next.Minecraft.Name, now.Held)
+				warnWithoutSets(env, out.packs, plan)
 				if !confirm(env.Stdout, out.stdin, "\nGo ahead? The game stops for it.") {
 					fmt.Fprintln(env.Stdout, "Nothing was changed.")
 					return nil
 				}
 
-				err = carryOut(ctx, env, out, c, places, hold.ReleaseWork(command, next, current, history, now))
-				if err != nil {
-					return hold.ReleaseNotDone(err, command, current)
+				if err := carryOut(ctx, env, out, c, places, plan.Work(history)); err != nil {
+					return plan.NotDone(err)
 				}
-				fmt.Fprintf(env.Stdout, "The release %s is done, and the game is up.\n", next.ID)
+				fmt.Fprintf(env.Stdout, "The release %s is done, and the game is up.\n", plan.Release.ID)
 				return nil
 			}
 		}),
@@ -72,15 +73,15 @@ func releaseCommand(out outside) *cli.Command {
 }
 
 // warnWithoutSets warns of each of mcplay's packs on this Mac that has no set for
-// that Minecraft version. It never stops a release: when read can't give the
+// the Minecraft version of plan. It never stops a release: when read can't give the
 // packs, it warns of that instead.
-func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft string, held bool) {
+func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), plan hold.ReleasePlan) {
 	packs, err := read()
 	if err != nil {
-		env.Warnf("it can't be told which packs have no set for Minecraft %s, which doesn't stop the release: %v", minecraft, err)
+		env.Warnf("it can't be told which packs have no set for Minecraft %s, which doesn't stop the release: %v", plan.Release.Minecraft.Name, err)
 		return
 	}
-	if warning := hold.WithoutSets(packs, minecraft, held); warning != "" {
+	if warning := plan.WithoutSets(packs); warning != "" {
 		env.Warnf("%s", warning)
 	}
 }
