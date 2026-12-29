@@ -110,6 +110,9 @@ func TestAllWell(t *testing.T) {
 		"the host gives no new report":                      {report.Report{Guard: well, Err: errors.New("lost")}, false},
 		"the infra repo can't say whether the game is held": {report.Report{Guard: well, New: true, HeldErr: errors.New("no clone")}, false},
 		"a job is running, with no warning":                 {report.Report{Guard: well, Job: "backup"}, true},
+		"a new report of a game that is held":               {report.Report{Guard: well, New: true, Held: true}, false},
+		"a new report of a game that is down, and not held": {report.Report{Guard: &wire.Status{Game: wire.GameDown}, New: true}, false},
+		"a new report of a game that doesn't answer":        {report.Report{Guard: &wire.Status{Game: wire.GameSilent}, New: true}, false},
 	} {
 		if got := tt.report.AllWell(); got != tt.want {
 			t.Errorf("%s: got %t, want %t", name, got, tt.want)
