@@ -92,16 +92,12 @@ func TestConfigSetRefusesABadValue(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
 	before := p.read(p.places.Config)
-	for _, c := range []struct{ key, value, says string }{
-		{"game-memory", "lots", "game-memory is \"lots\""},
-	} {
-		code, stdout, stderr := p.run("config", "set", c.key, c.value)
-		if code != 1 || stdout != "" || !strings.Contains(stderr, c.says) {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q", c.key, code, stdout, stderr)
-		}
-		if got := p.read(p.places.Config); got != before {
-			t.Errorf("%s: the config changed to %q", c.key, got)
-		}
+	code, stdout, stderr := p.run("config", "set", "game-memory", "lots")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "game-memory is \"lots\"") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got := p.read(p.places.Config); got != before {
+		t.Errorf("the config changed to %q", got)
 	}
 }
 

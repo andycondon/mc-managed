@@ -241,22 +241,16 @@ func TestConfigSetChangesOneValue(t *testing.T) {
 	}
 }
 
-func TestConfigSetRefusesABadChange(t *testing.T) {
+func TestConfigSetRefusesABadValue(t *testing.T) {
 	o := installed(t)
 	want := o.read(o.places.Config)
-	for _, tt := range []struct {
-		args []string
-		says string
-	}{
-		{[]string{"copy-interval", "often"}, "mcsctl: copy-interval is \"often\", which isn't a length of time: write it like 1d or 36h\n"},
-	} {
-		code, stdout, stderr := o.run(append([]string{"config", "set"}, tt.args...)...)
-		if code != 1 || stdout != "" || stderr != tt.says {
-			t.Errorf("%v: exit %d, stdout %q, stderr %q, want %q", tt.args, code, stdout, stderr, tt.says)
-		}
-		if got := o.read(o.places.Config); got != want {
-			t.Errorf("%v: the config changed to:\n%s", tt.args, got)
-		}
+	code, stdout, stderr := o.run("config", "set", "copy-interval", "often")
+	says := "mcsctl: copy-interval is \"often\", which isn't a length of time: write it like 1d or 36h\n"
+	if code != 1 || stdout != "" || stderr != says {
+		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, says)
+	}
+	if got := o.read(o.places.Config); got != want {
+		t.Errorf("the config changed to:\n%s", got)
 	}
 }
 
