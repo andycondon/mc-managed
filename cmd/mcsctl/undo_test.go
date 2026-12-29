@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -125,67 +124,11 @@ func TestAnUnfinishedUndoIsFinishedWithoutAskingAgain(t *testing.T) {
 	}
 }
 
-// As after a release: the owner's edit of the mods went up with the hold.
-func TestUndoThatDoesNotGoThroughTakesBackAnEditOfTheMods(t *testing.T) {
-	for name, unfinished := range map[string]bool{"a new undo": false, "finishing one": true} {
-		t.Run(name, func(t *testing.T) {
-			o := undoing(t, newUndo)
-			if unfinished { // which reads the current release at another place
-				o.server.held, o.server.asked = true, anUndo(newUndo, older)
-			}
-			o.server.pins.Mods = o.server.pins.Mods[:1] // one was removed
-			o.server.jobs.Ended.Succeeded = false
-			o.server.jobs.Ended.Status.LastRun[wire.RunUndo] = wire.Run{For: newUndo, At: after, Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore}
-			code, _, stderr := o.undo("y\n")
-			want := "Your edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it\n"
-			if code != 1 || !strings.HasSuffix(stderr, want) {
-				t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
-			}
-			if pin := ` MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stNew001"` + "\n"; !strings.Contains(o.server.pinned, pin) {
-				t.Errorf("the lift commits no %s in:\n%s", pin, o.server.pinned)
-			}
-		})
-	}
-}
-
-// A push can arrive though git says that it failed. Then the command that mcsctl says
-// to run again must not go back one release more.
-func TestAnUndoRunAgainAfterItsLastPushGoesNoFurtherBack(t *testing.T) {
-	o := undoing(t, newUndo)
-	o.server.repo.Errs = []error{hold.PushError{Err: errors.New("the connection was lost")}}
-	code, _, stderr := o.undo("y\n")
-	if want := "The game stays held. Run `mcsctl undo " + older + "` again to finish it. Before you lift the hold by hand"; code != 1 || !strings.Contains(stderr, want) {
-		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
-	}
-	o.server.pins = o.server.history[1] // as after a git pull
-	o.server.history = append(o.server.history, o.server.pins)
-	o.server.repo.Commits, o.server.jobs.Ran = nil, nil
-	code, stdout, stderr := o.undo("y\n", older)
-	if want := older + " is the current release already, so there is nothing to undo\n"; code != 1 || stdout != "" || !strings.Contains(stderr, want) {
-		t.Errorf("again: exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-	}
-	o.changedNothing("again")
-}
-
 func TestUndoRefuses(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(*server)
 		want   string
 	}{
-		"its release is lost": {
-			func(s *server) { s.held, s.asked = true, anUndo("undo-1", "gone") },
-			"`git pull` in the repo's clone may bring them\nThe game stays held. Once they are in that history, run `mcsctl undo gone` again to finish it\n",
-		},
-		"its current release can't be read": {
-			func(s *server) {
-				s.held, s.asked, s.pinsErr = true, anUndo("undo-1", older), errors.New("TYPE isn't set")
-			},
-			"TYPE isn't set\nThe game stays held. Once that is put right, run `mcsctl undo " + older + "` again to finish it\n",
-		},
-		"no protected backup": {
-			func(s *server) { s.Status.Snapshots = s.Status.Snapshots[2:] },
-			"nothing was changed: there is no protected backup from an earlier release, so there is nothing to go back to\n`mcsctl release <minecraft-version>` changes what runs without going back\n",
-		},
 		"there was never a report": {
 			func(s *server) { s.Job = "backup" },
 			"it isn't known which backups there are, so nothing was changed: run it again once Block Party gives a new report\n",

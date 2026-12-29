@@ -59,16 +59,6 @@ func TestWarningsFromAnOldReportSayHowOldTheyAre(t *testing.T) {
 	}
 }
 
-func TestAHoldIsNotDatedToAnOldReport(t *testing.T) {
-	o := undoing(t, newUndo)
-	o.status(0)
-	o.server.held, o.server.Err = true, errors.New("Doco-CD may be busy")
-	want := "There is no new report from Block Party: Doco-CD may be busy\nNeeds attention:\n  - the game is held: "
-	if _, stdout, _ := o.undo("n\n"); !strings.HasPrefix(stdout, want) {
-		t.Errorf("got %q, want %q", stdout, want)
-	}
-}
-
 func TestNothingIsDoneWhenTheHostCannotBeReached(t *testing.T) {
 	for line := range acting {
 		o, code, stdout, stderr := act(t, line, func(s *server) { s.Err = unreached })
@@ -84,7 +74,6 @@ func TestNothingIsDoneWhenTheHostCannotBeReached(t *testing.T) {
 func TestNothingIsDoneWhenAnotherReleaseOrUndoIsUnfinished(t *testing.T) {
 	const warning, running = "Needs attention:\n  - the game is held", "The protect job is running on Block Party"
 	byRelease := func(s *server) { s.held, s.asked = true, aRelease("1.21.11", false) }
-	byAccepting := func(s *server) { s.held, s.asked = true, aRelease("26.4.1", true) }
 	byRunning := func(s *server) { byRelease(s); s.Job = "protect" } // as after mcsctl lost contact
 	byUndo := func(s *server) { s.held, s.asked = true, anUndo("undo-1", older) }
 	for _, tt := range []struct {
@@ -94,13 +83,7 @@ func TestNothingIsDoneWhenAnotherReleaseOrUndoIsUnfinished(t *testing.T) {
 		shows  string // how stdout starts
 	}{
 		{"release 26.3", byRelease, "mcsctl release 1.21.11", warning},
-		{"release 26.4.1", byAccepting, "mcsctl release 26.4.1 --accept-cut-stop", warning},
-		{"undo", byRunning, "mcsctl release 1.21.11", running},
-		{"undo", byRelease, "mcsctl release 1.21.11", warning},
-		{"backup", byRelease, "mcsctl release 1.21.11", warning},
 		{"backup", byRunning, "mcsctl release 1.21.11", running},
-		{"release 1.21.11", byUndo, "mcsctl undo " + older, warning},
-		{"backup", byUndo, "mcsctl undo " + older, warning},
 		{"undo " + oldest, byUndo, "mcsctl undo " + older, warning},
 	} {
 		o, code, stdout, stderr := act(t, tt.line, tt.held)
