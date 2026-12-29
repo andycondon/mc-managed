@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/run"
 )
 
@@ -217,11 +218,10 @@ func TestLiftTakesBackWhatItCannotFinish(t *testing.T) {
 		return run.Result{ExitCode: 1, Stdout: []byte("To github.com:sam/infra\n" + lines + "Done\n")}
 	}
 	const behind = "!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)\n"
-	noPin := errors.New("no such pin")
 	for name, tt := range map[string]struct {
 		git  gitSteps
 		disk string
-		pin  func([]byte) ([]byte, error)
+		pin  *release.Release
 		want string // in the error, or "" for none
 		ran  []string
 		left string // what the file holds in the end
@@ -230,7 +230,7 @@ func TestLiftTakesBackWhatItCannotFinish(t *testing.T) {
 		"already lifted":            {gitSteps{compose: after}, after, nil, "", []string{push}, after},
 		"lifted, and not pushed":    {gitSteps{compose: after, answers: map[string]run.Result{"push": no("no route")}}, after, nil, "git push failed in the infra repo's clone: no route", []string{push}, after},
 		"the owner's edits":         {gitSteps{compose: compose}, compose + "# mine\n", nil, "has edits that aren't committed", nil, compose + "# mine\n"},
-		"the pins fail":             {gitSteps{compose: compose}, compose, func([]byte) ([]byte, error) { return nil, noPin }, "no such pin", nil, compose},
+		"the pins fail":             {gitSteps{compose: compose}, compose, &release.Release{ID: "new"}, "has no image for the game", nil, compose},
 		"the commit's hook says no": {gitSteps{compose: compose, answers: map[string]run.Result{"commit": no("make check: bad")}}, compose, nil, "git commit failed in the infra repo's clone: make check: bad", []string{add, "check", commit, restore}, compose},
 		"make check says no":        {gitSteps{compose: compose, answers: map[string]run.Result{"check": no("no stop_grace_period")}}, compose, nil, "the infra repo's own check, `make check`, refused the commit, so put right what it names: no stop_grace_period", []string{add, "check", restore}, compose},
 		"make can't be run":         {gitSteps{compose: compose, broken: "check"}, compose, nil, "the infra repo's own check, `make check`: git was stopped", []string{add, "check", restore}, compose},

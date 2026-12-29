@@ -16,7 +16,6 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
-	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/pack"
@@ -126,19 +125,19 @@ func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft st
 func releaseWork(next release.Release, minecraft string, accept bool) hold.Work {
 	return hold.Work{
 		Ask:     hold.Ask{Job: wire.RunProtect, For: next.ID, Minecraft: next.Minecraft, AcceptCutStop: accept},
-		Pin:     infra.Pin(next), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
+		Pin:     &next,
 		Command: hold.Command{Job: wire.RunProtect, To: minecraft, AcceptCutStop: accept}.String(),
 	}
 }
 
 // modsBack returns what puts back the mods that current was made with, or nil when
 // they weren't edited.
-func modsBack(current release.Release, history []release.Release) func(compose []byte) ([]byte, error) {
+func modsBack(current release.Release, history []release.Release) *release.Release {
 	made, edited := current.WithModsAsMade(history)
 	if !edited {
 		return nil
 	}
-	return infra.Pin(made) //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
+	return &made
 }
 
 // printChanges shows the pins that a release changes, the new one of each under the

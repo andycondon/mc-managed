@@ -3,7 +3,7 @@ package hold_test
 import (
 	"context"
 	"errors"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -60,17 +60,17 @@ func do(ctx context.Context, g *game, r *holdtest.Repo, w hold.Work, turns ...jo
 	return said, timed.held, err
 }
 
-var holdCommit = holdtest.Commit{Message: "mcsctl release 1.21.11: hold the game for new", Compose: holdtest.Held}
+var holdCommit = holdtest.Commit{Message: "mcsctl release 1.21.11: hold the game for new", Held: true, Pins: current}
 
 func TestAReleaseIsHeldThenBackedUpThenCommitted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		g, r := &game{up: -1}, &holdtest.Repo{Free: true}
-		_, held, err := do(t.Context(), g, r, release, done(wire.RunProtect, "new"))
+		g, r := &game{up: -1}, &holdtest.Repo{Current: current, Free: true}
+		_, held, err := do(t.Context(), g, r, releasing, done(wire.RunProtect, "new"))
 		if err != nil || held != 0 {
 			t.Errorf("got %v, held after %s, want it done, held at once", err, held)
 		}
-		if want := append([]holdtest.Commit{holdCommit}, committed(release)...); !slices.Equal(r.Commits, want) {
-			t.Errorf("pushed %q, want %q", r.Commits, want)
+		if want := append([]holdtest.Commit{holdCommit}, committed(releasing)...); !reflect.DeepEqual(r.Commits, want) {
+			t.Errorf("pushed %+v, want %+v", r.Commits, want)
 		}
 	})
 }
@@ -91,13 +91,13 @@ func TestAGameThatIsStillStartingIsWaitedFor(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				r := &holdtest.Repo{Free: true}
-				said, held, err := do(t.Context(), &tt.game, r, release, done(wire.RunProtect, "new"))
+				r := &holdtest.Repo{Current: current, Free: true}
+				said, held, err := do(t.Context(), &tt.game, r, releasing, done(wire.RunProtect, "new"))
 				if held != tt.held || !strings.HasPrefix(said[0], "Waiting for the game to be up before it is held") {
 					t.Errorf("held after %s, want %s; said %q", held, tt.held, said)
 				}
 				if tt.up != (err == nil) || len(r.Commits) != 2 {
-					t.Errorf("got %v, and pushed %q, want the release committed", err, r.Commits)
+					t.Errorf("got %v, and pushed %+v, want the release committed", err, r.Commits)
 				}
 				if err != nil && !strings.Contains(err.Error(), "`mcsctl release 1.21.11` is committed, but the game isn't known to be up") {
 					t.Errorf("got %v", err)
@@ -112,19 +112,19 @@ func TestAnInterruptedReleaseIsTakenOver(t *testing.T) {
 		turns []jobtest.Host
 		last  holdtest.Commit
 	}{
-		"it is finished":               {[]jobtest.Host{done(wire.RunProtect, "old try"), done(wire.RunProtect, "new")}, committed(release)[0]},
-		"the current one is back":      {[]jobtest.Host{refused(wire.RunProtect, "new", wire.FailureNewer)}, back(release)[0]},
-		"its stop was cut short again": {[]jobtest.Host{refused(wire.RunProtect, "new", wire.FailureCutShort)}, back(release)[0]},
+		"it is finished":               {[]jobtest.Host{done(wire.RunProtect, "old try"), done(wire.RunProtect, "new")}, committed(releasing)[0]},
+		"the current one is back":      {[]jobtest.Host{refused(wire.RunProtect, "new", wire.FailureNewer)}, back(releasing)[0]},
+		"its stop was cut short again": {[]jobtest.Host{refused(wire.RunProtect, "new", wire.FailureCutShort)}, back(releasing)[0]},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				g, r := &game{up: 20 * time.Second}, &holdtest.Repo{} // down for now, since it is held
-				said, held, _ := do(t.Context(), g, r, release, tt.turns...)
+				g, r := &game{up: 20 * time.Second}, &holdtest.Repo{Current: current} // down for now, since it is held
+				said, held, _ := do(t.Context(), g, r, releasing, tt.turns...)
 				if held != 0 || !strings.HasPrefix(said[0], "Holding the game") {
 					t.Errorf("held after %s, and said %q, want no wait", held, said)
 				}
-				if want := []holdtest.Commit{holdCommit, tt.last}; !slices.Equal(r.Commits, want) {
-					t.Errorf("pushed %q, want %q", r.Commits, want)
+				if want := []holdtest.Commit{holdCommit, tt.last}; !reflect.DeepEqual(r.Commits, want) {
+					t.Errorf("pushed %+v, want %+v", r.Commits, want)
 				}
 			})
 		})
@@ -134,13 +134,13 @@ func TestAnInterruptedReleaseIsTakenOver(t *testing.T) {
 // The job of the interrupted run may have stopped part way through the world.
 func TestAnInterruptedUndoWhoseJobCannotStartAgainStaysHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := &holdtest.Repo{} // held, by the earlier run
+		r := &holdtest.Repo{Current: current} // held, by the earlier run
 		_, _, err := do(t.Context(), &game{}, r, undo, jobtest.Host{Err: errors.New("Doco-CD said 500")})
 		if err == nil || !strings.Contains(err.Error(), "The game stays held. Run `mcsctl undo` again") {
 			t.Errorf("got %v, want the game to stay held", err)
 		}
 		if len(r.Commits) != 1 || r.Commits[0].Message != "mcsctl undo: hold the game for undo-2" {
-			t.Errorf("pushed %q, want only the hold", r.Commits)
+			t.Errorf("pushed %+v, want only the hold", r.Commits)
 		}
 	})
 }
@@ -154,25 +154,25 @@ func TestAHoldThatIsNotMade(t *testing.T) {
 		want []string
 		not  string // what it must not say, or ""
 	}{
-		"the check refuses":        {game{up: -1}, holdtest.Repo{Free: true, HoldErr: no}, []string{"nothing was committed, and the game isn't held: the infra repo's own check says no"}, ""},
-		"it refuses a second hold": {game{}, holdtest.Repo{HoldErr: no}, []string{no.Error(), "The game stays held. Run `mcsctl release 1.21.11` again"}, ""},
-		"its push loses contact": {game{up: -1}, holdtest.Repo{Free: true, HoldErr: lost}, []string{
+		"the check refuses":        {game{up: -1}, holdtest.Repo{Current: current, Free: true, HoldErr: no}, []string{"nothing was committed, and the game isn't held: the infra repo's own check says no"}, ""},
+		"it refuses a second hold": {game{}, holdtest.Repo{Current: current, HoldErr: no}, []string{no.Error(), "The game stays held. Run `mcsctl release 1.21.11` again"}, ""},
+		"its push loses contact": {game{up: -1}, holdtest.Repo{Current: current, Free: true, HoldErr: lost}, []string{
 			"it isn't known whether the game is held: git push was stopped",
 			"If the game stops, run `git pull` in the infra repo's clone, then `mcsctl release 1.21.11` again",
 		}, "nothing was committed"},
-		"a second hold's push loses contact": {game{}, holdtest.Repo{HoldErr: lost}, []string{
+		"a second hold's push loses contact": {game{}, holdtest.Repo{Current: current, HoldErr: lost}, []string{
 			"git push was stopped", "run `git pull` in the infra repo's clone first", "The game stays held. Run `mcsctl release 1.21.11` again",
 		}, "nothing was committed"},
-		"the clone is behind":        {game{up: -1}, holdtest.Repo{Free: true, HoldErr: hold.ErrBehind}, []string{"nothing was committed, and the game isn't held: nothing was pushed", "run `git pull` in the clone first"}, "all the same"},
-		"it is behind a second hold": {game{}, holdtest.Repo{HoldErr: hold.ErrBehind}, []string{"run `git pull` in the clone first", "The game stays held. Run `mcsctl release 1.21.11` again"}, "all the same"},
-		"it can't be taken back":     {game{up: -1}, holdtest.Repo{Free: true, HoldErr: hold.ErrCommitLeft}, []string{hold.ErrCommitLeft.Error(), "Run `mcsctl release 1.21.11` again: it pushes the hold"}, "stays held"},
-		"nor after its push":         {game{up: -1}, holdtest.Repo{Free: true, HoldErr: errors.Join(lost, hold.ErrCommitLeft)}, []string{"Run `mcsctl release 1.21.11` again: it pushes the hold"}, "stays held"},
-		"nobody knows if it's held":  {game{up: -1}, holdtest.Repo{HeldErr: errors.New("git can't be run")}, []string{"nothing was committed: git can't be run"}, ""},
-		"the host is off":            {game{err: report.Unreached("it is off")}, holdtest.Repo{Free: true}, []string{"nothing was committed, and the game isn't held: it is off"}, ""},
+		"the clone is behind":        {game{up: -1}, holdtest.Repo{Current: current, Free: true, HoldErr: hold.ErrBehind}, []string{"nothing was committed, and the game isn't held: nothing was pushed", "run `git pull` in the clone first"}, "all the same"},
+		"it is behind a second hold": {game{}, holdtest.Repo{Current: current, HoldErr: hold.ErrBehind}, []string{"run `git pull` in the clone first", "The game stays held. Run `mcsctl release 1.21.11` again"}, "all the same"},
+		"it can't be taken back":     {game{up: -1}, holdtest.Repo{Current: current, Free: true, HoldErr: hold.ErrCommitLeft}, []string{hold.ErrCommitLeft.Error(), "Run `mcsctl release 1.21.11` again: it pushes the hold"}, "stays held"},
+		"nor after its push":         {game{up: -1}, holdtest.Repo{Current: current, Free: true, HoldErr: errors.Join(lost, hold.ErrCommitLeft)}, []string{"Run `mcsctl release 1.21.11` again: it pushes the hold"}, "stays held"},
+		"nobody knows if it's held":  {game{up: -1}, holdtest.Repo{Current: current, HeldErr: errors.New("git can't be run")}, []string{"nothing was committed: git can't be run"}, ""},
+		"the host is off":            {game{err: report.Unreached("it is off")}, holdtest.Repo{Current: current, Free: true}, []string{"nothing was committed, and the game isn't held: it is off"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				_, _, err := do(t.Context(), &tt.game, &tt.repo, release, done(wire.RunProtect, "new"))
+				_, _, err := do(t.Context(), &tt.game, &tt.repo, releasing, done(wire.RunProtect, "new"))
 				for _, want := range tt.want {
 					if err == nil || !strings.Contains(err.Error(), want) {
 						t.Errorf("got %v, want %q", err, want)
@@ -182,7 +182,7 @@ func TestAHoldThatIsNotMade(t *testing.T) {
 					t.Errorf("got %v, want no %q", err, tt.not)
 				}
 				if tt.repo.Commits != nil {
-					t.Errorf("pushed %q, want nothing", tt.repo.Commits)
+					t.Errorf("pushed %+v, want nothing", tt.repo.Commits)
 				}
 			})
 		})
@@ -193,10 +193,10 @@ func TestStoppingWhileTheGameStartsHoldsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 		defer cancel()
-		r := &holdtest.Repo{Free: true}
-		_, _, err := do(ctx, &game{}, r, release, done(wire.RunProtect, "new"))
+		r := &holdtest.Repo{Current: current, Free: true}
+		_, _, err := do(ctx, &game{}, r, releasing, done(wire.RunProtect, "new"))
 		if want := "nothing was committed, and the game isn't held: mcsctl was stopped"; err == nil || err.Error() != want || r.Commits != nil {
-			t.Errorf("got %v, and pushed %q, want %q", err, r.Commits, want)
+			t.Errorf("got %v, and pushed %+v, want %q", err, r.Commits, want)
 		}
 	})
 }
@@ -205,9 +205,9 @@ func TestStoppingWhileTheGameStartsHoldsNothing(t *testing.T) {
 // it. The job checks other things before the world, so it can refuse for one of those.
 // Its report still says that no world can be read, and the game would make a new one.
 func TestAReleaseThatIsRunAgainWithoutAWorldNeverLiftsTheHold(t *testing.T) {
-	unseen := release
+	unseen := releasing
 	unseen.NoWorld = true
-	first := release
+	first := releasing
 	first.First = true
 	noStore := refused(wire.RunProtect, "new", wire.FailureNoStore)
 	early := refused(wire.RunProtect, "", wire.FailureNotAsked)
@@ -223,28 +223,28 @@ func TestAReleaseThatIsRunAgainWithoutAWorldNeverLiftsTheHold(t *testing.T) {
 		held  bool
 		want  string // how the error ends
 	}{
-		"the backup store is missing":                       {release, []jobtest.Host{noWorld(noStore)}, true, "refused: " + job.Why(wire.FailureNoStore) + alsoNoWorld},
-		"the job failed":                                    {release, []jobtest.Host{noWorld(failed(wire.RunProtect, "new", wire.FailureOther))}, true, "failed: " + job.Why(wire.FailureOther) + alsoNoWorld},
-		"the hold is never applied":                         {release, []jobtest.Host{noWorld(early)}, true, "refused: " + job.Why(wire.FailureNotAsked) + alsoNoWorld},
+		"the backup store is missing":                       {releasing, []jobtest.Host{noWorld(noStore)}, true, "refused: " + job.Why(wire.FailureNoStore) + alsoNoWorld},
+		"the job failed":                                    {releasing, []jobtest.Host{noWorld(failed(wire.RunProtect, "new", wire.FailureOther))}, true, "failed: " + job.Why(wire.FailureOther) + alsoNoWorld},
+		"the hold is never applied":                         {releasing, []jobtest.Host{noWorld(early)}, true, "refused: " + job.Why(wire.FailureNotAsked) + alsoNoWorld},
 		"the job doesn't start":                             {unseen, []jobtest.Host{notStarted}, true, "didn't start: no such job" + reported},
-		"it is too early, then doesn't start":               {release, []jobtest.Host{noWorld(early), notStarted}, true, "didn't start: no such job\nBefore that, the protected backup on Block Party refused: " + job.Why(wire.FailureNotAsked) + alsoNoWorld},
-		"an earlier refusal over the world, then too early": {release, []jobtest.Host{refused(wire.RunProtect, "older", wire.FailureUnknown), noWorld(early)}, true, "\nThe host also says that there is no world, or that it can't be read\nBefore that, the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst},
+		"it is too early, then doesn't start":               {releasing, []jobtest.Host{noWorld(early), notStarted}, true, "didn't start: no such job\nBefore that, the protected backup on Block Party refused: " + job.Why(wire.FailureNotAsked) + alsoNoWorld},
+		"an earlier refusal over the world, then too early": {releasing, []jobtest.Host{refused(wire.RunProtect, "older", wire.FailureUnknown), noWorld(early)}, true, "\nThe host also says that there is no world, or that it can't be read\nBefore that, the protected backup on Block Party ran for an earlier attempt, and refused: it can't tell which Minecraft saved the world\n" + lookFirst},
 		"the world is back, the store isn't":                {unseen, []jobtest.Host{noStore}, false, "refused: " + job.Why(wire.FailureNoStore) + lifted},
 		"the server never had a release":                    {first, []jobtest.Host{noWorld(noStore)}, false, "refused: " + job.Why(wire.FailureNoStore) + lifted},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				r := &holdtest.Repo{} // held, by the earlier run
+				r := &holdtest.Repo{Current: current} // held, by the earlier run
 				_, _, err := do(t.Context(), &game{}, r, tt.work, tt.turns...)
 				if err == nil || !strings.HasSuffix(err.Error(), tt.want) {
 					t.Errorf("got %v, want %q", err, tt.want)
 				}
-				want := []holdtest.Commit{{Message: "mcsctl release 1.21.11: hold the game for new", Compose: holdtest.Held}}
+				want := []holdtest.Commit{{Message: "mcsctl release 1.21.11: hold the game for new", Held: true, Pins: current}}
 				if !tt.held {
-					want = append(want, back(release)...)
+					want = append(want, back(releasing)...)
 				}
 				if len(r.Commits) != len(want) || r.Commits[len(want)-1].Message != want[len(want)-1].Message {
-					t.Errorf("pushed %q, want %q", r.Commits, want)
+					t.Errorf("pushed %+v, want %+v", r.Commits, want)
 				}
 			})
 		})

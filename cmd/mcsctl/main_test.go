@@ -111,17 +111,17 @@ func (r infraOf) Hold(ctx context.Context, message string, ask hold.Ask) error {
 	return nil
 }
 
-// Lift puts the pins in package infra's sample file, since holdtest's has no place
-// for them.
-func (r infraOf) Lift(ctx context.Context, message string, pin func([]byte) ([]byte, error)) error {
+// Lift puts the pins in package infra's sample file, since holdtest's repo has no
+// file.
+func (r infraOf) Lift(ctx context.Context, message string, pin *release.Release) error {
 	if pin != nil {
-		pinned, err := pin(sample)
+		pinned, err := infra.Pin(*pin)(sample)
 		if err = errors.Join(errSample, err); err != nil {
 			return err
 		}
 		r.pinned = string(pinned)
 	}
-	return r.repo.Lift(ctx, message, nil)
+	return r.repo.Lift(ctx, message, pin)
 }
 
 func (r infraOf) HostStore(context.Context) (offsite.HostStore, error) {

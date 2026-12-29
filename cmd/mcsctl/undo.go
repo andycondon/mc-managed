@@ -13,7 +13,6 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
-	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -95,7 +94,7 @@ func newUndoID(now time.Time) string { return "undo-" + now.Format("20060102-150
 func undoWork(id string, old release.Release) hold.Work {
 	return hold.Work{
 		Ask:     hold.Ask{Job: wire.RunUndo, For: id, To: old.ID},
-		Pin:     infra.Pin(old), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
+		Pin:     &old,
 		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
 	}
 }

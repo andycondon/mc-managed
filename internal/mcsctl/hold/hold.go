@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -18,19 +19,19 @@ import (
 type Repo interface {
 	// Held says whether the game is held, as last committed.
 	Held(ctx context.Context) (bool, error)
-	// Hold commits and pushes the game's compose file with the game held and its
-	// job asked for ask, in one commit with that message. The game may be held
-	// already, for an earlier attempt. After an error the file is as it was,
-	// unless the error is ErrCommitLeft. A PushError and an ErrBehind are as Lift's.
+	// Hold commits and pushes a hold of the game, with its job asked for ask, in one
+	// commit with that message. The game may be held already, for an earlier
+	// attempt. After an error nothing has changed, unless the error is
+	// ErrCommitLeft. A PushError and an ErrBehind are as Lift's.
 	Hold(ctx context.Context, message string, ask Ask) error
-	// Lift commits and pushes the game's compose file with the hold lifted, in
-	// one commit with that message. pin puts another release's pins in the file,
-	// in the same commit; nil leaves the current release. After an error the
-	// game is still held. It is ErrCommitLeft when the commit may be there still,
-	// for the next commit's push to take along, and has a PushError in it when the
-	// commit may have been pushed all the same. ErrBehind in it says that the push
-	// was refused, so nothing was pushed.
-	Lift(ctx context.Context, message string, pin func(compose []byte) ([]byte, error)) error
+	// Lift commits and pushes the lifting of the hold, in one commit with that
+	// message. The same commit pins the release pin; nil leaves the current
+	// release. After an error the game is still
+	// held. It is ErrCommitLeft when the commit may be there still, for the next
+	// commit's push to take along, and has a PushError in it when the commit may
+	// have been pushed all the same. ErrBehind in it says that the push was
+	// refused, so nothing was pushed.
+	Lift(ctx context.Context, message string, pin *release.Release) error
 }
 
 // ErrCommitLeft is in a Repo's error when it couldn't take its commit back.
@@ -60,16 +61,15 @@ type Ask struct {
 
 // Work is a release or an undo that has the game held.
 type Work struct {
-	Ask                                          // what the hold asks of the job
-	Command string                               // what the owner ran, such as "mcsctl release 1.21.11"
-	Resumed bool                                 // whether the job may have been started for it already, as by an earlier run of the command
-	Pin     func(compose []byte) ([]byte, error) // puts the pins to commit in the game's compose file, once the job succeeded
-	First   bool                                 // whether it is the server's first release, so that having no world is right
-	NoWorld bool                                 // whether the newest report from before it has no world that can be read, though it isn't the first release
-	// Back puts back, in the game's compose file, the mods that the current release
-	// was made with, when the current release comes back. It is nil when they weren't
-	// edited.
-	Back func(compose []byte) ([]byte, error)
+	Ask                      // what the hold asks of the job
+	Command string           // what the owner ran, such as "mcsctl release 1.21.11"
+	Resumed bool             // whether the job may have been started for it already, as by an earlier run of the command
+	Pin     *release.Release // the release to pin, once the job succeeded
+	First   bool             // whether it is the server's first release, so that having no world is right
+	NoWorld bool             // whether the newest report from before it has no world that can be read, though it isn't the first release
+	// Back is the current release with the mods that it was made with, to pin when
+	// the current release comes back. It is nil when the mods weren't edited.
+	Back *release.Release
 }
 
 // Finisher finishes what has the game held. Finish gives no report back, so a
