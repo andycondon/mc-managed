@@ -125,7 +125,8 @@ func warnWithoutSets(env *cli.Env, read func() (pack.Packs, error), minecraft st
 // job.
 func releaseWork(next release.Release, minecraft string, accept bool) hold.Work {
 	return hold.Work{
-		Job: wire.RunProtect, For: next.ID, Pin: infra.Pin(next), Ask: infra.ProtectAsk(next, accept), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
+		Ask:     hold.Ask{Job: wire.RunProtect, For: next.ID, Minecraft: next.Minecraft, AcceptCutStop: accept},
+		Pin:     infra.Pin(next), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
 		Command: hold.Command{Job: wire.RunProtect, To: minecraft, AcceptCutStop: accept}.String(),
 	}
 }

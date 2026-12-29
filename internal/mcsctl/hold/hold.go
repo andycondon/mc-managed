@@ -18,11 +18,11 @@ import (
 type Repo interface {
 	// Held says whether the game is held, as last committed.
 	Held(ctx context.Context) (bool, error)
-	// Hold commits and pushes the game's compose file with the game held and each
-	// setting in ask set for the job, in one commit with that message. The game may
-	// be held already, for an earlier attempt. After an error the file is as it was,
+	// Hold commits and pushes the game's compose file with the game held and its
+	// job asked for ask, in one commit with that message. The game may be held
+	// already, for an earlier attempt. After an error the file is as it was,
 	// unless the error is ErrCommitLeft. A PushError and an ErrBehind are as Lift's.
-	Hold(ctx context.Context, message string, job wire.RunKind, ask map[string]string) error
+	Hold(ctx context.Context, message string, ask Ask) error
 	// Lift commits and pushes the game's compose file with the hold lifted, in
 	// one commit with that message. pin puts another release's pins in the file,
 	// in the same commit; nil leaves the current release. After an error the
@@ -49,11 +49,18 @@ func (e PushError) Error() string { return e.Err.Error() }
 // Unwrap returns why the push failed.
 func (e PushError) Unwrap() error { return e.Err }
 
+// Ask is what a hold asks of the job that it holds the game for.
+type Ask struct {
+	Job           wire.RunKind     // RunProtect for a release, RunUndo for an undo
+	For           string           // the new release's ID, or the undo's
+	Minecraft     wire.GameVersion // of the new release; zero for an undo
+	AcceptCutStop bool             // whether a release goes ahead though the game's stop is cut short
+	To            string           // the ID of the release that an undo goes back to
+}
+
 // Work is a release or an undo that has the game held.
 type Work struct {
-	Job     wire.RunKind                         // RunProtect for a release, RunUndo for an undo
-	For     string                               // the new release's ID, or the undo's: what the hold tells the job
-	Ask     map[string]string                    // the job's settings that the hold sets, For among them
+	Ask                                          // what the hold asks of the job
 	Command string                               // what the owner ran, such as "mcsctl release 1.21.11"
 	Resumed bool                                 // whether the job may have been started for it already, as by an earlier run of the command
 	Pin     func(compose []byte) ([]byte, error) // puts the pins to commit in the game's compose file, once the job succeeded

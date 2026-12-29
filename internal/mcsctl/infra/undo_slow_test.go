@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/run"
@@ -47,7 +48,7 @@ func TestTheHistoryHasEachReleaseAsItWasCommitted(t *testing.T) {
 
 	hold := func(id string) {
 		t.Helper()
-		if err := w.repo.Hold(t.Context(), "Hold it", wire.RunUndo, map[string]string{"MCS_UNDO_ID": id, "MCS_UNDO_TO": first.ID}); err != nil {
+		if err := w.repo.Hold(t.Context(), "Hold it", hold.Ask{Job: wire.RunUndo, For: id, To: first.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,7 +102,7 @@ func TestAReleaseAndAnUndoEachCommitTheVersionsLineWithThePins(t *testing.T) {
 
 	holdAndLift := func(undo string, to release.Release) {
 		t.Helper()
-		if err := w.repo.Hold(t.Context(), "Hold it", wire.RunUndo, map[string]string{"MCS_UNDO_ID": undo, "MCS_UNDO_TO": first.ID}); err != nil {
+		if err := w.repo.Hold(t.Context(), "Hold it", hold.Ask{Job: wire.RunUndo, For: undo, To: first.ID}); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.repo.Lift(t.Context(), "Lift it", infra.Pin(to)); err != nil {

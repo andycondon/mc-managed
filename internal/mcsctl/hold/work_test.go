@@ -42,16 +42,9 @@ type timedRepo struct {
 	held  time.Duration
 }
 
-func (r *timedRepo) Hold(ctx context.Context, message string, job wire.RunKind, ask map[string]string) error {
+func (r *timedRepo) Hold(ctx context.Context, message string, ask hold.Ask) error {
 	r.held = time.Since(r.began)
-	return r.Repo.Hold(ctx, message, job, ask)
-}
-
-// asking is release, with what its hold tells the job.
-func asking() hold.Work {
-	w := release
-	w.Ask = map[string]string{"MCS_NEXT_RELEASE": "new"}
-	return w
+	return r.Repo.Hold(ctx, message, ask)
 }
 
 // do does w on a host with that game and those turns of its job. It returns what
@@ -72,7 +65,7 @@ var holdCommit = holdtest.Commit{Message: "mcsctl release 1.21.11: hold the game
 func TestAReleaseIsHeldThenBackedUpThenCommitted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, r := &game{up: -1}, &holdtest.Repo{Free: true}
-		_, held, err := do(t.Context(), g, r, asking(), done(wire.RunProtect, "new"))
+		_, held, err := do(t.Context(), g, r, release, done(wire.RunProtect, "new"))
 		if err != nil || held != 0 {
 			t.Errorf("got %v, held after %s, want it done, held at once", err, held)
 		}
@@ -99,7 +92,7 @@ func TestAGameThatIsStillStartingIsWaitedFor(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := &holdtest.Repo{Free: true}
-				said, held, err := do(t.Context(), &tt.game, r, asking(), done(wire.RunProtect, "new"))
+				said, held, err := do(t.Context(), &tt.game, r, release, done(wire.RunProtect, "new"))
 				if held != tt.held || !strings.HasPrefix(said[0], "Waiting for the game to be up before it is held") {
 					t.Errorf("held after %s, want %s; said %q", held, tt.held, said)
 				}
@@ -126,7 +119,7 @@ func TestAnInterruptedReleaseIsTakenOver(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				g, r := &game{up: 20 * time.Second}, &holdtest.Repo{} // down for now, since it is held
-				said, held, _ := do(t.Context(), g, r, asking(), tt.turns...)
+				said, held, _ := do(t.Context(), g, r, release, tt.turns...)
 				if held != 0 || !strings.HasPrefix(said[0], "Holding the game") {
 					t.Errorf("held after %s, and said %q, want no wait", held, said)
 				}
@@ -179,7 +172,7 @@ func TestAHoldThatIsNotMade(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				_, _, err := do(t.Context(), &tt.game, &tt.repo, asking(), done(wire.RunProtect, "new"))
+				_, _, err := do(t.Context(), &tt.game, &tt.repo, release, done(wire.RunProtect, "new"))
 				for _, want := range tt.want {
 					if err == nil || !strings.Contains(err.Error(), want) {
 						t.Errorf("got %v, want %q", err, want)
@@ -201,7 +194,7 @@ func TestStoppingWhileTheGameStartsHoldsNothing(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 		defer cancel()
 		r := &holdtest.Repo{Free: true}
-		_, _, err := do(ctx, &game{}, r, asking(), done(wire.RunProtect, "new"))
+		_, _, err := do(ctx, &game{}, r, release, done(wire.RunProtect, "new"))
 		if want := "nothing was committed, and the game isn't held: mcsctl was stopped"; err == nil || err.Error() != want || r.Commits != nil {
 			t.Errorf("got %v, and pushed %q, want %q", err, r.Commits, want)
 		}

@@ -18,6 +18,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold/holdtest"
+	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job/jobtest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
@@ -47,13 +48,19 @@ type owner struct {
 	clone    run.Runner // when set, the infra repo is the real one, reached through it
 }
 
+// heldRepo is a holdtest.Repo that keeps the settings the last hold gives its job.
+type heldRepo struct {
+	holdtest.Repo
+	Asked map[string]string
+}
+
 // server stands in for the host, and for the infra repo that may hold the game.
 type server struct {
 	reporttest.Host
 	jobs    jobtest.Host // how a job run on it ends
 	held    bool
 	heldErr error             // why the infra repo can't be read
-	repo    holdtest.Repo     // what is committed to the infra repo, and what the hold asks
+	repo    heldRepo          // what is committed to the infra repo, and what the hold asks
 	pins    release.Release   // the release that is committed now
 	pinsErr error             // why it can't be read
 	history []release.Release // every release that was committed, the oldest first
@@ -96,8 +103,12 @@ func (r infraOf) Unfinished(context.Context) (hold.Unfinished, error) {
 	return r.asked, r.askErr
 }
 
-func (r infraOf) Hold(ctx context.Context, message string, job wire.RunKind, ask map[string]string) error {
-	return r.repo.Hold(ctx, message, job, ask)
+func (r infraOf) Hold(ctx context.Context, message string, ask hold.Ask) error {
+	if err := r.repo.Repo.Hold(ctx, message, ask); err != nil {
+		return err
+	}
+	r.repo.Asked = infra.Settings(ask)
+	return nil
 }
 
 // Lift puts the pins in package infra's sample file, since holdtest's has no place

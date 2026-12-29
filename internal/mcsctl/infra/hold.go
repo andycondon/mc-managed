@@ -6,16 +6,41 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
-// Hold commits and pushes the game's compose file with the game held, and each
-// setting in ask set on the job's service, in one commit that holds nothing else.
+// Hold commits and pushes the game's compose file with the game held, and the
+// Settings of ask set on the job's service, in one commit that holds nothing else.
 // An error is as change's.
-func (r Repo) Hold(ctx context.Context, message string, job wire.RunKind, ask map[string]string) error {
-	return r.change(ctx, message, func(compose []byte) ([]byte, error) { return holding(compose, string(job), ask) })
+func (r Repo) Hold(ctx context.Context, message string, ask hold.Ask) error {
+	return r.change(ctx, message, func(compose []byte) ([]byte, error) {
+		return holding(compose, string(ask.Job), Settings(ask))
+	})
+}
+
+// Settings returns the settings by which a hold asks ask of its job, or none when
+// ask is for no release or undo. It is exported so that the commands' tests can
+// hold the settings to what an older mcs-guard reads.
+func Settings(ask hold.Ask) map[string]string {
+	switch ask.Job {
+	case wire.RunProtect:
+		settings := map[string]string{
+			"MCS_NEXT_RELEASE":      ask.For,
+			nextVersion:             ask.Minecraft.Name,
+			"MCS_NEXT_DATA_VERSION": strconv.Itoa(ask.Minecraft.DataVersion),
+			acceptCut:               "", // an earlier attempt may have set it
+		}
+		if ask.AcceptCutStop {
+			settings[acceptCut] = "true"
+		}
+		return settings
+	case wire.RunUndo:
+		return map[string]string{undoID: ask.For, undoTo: ask.To}
+	}
+	return nil
 }
 
 // holding returns the compose file with the game at 0 replicas, and each setting in

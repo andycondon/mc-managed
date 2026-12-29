@@ -16,8 +16,8 @@ import (
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
-// The game's compose file while it is held for a release, and with that hold
-// lifted.
+// The game's compose file while it is held for the release "new", asked with no
+// Minecraft and no cut stop accepted, and with that hold lifted.
 const (
 	Held = `services:
   minecraft:
@@ -28,6 +28,9 @@ const (
   protect:
     environment:
       MCS_NEXT_RELEASE: "new"
+      MCS_NEXT_VERSION: ""
+      MCS_NEXT_DATA_VERSION: "0"
+      MCS_ACCEPT_CUT_STOP: ""
 `
 	Lifted = `services:
   minecraft:
@@ -38,6 +41,9 @@ const (
   protect:
     environment:
       MCS_NEXT_RELEASE: ""
+      MCS_NEXT_VERSION: ""
+      MCS_NEXT_DATA_VERSION: ""
+      MCS_ACCEPT_CUT_STOP: ""
 `
 )
 
@@ -47,27 +53,27 @@ type Commit struct {
 	Compose string // the whole compose file, as committed
 }
 
-// Repo is a fake hold.Repo, whose compose file is Held, or Lifted when Free. Its
-// file has the one setting MCS_NEXT_RELEASE for a job.
+// Repo is a fake hold.Repo, whose compose file is Held, or Lifted when Free. A
+// Hold commits Held with its ask's For as the release, and nothing else of the ask.
 type Repo struct {
-	Free    bool              // the game isn't held now
-	HeldErr error             // why nobody can say whether it is, or nil
-	HoldErr error             // what Hold fails with, or nil
-	Errs    []error           // what each Lift in turn fails with; nil, or none left, for one that works
-	Commits []Commit          // what was pushed, the oldest first
-	Asked   map[string]string // what the last Hold asked of its job
+	Free    bool     // the game isn't held now
+	HeldErr error    // why nobody can say whether it is, or nil
+	HoldErr error    // what Hold fails with, or nil
+	Errs    []error  // what each Lift in turn fails with; nil, or none left, for one that works
+	Commits []Commit // what was pushed, the oldest first
+	Asked   hold.Ask // what the last Hold asked of its job
 }
 
 // Held is hold.Repo's.
 func (r *Repo) Held(context.Context) (bool, error) { return !r.Free, r.HeldErr }
 
 // Hold is hold.Repo's.
-func (r *Repo) Hold(_ context.Context, message string, _ wire.RunKind, ask map[string]string) error {
+func (r *Repo) Hold(_ context.Context, message string, ask hold.Ask) error {
 	if r.HoldErr != nil {
 		return r.HoldErr
 	}
 	r.Free, r.Asked = false, ask
-	r.Commits = append(r.Commits, Commit{message, strings.Replace(Held, `"new"`, strconv.Quote(ask["MCS_NEXT_RELEASE"]), 1)})
+	r.Commits = append(r.Commits, Commit{message, strings.Replace(Held, `"new"`, strconv.Quote(ask.For), 1)})
 	return nil
 }
 
@@ -131,7 +137,7 @@ func TestRepo(t *testing.T, in func(t *testing.T) (repo hold.Repo, pushed func()
 		}
 		hold := func(message, id string) {
 			t.Helper()
-			if err := repo.Hold(t.Context(), message, wire.RunProtect, map[string]string{"MCS_NEXT_RELEASE": id}); err != nil {
+			if err := repo.Hold(t.Context(), message, hold.Ask{Job: wire.RunProtect, For: id}); err != nil {
 				t.Error(err)
 			}
 		}

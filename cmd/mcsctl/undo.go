@@ -94,7 +94,8 @@ func newUndoID(now time.Time) string { return "undo-" + now.Format("20060102-150
 // A plain `mcsctl undo` finishes an unfinished undo too, so it counts as the same command.
 func undoWork(id string, old release.Release) hold.Work {
 	return hold.Work{
-		Job: wire.RunUndo, For: id, Pin: infra.Pin(old), Ask: infra.UndoAsk(id, old.ID), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
+		Ask:     hold.Ask{Job: wire.RunUndo, For: id, To: old.ID},
+		Pin:     infra.Pin(old), //nolint:forbidigo // until what a release or an undo pins and puts back moves to the domain
 		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
 	}
 }

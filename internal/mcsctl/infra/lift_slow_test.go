@@ -118,7 +118,7 @@ func TestAHoldInACloneThatIsBehindIsNotMadeUntilAPull(t *testing.T) {
 	}
 	w.kimPushes(t)
 	again := func() error {
-		return w.repo.Hold(t.Context(), "Hold it", wire.RunProtect, map[string]string{"MCS_NEXT_RELEASE": "new"})
+		return w.repo.Hold(t.Context(), "Hold it", hold.Ask{Job: wire.RunProtect, For: "new"})
 	}
 	if err := again(); !errors.Is(err, hold.ErrBehind) || errors.As(err, new(hold.PushError)) || errors.Is(err, hold.ErrCommitLeft) {
 		t.Errorf("got %v, want only hold.ErrBehind", err)
@@ -181,7 +181,7 @@ func TestACommitThatTheInfraReposCheckRefusesIsNotMade(t *testing.T) {
 // The Makefile of the throwaway repo refuses a staged change with REFUSED in it.
 func TestACommitThatMakeCheckRefusesIsNotMade(t *testing.T) {
 	w := newThrowaway(t)
-	err := w.repo.Hold(t.Context(), "Hold it", wire.RunProtect, map[string]string{"MCS_NEXT_RELEASE": "REFUSED"})
+	err := w.repo.Hold(t.Context(), "Hold it", hold.Ask{Job: wire.RunProtect, For: "REFUSED"})
 	if err == nil || !strings.Contains(err.Error(), `+      MCS_NEXT_RELEASE: "REFUSED"`) {
 		t.Errorf("got %v, want what the check said of the staged change", err)
 	}

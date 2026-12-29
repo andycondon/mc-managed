@@ -80,8 +80,8 @@ func done(kind wire.RunKind, id string) jobtest.Host {
 }
 
 var (
-	release = hold.Work{Job: wire.RunProtect, For: "new", Command: "mcsctl release 1.21.11", Pin: holdtest.Pin}
-	undo    = hold.Work{Job: wire.RunUndo, For: "undo-2", Command: "mcsctl undo", Pin: holdtest.Pin}
+	release = hold.Work{Ask: hold.Ask{Job: wire.RunProtect, For: "new"}, Command: "mcsctl release 1.21.11", Pin: holdtest.Pin}
+	undo    = hold.Work{Ask: hold.Ask{Job: wire.RunUndo, For: "undo-2"}, Command: "mcsctl undo", Pin: holdtest.Pin}
 )
 
 const poll = 3 * time.Minute

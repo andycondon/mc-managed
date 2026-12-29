@@ -35,21 +35,6 @@ func (r Repo) Release(ctx context.Context) (release.Release, error) {
 	return is, nil
 }
 
-// ProtectAsk returns what a hold for that release asks of the protect job.
-// acceptCutStop lets it go ahead though the game's stop is cut short.
-func ProtectAsk(next release.Release, acceptCutStop bool) map[string]string {
-	ask := map[string]string{
-		"MCS_NEXT_RELEASE":      next.ID,
-		nextVersion:             next.Minecraft.Name,
-		"MCS_NEXT_DATA_VERSION": strconv.Itoa(next.Minecraft.DataVersion),
-		acceptCut:               "", // an earlier attempt may have set it
-	}
-	if acceptCutStop {
-		ask[acceptCut] = "true"
-	}
-	return ask
-}
-
 // The settings by which a hold tells the protect job which Minecraft the release is
 // of, and that its stop may be cut short.
 const (
