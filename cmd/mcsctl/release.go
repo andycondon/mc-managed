@@ -130,8 +130,8 @@ func releaseWork(next release.Release, minecraft string, accept bool) hold.Work 
 	}
 }
 
-// modsBack returns what puts back the mods that current was made with, or nil when
-// they weren't edited.
+// modsBack returns current with the mods that it was made with, or nil when they
+// weren't edited.
 func modsBack(current release.Release, history []release.Release) *release.Release {
 	made, edited := current.WithModsAsMade(history)
 	if !edited {
