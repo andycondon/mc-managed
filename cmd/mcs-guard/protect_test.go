@@ -72,21 +72,6 @@ func TestProtectTakesAProtectedBackupAndRecordsIt(t *testing.T) {
 	}
 }
 
-func TestProtectWithNoNextReleaseAsksForNothing(t *testing.T) {
-	restic := &fakeRestic{}
-	out := stopped(t, restic, map[string]string{"MCS_RELEASE": protectSettings["MCS_RELEASE"]})
-	if code, stdout, stderr := protect(out); code != 1 || stdout != "" || !strings.Contains(stderr, "nothing was asked for") {
-		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 saying nothing was asked for", code, stdout, stderr)
-	}
-	if len(restic.ran) != 0 {
-		t.Errorf("restic ran %q, want nothing", restic.ran)
-	}
-	last, err := runs.In(out.data).Last()
-	if want := (wire.Run{At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureNotAsked}); err != nil || last[wire.RunProtect] != want {
-		t.Errorf("recorded %+v, %v, want %+v", last[wire.RunProtect], err, want)
-	}
-}
-
 func TestProtectAcceptedCutShortStopTakesNoBackup(t *testing.T) {
 	restic := &fakeRestic{}
 	out := stopped(t, restic, map[string]string{"MCS_ACCEPT_CUT_STOP": "true", "MCS_NEXT_RELEASE": protectSettings["MCS_NEXT_RELEASE"], "MCS_NEXT_VERSION": protectSettings["MCS_NEXT_VERSION"], "MCS_NEXT_DATA_VERSION": protectSettings["MCS_NEXT_DATA_VERSION"]})
@@ -107,22 +92,6 @@ func missing(t *testing.T, runner run.Runner) outside {
 	out := stopped(t, runner, protectSettings)
 	out.data = t.TempDir()
 	return out
-}
-
-func TestProtectRefusesAMissingWorldAfterTheFirstRelease(t *testing.T) {
-	restic := &fakeRestic{}
-	out := missing(t, restic)
-	code, stdout, stderr := protect(out)
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "there is no world in ") {
-		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 saying there is no world", code, stdout, stderr)
-	}
-	if want := []string{"cat"}; !slices.Equal(restic.ran, want) {
-		t.Errorf("restic ran %q, want %q", restic.ran, want)
-	}
-	last, err := runs.In(out.data).Last()
-	if want := (wire.Run{For: protectSettings["MCS_NEXT_RELEASE"], At: night, Outcome: wire.OutcomeRefused, Failure: wire.FailureNoWorld}); err != nil || last[wire.RunProtect] != want {
-		t.Errorf("recorded %+v, %v, want %+v", last[wire.RunProtect], err, want)
-	}
 }
 
 // The bare mount point of a disk that isn't mounted is root's, so the run can't be

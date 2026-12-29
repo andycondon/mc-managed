@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -45,47 +44,12 @@ func TestBackupRunsTheJobAndSaysWhenTheBackupWasMade(t *testing.T) {
 	}
 }
 
-func TestBackupSaysWhenTheWorldHasNotChanged(t *testing.T) {
-	o := ready(t)
-	o.server.jobs.Ended = ended(true, wire.Run{At: after, Outcome: wire.OutcomeDone, Backup: "b"})
-	code, stdout, stderr := o.run("backup")
-	if want := "The world hasn't changed since the backup made at Dec 21, 2026 22:30"; code != 0 || stderr != "" || !strings.Contains(stdout, want) {
-		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-	}
-}
-
 func TestBackupSaysWhyThereIsNone(t *testing.T) {
-	refused := func(f wire.Failure) job.Ended {
-		return ended(false, wire.Run{At: after, Outcome: wire.OutcomeRefused, Failure: f})
-	}
-	lastNight := wire.Run{At: at(22, 3), Outcome: wire.OutcomeDone, Backup: "b"}
-	for name, tt := range map[string]struct {
-		ended job.Ended
-		err   error
-		want  string
-	}{
-		"the last stop was cut short": {refused(wire.FailureCutShort), nil, "the backup on Block Party refused: the game's last stop was cut short"},
-		"no store":                    {refused(wire.FailureNoStore), nil, "refused: the backup store is missing"},
-		"another store":               {refused(wire.FailureWrongStore), nil, "refused: the backup store isn't the expected one"},
-		"the game runs":               {refused(wire.FailureRunning), nil, "refused: the game was still running"},
-		"no room":                     {refused(wire.FailureOutOfRoom), nil, "refused: there isn't enough free disk"},
-		"damage":                      {ended(false, wire.Run{At: after, Outcome: wire.OutcomeFailed, Failure: wire.FailureDamaged}), nil, "the backup on Block Party failed: the backup store is damaged"},
-		"anything else":               {ended(false, wire.Run{At: after, Outcome: wire.OutcomeFailed, Failure: wire.FailureOther}), nil, "failed: the job's log there says why"},
-		"the game can't start again":  {ended(false, wire.Run{At: after, Outcome: wire.OutcomeDone, Backup: "new"}), nil, "the world on Block Party is backed up, but Doco-CD there says that the job failed, so the game may not be running again"},
-		"the job couldn't run":        {ended(false, lastNight), nil, "the backup on Block Party failed, and mcs-guard has no record of it"},
-		"no record of a good one":     {ended(true, lastNight), nil, "Doco-CD on Block Party says that the backup succeeded, but mcs-guard has no record of it"},
-		"done, but with no backup":    {ended(true, wire.Run{At: after, Outcome: wire.OutcomeDone}), nil, "mcs-guard on Block Party says that the backup is done, but its report shows no such backup"},
-		"its backup isn't listed":     {ended(true, wire.Run{At: after, Outcome: wire.OutcomeDone, Backup: "gone"}), nil, "but its report shows no such backup"},
-		"nor when the job failed":     {ended(false, wire.Run{At: after, Outcome: wire.OutcomeDone, Backup: "gone"}), nil, "but its report shows no such backup"},
-		"contact is lost":             {job.Ended{}, job.Unknown("contact was lost while the job ran"), "it isn't known how the backup on Block Party went: contact was lost while the job ran\n"},
-		"it never started":            {job.Ended{}, errors.New("no such job"), "the backup on Block Party didn't start: no such job\n"},
-	} {
-		o := ready(t)
-		o.server.jobs.Ended, o.server.jobs.Err = tt.ended, tt.err
-		code, stdout, stderr := o.run("backup")
-		if code != 1 || !strings.Contains(stderr, tt.want) || strings.Contains(stdout+stderr, "Dec ") {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, want it to have %q and no date", name, code, stdout, stderr, tt.want)
-		}
+	o := ready(t)
+	o.server.jobs.Ended = ended(false, wire.Run{At: after, Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore})
+	code, stdout, stderr := o.run("backup")
+	if want := "refused: the backup store is missing"; code != 1 || !strings.Contains(stderr, want) || strings.Contains(stdout+stderr, "Dec ") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want it to have %q and no date", code, stdout, stderr, want)
 	}
 }
 

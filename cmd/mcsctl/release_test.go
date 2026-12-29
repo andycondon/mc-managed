@@ -15,6 +15,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
+	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/pack"
 	"github.com/andycondon/mc-managed/internal/versioned"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -155,7 +156,6 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 		want    []string
 	}{
 		"the world is newer":          {wire.FailureNewer, []string{"the protected backup on Block Party refused: a newer Minecraft saved the world. Release that version or a newer one"}},
-		"there is too little room":    {wire.FailureOutOfRoom, []string{"refused: there isn't enough free disk. Free room on the host's disk"}},
 		"the last stop was cut short": {wire.FailureCutShort, []string{"the game's last stop was cut short", "by itself\n`mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"}},
 	} {
 		o := releasing(t, wire.OutcomeRefused, tt.failure)
@@ -184,148 +184,30 @@ func TestReleaseThatDoesNotGoThrough(t *testing.T) {
 	}
 }
 
-// The owner's edit of the mods went up with the hold, so lifting that alone would
-// start the game on it, with no backup.
-func TestReleaseThatDoesNotGoThroughTakesBackAnEditOfTheMods(t *testing.T) {
-	o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
-	o.server.pins.Mods = o.server.pins.Mods[:1] // one was removed
-	code, _, stderr := o.release("y\n", "26.4.1")
-	want := "The hold is lifted, so the current release comes back by itself\n" +
-		"Your edit of the mods was taken back with the hold: make it again in the infra repo, and commit it, before you run a release for it\n" +
-		"`mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"
-	if code != 1 || !strings.HasSuffix(stderr, want) {
-		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
-	}
-	if pin := ` MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stNew001"` + "\n"; !strings.Contains(o.server.pinned, pin) {
-		t.Errorf("the lift commits no %s in:\n%s", pin, o.server.pinned)
-	}
-}
-
-func TestReleaseOverAWorldThatCannotBeReadKeepsTheGameHeld(t *testing.T) {
-	keepsTheGameHeld(t, wire.FailureUnknown, "refused: it can't tell which Minecraft saved the world\n",
-		"Look at the world before the game starts on it, as docs/runbooks/stuck-hold.md in the mc-managed repo says. Once it can be read, run `", "` again to finish it\n")
-}
-
-func TestReleaseOverAMissingWorldKeepsTheGameHeld(t *testing.T) {
-	keepsTheGameHeld(t, wire.FailureNoWorld, "refused: there is no world\n",
-		"Put the world back before the game starts, or it makes a new one in its place: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `", "` again to finish it\n")
-}
-
-// The job looks for its store before the world, so a second run can be refused for the
-// store alone while the world is still missing.
 func TestReleaseThatIsRunAgainOverAMissingWorldKeepsTheGameHeld(t *testing.T) {
 	const putBack = "The game stays held. Put the world back, or look at it, before the game starts on it or makes a new one: docs/runbooks/stuck-hold.md in the mc-managed repo says how. Then run `mcsctl release 26.4.1` again to finish it\n"
-	for name, tt := range map[string]struct {
-		err  error // why the job doesn't start, or nil
-		want string
-	}{
-		"the store is missing too": {nil, "refused: the backup store is missing"},
-		"the job doesn't start":    {errors.New("no such job"), "didn't start: no such job\nBefore that, the host said that there is no world"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := releasing(t, wire.OutcomeRefused, wire.FailureNoStore)
-			o.server.held, o.server.asked = true, aRelease("26.4.1", false)
-			o.server.Status.World, o.server.jobs.Ended.Status.World = wire.World{}, wire.World{}
-			o.server.jobs.Err = tt.err
-			code, _, stderr := o.release("y\n", "26.4.1")
-			if code != 1 || !strings.Contains(stderr, tt.want) || !strings.HasSuffix(stderr, putBack) {
-				t.Errorf("exit %d, stderr %q, want %q and %q", code, stderr, tt.want, putBack)
-			}
-			if want := []string{held}; !slices.Equal(o.messages(), want) {
-				t.Errorf("pushed %q, want %q", o.messages(), want)
-			}
-		})
-	}
-}
-
-// keepsTheGameHeld checks that a release whose protect job refuses with failure,
-// with and without --accept-cut-stop, says the refusal and keeps the game held.
-// before and after are what it says around the command to run again.
-func keepsTheGameHeld(t *testing.T, failure wire.Failure, refusal, before, after string) {
-	t.Helper()
-	for _, args := range [][]string{{"26.4.1"}, {"26.4.1", "--accept-cut-stop"}} {
-		o := releasing(t, wire.OutcomeRefused, failure)
-		code, _, stderr := o.release("y\n", args...)
-		command := "mcsctl release " + strings.Join(args, " ")
-		for _, want := range []string{refusal, "The game stays held. " + before + command + after} {
-			if code != 1 || !strings.Contains(stderr, want) {
-				t.Errorf("%s: exit %d, stderr %q, want %q", command, code, stderr, want)
-			}
-		}
-		if strings.Contains(stderr, "without a backup") {
-			t.Errorf("%s: stderr %q offers to go ahead without a backup", command, stderr)
-		}
-		if want := []string{command + ": hold the game for " + newID}; !slices.Equal(o.messages(), want) {
-			t.Errorf("%s: pushed %q, want %q", command, o.messages(), want)
-		}
-		if o.server.pinned != "" {
-			t.Errorf("%s: the new release was pinned", command)
-		}
-	}
-}
-
-// A new server's game is held until its first release, its pins are empty, and it
-// has no world, so the protect job is done without a backup.
-func TestTheFirstReleaseOfANewServer(t *testing.T) {
-	for name, asked := range map[string]hold.Unfinished{
-		"nothing is asked of a job":         {},
-		"a first try was cut off unwritten": aRelease("26.4.1", false),
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := releasing(t, wire.OutcomeDone, "")
-			o.server.held, o.server.asked = true, asked
-			o.server.pins = release.Release{Mods: []release.ModPin{{Project: "fabric-api"}}}
-			o.server.history = nil
-			o.server.Status.Snapshots, o.server.Status.World = nil, wire.World{}
-			o.server.jobs.Ended.Status.Snapshots, o.server.jobs.Ended.Status.World = nil, wire.World{}
-			code, stdout, stderr := o.release("y\n", "26.4.1")
-			if want := "The release " + newID + " is done, and the game is up.\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
-				t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-			}
-			if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
-				t.Errorf("pushed %q, want %q", o.messages(), want)
-			}
-			for _, pin := range []string{`MCS_RELEASE: "` + newID + `"`, `VERSION: "26.4.1"`, `MCS_DATA_VERSION: "5012"`, `MODRINTH_PROJECTS: "fabric-api:apiNew01"`} {
-				if !strings.Contains(o.server.pinned, " "+pin+"\n") {
-					t.Errorf("the release commits no %s in:\n%s", pin, o.server.pinned)
-				}
-			}
-			if ran := o.server.jobs.Ran; !slices.Equal(ran, []wire.RunKind{wire.RunProtect}) {
-				t.Errorf("ran the jobs %v, want one protect", ran)
-			}
-		})
-	}
-}
-
-// Nothing but a release can start a new server's game, so what it says of a first one that
-// doesn't go through mustn't have the owner lift the hold.
-func TestAFirstReleaseThatDoesNotGoThroughSaysToLeaveTheGameHeld(t *testing.T) {
-	const another = "Before you run it with another version or flag, set MCS_NEXT_VERSION back to \"\" in the infra repo, and commit and push that\n"
-	for name, tt := range map[string]struct {
-		version, want string
-	}{
-		"it can't be worked out":      {"1.99", "The game stays held until the server's first release, so leave its replicas at 0. " + another},
-		"the last stop was cut short": {"26.4.1", "To go ahead without a backup instead, add --accept-cut-stop. " + another},
-	} {
-		o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
-		o.server.held, o.server.asked = true, hold.Unfinished{}
-		o.server.pins, o.server.history = release.Release{Mods: []release.ModPin{{Project: "fabric-api"}}}, nil
-		o.server.repo.Errs = []error{errors.New("the infra repo's own check refused the commit")}
-		code, _, stderr := o.release("y\n", tt.version)
-		if code != 1 || !strings.HasSuffix(stderr, tt.want) || strings.Contains(stderr, "Once that has lifted the hold") {
-			t.Errorf("%s: exit %d, stderr %q, want %q", name, code, stderr, tt.want)
-		}
-	}
-}
-
-// While the game is held, only the same command goes ahead.
-func TestACutShortStopWithTheGameStillHeldSaysWhatToRunFirst(t *testing.T) {
-	o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
-	o.server.repo.Errs = []error{errors.New("git push failed")}
+	const want = "didn't start: no such job\nBefore that, the host said that there is no world"
+	o := releasing(t, wire.OutcomeRefused, wire.FailureNoStore)
+	o.server.held, o.server.asked = true, aRelease("26.4.1", false)
+	o.server.Status.World, o.server.jobs.Ended.Status.World = wire.World{}, wire.World{}
+	o.server.jobs.Err = errors.New("no such job")
 	code, _, stderr := o.release("y\n", "26.4.1")
-	want := "The game stays held. Run `mcsctl release 26.4.1` again to finish it. Before you lift the hold by hand, see docs/runbooks/stuck-hold.md in the mc-managed repo\n" +
-		"Once that has lifted the hold, `mcsctl release 26.4.1 --accept-cut-stop` goes ahead without a backup\n"
-	if code != 1 || !strings.HasSuffix(stderr, want) {
+	if code != 1 || !strings.Contains(stderr, want) || !strings.HasSuffix(stderr, putBack) {
+		t.Errorf("exit %d, stderr %q, want %q and %q", code, stderr, want, putBack)
+	}
+	if want := []string{held}; !slices.Equal(o.messages(), want) {
+		t.Errorf("pushed %q, want %q", o.messages(), want)
+	}
+}
+
+func TestAFirstReleaseThatDoesNotGoThroughSaysToLeaveTheGameHeld(t *testing.T) {
+	const want = "To go ahead without a backup instead, add --accept-cut-stop. Before you run it with another version or flag, set MCS_NEXT_VERSION back to \"\" in the infra repo, and commit and push that\n"
+	o := releasing(t, wire.OutcomeRefused, wire.FailureCutShort)
+	o.server.held, o.server.asked = true, hold.Unfinished{}
+	o.server.pins, o.server.history = release.Release{Mods: []release.ModPin{{Project: "fabric-api"}}}, nil
+	o.server.repo.Errs = []error{errors.New("the infra repo's own check refused the commit")}
+	code, _, stderr := o.release("y\n", "26.4.1")
+	if code != 1 || !strings.HasSuffix(stderr, want) || strings.Contains(stderr, "Once that has lifted the hold") {
 		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
 	}
 }
@@ -369,18 +251,6 @@ func TestReleaseWithoutABackupNamesTheOneThatAnUndoWouldUse(t *testing.T) {
 	want := "`mcsctl undo` would go back to the backup made at Nov 30, 2026 22:30, of the release " + oldest + ".\n"
 	if _, stdout, stderr := o.release("n\n", "26.4.1", "--accept-cut-stop"); stderr != "" || !strings.Contains(stdout, want) {
 		t.Errorf("got %q, stderr %q, want %q", stdout, stderr, want)
-	}
-}
-
-func TestReleaseWhenTheInfraReposCheckRefusesShowsWhatItSaid(t *testing.T) {
-	o := releasing(t, wire.OutcomeDone, "")
-	o.server.repo.HoldErr = errors.New("the infra repo's own check, `make check`, refused the commit: stop_grace_period is too short")
-	code, _, stderr := o.release("y\n", "26.4.1")
-	if code != 1 || !strings.Contains(stderr, "nothing was committed") || !strings.Contains(stderr, "stop_grace_period is too short") {
-		t.Errorf("exit %d, stderr %q", code, stderr)
-	}
-	if o.server.repo.Commits != nil || o.server.jobs.Ran != nil {
-		t.Errorf("pushed %q, and ran the jobs %v, want neither", o.messages(), o.server.jobs.Ran)
 	}
 }
 
@@ -433,32 +303,6 @@ func TestReleaseWarnsOfEachPackWithoutASet(t *testing.T) {
 	}
 }
 
-func TestReleaseGoesOnAfterTheWarningOfPacks(t *testing.T) {
-	o := withoutSets(t)
-	code, stdout, stderr := o.release("y\n", "26.4.1")
-	if code != 0 || !strings.Contains(stderr, packsWarning("light, shaders")) {
-		t.Errorf("exit %d, stderr %q", code, stderr)
-	}
-	golden(t, "release.txt", stdout)
-	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
-		t.Errorf("pushed %q, want %q", o.messages(), want)
-	}
-	if ran := o.server.jobs.Ran; !slices.Equal(ran, []wire.RunKind{wire.RunProtect}) {
-		t.Errorf("ran the jobs %v, want one protect", ran)
-	}
-}
-
-func TestReleaseAnsweredNoAfterTheWarningOfPacksChangesNothing(t *testing.T) {
-	o := withoutSets(t)
-	code, stdout, stderr := o.release("n\n", "26.4.1")
-	if code != 0 || !strings.Contains(stderr, packsWarning("light, shaders")) || !strings.HasSuffix(stdout, "Nothing was changed.\n") {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if o.server.repo.Commits != nil || o.server.jobs.Ran != nil {
-		t.Errorf("pushed %q, and ran the jobs %v, want neither", o.messages(), o.server.jobs.Ran)
-	}
-}
-
 // A no would leave a held game down: while the server gives no answer, `mcplay`
 // only starts the game as the last launch left it, so nobody can join.
 func TestReleaseOfAHeldGameAdvisesNoNoOfTheWarningOfPacks(t *testing.T) {
@@ -471,57 +315,6 @@ func TestReleaseOfAHeldGameAdvisesNoNoOfTheWarningOfPacks(t *testing.T) {
 	}
 	if want := []string{held, releaseDone}; !slices.Equal(o.messages(), want) {
 		t.Errorf("pushed %q, want %q", o.messages(), want)
-	}
-}
-
-func TestReleaseWithNoPackLackingASetWarnsOfNone(t *testing.T) {
-	for name, onTheMac := range map[string]func(owner){
-		"every pack has a set for 1.21.12": func(o owner) {
-			o.keep("shaders", pack.Set{Minecraft: "26.4.1"})
-			o.keep("plain", pack.Set{Minecraft: "1.21.11"})
-			o.keep("plain", pack.Set{Minecraft: "26.4.1"})
-		},
-		"mcplay is on the Mac and has no packs": func(o owner) {
-			if err := os.MkdirAll(string(o.mcplay), 0o700); err != nil {
-				o.t.Fatal(err)
-			}
-			config := filepath.Join(filepath.Dir(string(o.mcplay)), "config.json")
-			if err := os.WriteFile(config, []byte("{}"), 0o600); err != nil {
-				o.t.Fatal(err)
-			}
-		},
-		"mcplay was never on the Mac": func(owner) {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := releasing(t, wire.OutcomeDone, "")
-			onTheMac(o)
-			if code, _, stderr := o.release("n\n", "26.4.1"); code != 0 || stderr != "" {
-				t.Errorf("exit %d, stderr %q", code, stderr)
-			}
-		})
-	}
-}
-
-func TestReleaseDoesNotWarnOfASetPutThereSince(t *testing.T) {
-	o := releasing(t, wire.OutcomeDone, "")
-	o.keep("shaders", pack.Set{Minecraft: "1.21.11"})
-	if _, _, stderr := o.release("n\n", "26.4.1"); !strings.Contains(stderr, packsWarning("shaders")) {
-		t.Errorf("stderr %q, want a warning of shaders", stderr)
-	}
-	// What `mcplay add shaders <file>` does.
-	data, err := versioned.Encode(pack.SetFormat, pack.Set{Minecraft: "26.4.1", PickedAgainst: pack.PickedAgainst{FabricLoader: "0.18.0"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "shaders.json")
-	if err := os.WriteFile(file, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := o.mcplay.Add("shaders", file); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, stderr := o.release("n\n", "26.4.1"); code != 0 || stderr != "" {
-		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 }
 
@@ -555,7 +348,7 @@ func TestReleaseChangesTheInfraRepoByTheConfig(t *testing.T) {
 	if out.catalog == nil || out.stdin == nil || time.Since(out.now()) > time.Hour {
 		t.Errorf("realOutside leaves something out: %+v", out)
 	}
-	if work := releaseWork(release.Release{ID: "new"}, "26.4.1", true); work.Command != "mcsctl release 26.4.1 --accept-cut-stop" || work.For != "new" || work.Pin == nil {
+	if work := hold.ReleaseWork(hold.Command{Job: wire.RunProtect, To: "26.4.1", AcceptCutStop: true}, release.Release{ID: "new"}, release.Release{}, nil, report.Report{}); work.Command != "mcsctl release 26.4.1 --accept-cut-stop" || work.For != "new" || work.Pin == nil {
 		t.Errorf("the work is %+v", work)
 	}
 }

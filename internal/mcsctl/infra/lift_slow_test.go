@@ -14,9 +14,70 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold/holdtest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/run"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
+
+// heldFile is a compose file that holds the game for the release "new". It has too
+// few pins for another release to be put in it. liftedFile is the same file once
+// the hold is lifted.
+const (
+	heldFile = `services:
+  minecraft:
+    environment:
+      MCS_RELEASE: old
+    deploy:
+      replicas: 0
+  protect:
+    environment:
+      MCS_NEXT_RELEASE: "new"
+      MCS_NEXT_VERSION: ""
+      MCS_NEXT_DATA_VERSION: "0"
+      MCS_ACCEPT_CUT_STOP: ""
+`
+	liftedFile = `services:
+  minecraft:
+    environment:
+      MCS_RELEASE: old
+    deploy:
+      replicas: 1
+  protect:
+    environment:
+      MCS_NEXT_RELEASE: ""
+      MCS_NEXT_VERSION: ""
+      MCS_NEXT_DATA_VERSION: ""
+      MCS_ACCEPT_CUT_STOP: ""
+`
+)
+
+// newer is another release, which needs a file with a place for each pin.
+var newer = &release.Release{
+	ID:             "26.4.1-20261223-0905",
+	Minecraft:      wire.GameVersion{Name: "26.4.1", DataVersion: 5012},
+	Image:          release.Image{Tag: "2026.12.1-java25", Digest: "sha256:" + strings.Repeat("2", 64)},
+	FabricLoader:   "0.19.0",
+	FabricLauncher: "1.1.1",
+	Mods:           []release.ModPin{{Project: "stairs", Version: "stNew001"}},
+}
+
+// sampleFiles returns package infra's sample file, and the same file with the game
+// held.
+func sampleFiles(t *testing.T) (sample, held string) {
+	t.Helper()
+	text, err := os.ReadFile("testdata/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample = string(text)
+	return sample, strings.Replace(sample, "replicas: 1 # 0 holds the game", "replicas: 0 # 0 holds the game", 1)
+}
+
+// pushedCommit is one commit that the remote has, with the whole compose file.
+type pushedCommit struct {
+	Message string
+	Compose string
+}
 
 // throwaway is an infra repo made for one test: a bare repo to push to, and a
 // clone of it whose last commit holds the game.
@@ -30,6 +91,12 @@ type throwaway struct {
 // tests that use it aren't parallel.
 func newThrowaway(t *testing.T) throwaway {
 	t.Helper()
+	return newThrowawayWith(t, heldFile)
+}
+
+// newThrowawayWith is newThrowaway with compose as the first compose file.
+func newThrowawayWith(t *testing.T, compose string) throwaway {
+	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 	folder := t.TempDir()
@@ -39,7 +106,7 @@ func newThrowaway(t *testing.T) throwaway {
 	git(t, folder, "clone", w.remote, w.clone)
 	git(t, w.clone, "config", "user.name", "Sam")
 	git(t, w.clone, "config", "user.email", "sam@example.com")
-	write(t, filepath.Join(w.clone, w.repo.ComposeFile), holdtest.Held)
+	write(t, filepath.Join(w.clone, w.repo.ComposeFile), compose)
 	write(t, filepath.Join(w.clone, "notes.md"), "Mine\n")
 	write(t, filepath.Join(w.clone, "Makefile"), "check:\n\t@! git diff --cached | grep REFUSED\n")
 	git(t, w.clone, "add", ".")
@@ -49,11 +116,11 @@ func newThrowaway(t *testing.T) throwaway {
 }
 
 // pushed lists the commits that the remote has since the hold, the oldest first.
-func (w throwaway) pushed(t *testing.T) []holdtest.Commit {
+func (w throwaway) pushed(t *testing.T) []pushedCommit {
 	t.Helper()
-	var commits []holdtest.Commit
+	var commits []pushedCommit
 	for _, id := range strings.Fields(git(t, w.remote, "rev-list", "--reverse", "main"))[1:] {
-		commits = append(commits, holdtest.Commit{
+		commits = append(commits, pushedCommit{
 			Message: strings.TrimSpace(git(t, w.remote, "log", "-1", "--format=%B", id)),
 			Compose: git(t, w.remote, "show", id+":"+w.repo.ComposeFile),
 		})
@@ -81,10 +148,36 @@ func write(t *testing.T, path, text string) {
 }
 
 func TestTheInfraRepoKeepsTheContract(t *testing.T) {
-	holdtest.TestRepo(t, func(t *testing.T) (hold.Repo, func() []holdtest.Commit) {
-		w := newThrowaway(t)
-		return w.repo, func() []holdtest.Commit { return w.pushed(t) }
+	holdtest.TestRepo(t, func(t *testing.T) (hold.Repo, release.Release, func() []holdtest.Commit) {
+		_, held := sampleFiles(t)
+		w := newThrowawayWith(t, held)
+		current := read(t, held).release
+		return w.repo, current, func() []holdtest.Commit {
+			var commits []holdtest.Commit
+			for _, c := range w.pushed(t) {
+				file := read(t, c.Compose)
+				commits = append(commits, holdtest.Commit{Message: c.Message, Held: file.held, Pins: file.release})
+			}
+			return commits
+		}
 	})
+}
+
+// read says what a compose file holds and pins.
+func read(t *testing.T, compose string) (file struct {
+	held    bool
+	release release.Release
+}) {
+	t.Helper()
+	r := repo(&fakeGit{result: run.Result{Stdout: []byte(compose)}})
+	var err error
+	if file.held, err = r.Held(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if file.release, err = r.Release(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
 
 func TestLiftLeavesTheOwnersOtherEditsAlone(t *testing.T) {
@@ -118,7 +211,7 @@ func TestAHoldInACloneThatIsBehindIsNotMadeUntilAPull(t *testing.T) {
 	}
 	w.kimPushes(t)
 	again := func() error {
-		return w.repo.Hold(t.Context(), "Hold it", wire.RunProtect, map[string]string{"MCS_NEXT_RELEASE": "new"})
+		return w.repo.Hold(t.Context(), "Hold it", hold.Ask{Job: wire.RunProtect, For: "new"})
 	}
 	if err := again(); !errors.Is(err, hold.ErrBehind) || errors.As(err, new(hold.PushError)) || errors.Is(err, hold.ErrCommitLeft) {
 		t.Errorf("got %v, want only hold.ErrBehind", err)
@@ -133,19 +226,20 @@ func TestAHoldInACloneThatIsBehindIsNotMadeUntilAPull(t *testing.T) {
 	if err := again(); err != nil {
 		t.Errorf("after a pull: %v", err)
 	}
-	if got := w.pushed(t); len(got) != 3 || got[2] != (holdtest.Commit{Message: "Hold it", Compose: holdtest.Held}) {
+	if got := w.pushed(t); len(got) != 3 || got[2] != (pushedCommit{Message: "Hold it", Compose: heldFile}) {
 		t.Errorf("the remote has %q, want the hold last", got)
 	}
 }
 
 func TestAPushThatIsRefusedLeavesTheGameHeld(t *testing.T) {
-	w := newThrowaway(t)
+	_, held := sampleFiles(t)
+	w := newThrowawayWith(t, held)
 	w.kimPushes(t)
 	write(t, filepath.Join(w.clone, "notes.md"), "Mine, edited\n")
 	write(t, filepath.Join(w.clone, "new.md"), "New\n")
 	git(t, w.clone, "add", "notes.md", "new.md")
 
-	err := w.repo.Lift(t.Context(), "Lift it", holdtest.Pin)
+	err := w.repo.Lift(t.Context(), "Lift it", newer)
 	if !errors.Is(err, hold.ErrBehind) {
 		t.Errorf("got %v, want hold.ErrBehind", err)
 	}
@@ -174,14 +268,14 @@ func TestACommitThatTheInfraReposCheckRefusesIsNotMade(t *testing.T) {
 		t.Errorf("git status is %q, want nothing changed", got)
 	}
 	if got := w.pushed(t); got != nil {
-		t.Errorf("pushed %q, want nothing", got)
+		t.Errorf("pushed %+v, want nothing", got)
 	}
 }
 
 // The Makefile of the throwaway repo refuses a staged change with REFUSED in it.
 func TestACommitThatMakeCheckRefusesIsNotMade(t *testing.T) {
 	w := newThrowaway(t)
-	err := w.repo.Hold(t.Context(), "Hold it", wire.RunProtect, map[string]string{"MCS_NEXT_RELEASE": "REFUSED"})
+	err := w.repo.Hold(t.Context(), "Hold it", hold.Ask{Job: wire.RunProtect, For: "REFUSED"})
 	if err == nil || !strings.Contains(err.Error(), `+      MCS_NEXT_RELEASE: "REFUSED"`) {
 		t.Errorf("got %v, want what the check said of the staged change", err)
 	}
@@ -189,18 +283,19 @@ func TestACommitThatMakeCheckRefusesIsNotMade(t *testing.T) {
 		t.Errorf("git status is %q, want nothing changed", got)
 	}
 	if got := w.pushed(t); got != nil {
-		t.Errorf("pushed %q, want nothing", got)
+		t.Errorf("pushed %+v, want nothing", got)
 	}
 }
 
 func TestACommitThatIsMadeThoughGitFailsIsTakenBack(t *testing.T) {
-	w := newThrowaway(t)
+	_, held := sampleFiles(t)
+	w := newThrowawayWith(t, held)
 	hook := filepath.Join(w.clone, ".git", "hooks", "post-commit")
 	write(t, hook, "#!/bin/sh\nkill $PPID\n") // git itself, once it has committed
 	if err := os.Chmod(hook, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.repo.Lift(t.Context(), "Lift it", holdtest.Pin); err == nil || !strings.Contains(err.Error(), "git commit in the infra repo's clone: ") {
+	if err := w.repo.Lift(t.Context(), "Lift it", newer); err == nil || !strings.Contains(err.Error(), "git commit in the infra repo's clone: ") {
 		t.Errorf("got %v, want that git commit failed", err)
 	}
 	if held, err := w.repo.Held(t.Context()); err != nil || !held {
@@ -213,18 +308,19 @@ func TestACommitThatIsMadeThoughGitFailsIsTakenBack(t *testing.T) {
 		t.Errorf("git status is %q, want nothing changed", got)
 	}
 	if got := w.pushed(t); got != nil {
-		t.Errorf("pushed %q, want nothing", got)
+		t.Errorf("pushed %+v, want nothing", got)
 	}
 }
 
 func TestAPushThatFailsWithTheIndexLockedLeavesTheGameHeld(t *testing.T) {
-	w := newThrowaway(t)
+	sample, held := sampleFiles(t)
+	w := newThrowawayWith(t, held)
 	hook, lock := filepath.Join(w.clone, ".git", "hooks", "pre-push"), filepath.Join(w.clone, ".git", "index.lock")
 	write(t, hook, "#!/bin/sh\n: > .git/index.lock\nexit 1\n")
 	if err := os.Chmod(hook, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.repo.Lift(t.Context(), "Lift it", holdtest.Pin); err == nil || errors.Is(err, hold.ErrCommitLeft) {
+	if err := w.repo.Lift(t.Context(), "Lift it", newer); err == nil || errors.Is(err, hold.ErrCommitLeft) {
 		t.Errorf("got %v, want an error, with the commit taken back", err)
 	}
 	if held, err := w.repo.Held(t.Context()); err != nil || !held {
@@ -238,8 +334,8 @@ func TestAPushThatFailsWithTheIndexLockedLeavesTheGameHeld(t *testing.T) {
 	if err := w.repo.Lift(t.Context(), "Lift it again", nil); err != nil {
 		t.Errorf("the next one: %v", err)
 	}
-	if got := w.pushed(t); len(got) != 1 || got[0] != (holdtest.Commit{Message: "Lift it again", Compose: holdtest.Lifted}) {
-		t.Errorf("pushed %q, want only the next one's commit", got)
+	if got := w.pushed(t); len(got) != 1 || got[0] != (pushedCommit{Message: "Lift it again", Compose: sample}) {
+		t.Errorf("pushed %+v, want only the next one's commit", got)
 	}
 }
 
@@ -303,8 +399,8 @@ func TestLiftWorksAgainAfterItWasStoppedInACommit(t *testing.T) {
 			if err := w.repo.Lift(t.Context(), "Lift it again", nil); err != nil {
 				t.Errorf("the next one: %v", err)
 			}
-			if got := w.pushed(t); len(got) != 1 || got[0] != (holdtest.Commit{Message: "Lift it again", Compose: holdtest.Lifted}) {
-				t.Errorf("pushed %q, want only the next one's commit", got)
+			if got := w.pushed(t); len(got) != 1 || got[0] != (pushedCommit{Message: "Lift it again", Compose: liftedFile}) {
+				t.Errorf("pushed %+v, want only the next one's commit", got)
 			}
 		})
 	}

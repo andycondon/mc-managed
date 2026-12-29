@@ -1,6 +1,13 @@
 // Package hold does a release or an undo that the owner has agreed to: it holds the
 // game and has the job run on the host, and from how that went it decides what is
 // committed, and whether the game stays held.
+//
+// Before that, it plans the release or the undo that the owner is asked about, and decides
+// what the work asks of its job, what it pins and what it puts back when it isn't done, and
+// whether an undo finishes an earlier one or is a new one.
+// It says what the owner does next when a release can't go ahead, and warns of packs with
+// no set, in other words while the game is held. It also decides whether a command may
+// act on the host now, a backup and the hourly watch included.
 package hold
 
 import (
@@ -10,6 +17,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -18,19 +26,19 @@ import (
 type Repo interface {
 	// Held says whether the game is held, as last committed.
 	Held(ctx context.Context) (bool, error)
-	// Hold commits and pushes the game's compose file with the game held and each
-	// setting in ask set for the job, in one commit with that message. The game may
-	// be held already, for an earlier attempt. After an error the file is as it was,
-	// unless the error is ErrCommitLeft. A PushError and an ErrBehind are as Lift's.
-	Hold(ctx context.Context, message string, job wire.RunKind, ask map[string]string) error
-	// Lift commits and pushes the game's compose file with the hold lifted, in
-	// one commit with that message. pin puts another release's pins in the file,
-	// in the same commit; nil leaves the current release. After an error the
-	// game is still held. It is ErrCommitLeft when the commit may be there still,
-	// for the next commit's push to take along, and has a PushError in it when the
-	// commit may have been pushed all the same. ErrBehind in it says that the push
-	// was refused, so nothing was pushed.
-	Lift(ctx context.Context, message string, pin func(compose []byte) ([]byte, error)) error
+	// Hold commits and pushes a hold of the game, with its job asked for ask, in one
+	// commit with that message. The game may be held already, for an earlier
+	// attempt. After an error nothing has changed, unless the error is
+	// ErrCommitLeft. A PushError and an ErrBehind are as Lift's.
+	Hold(ctx context.Context, message string, ask Ask) error
+	// Lift commits and pushes the lifting of the hold, in one commit with that
+	// message. The same commit pins the release pin; nil leaves the current
+	// release. After an error the game is still
+	// held. It is ErrCommitLeft when the commit may be there still, for the next
+	// commit's push to take along, and has a PushError in it when the commit may
+	// have been pushed all the same. ErrBehind in it says that the push was
+	// refused, so nothing was pushed.
+	Lift(ctx context.Context, message string, pin *release.Release) error
 }
 
 // ErrCommitLeft is in a Repo's error when it couldn't take its commit back.
@@ -49,21 +57,35 @@ func (e PushError) Error() string { return e.Err.Error() }
 // Unwrap returns why the push failed.
 func (e PushError) Unwrap() error { return e.Err }
 
+// Ask is what a hold asks of the job that it holds the game for.
+type Ask struct {
+	Job           wire.RunKind     // RunProtect for a release, RunUndo for an undo
+	For           string           // the new release's ID, or the undo's
+	Minecraft     wire.GameVersion // of the new release; zero for an undo
+	AcceptCutStop bool             // whether a release goes ahead though the game's stop is cut short
+	To            string           // the ID of the release that an undo goes back to
+}
+
 // Work is a release or an undo that has the game held.
 type Work struct {
-	Job     wire.RunKind                         // RunProtect for a release, RunUndo for an undo
-	For     string                               // the new release's ID, or the undo's: what the hold tells the job
-	Ask     map[string]string                    // the job's settings that the hold sets, For among them
-	Command string                               // what the owner ran, such as "mcsctl release 1.21.11"
-	Resumed bool                                 // whether the job may have been started for it already, as by an earlier run of the command
-	Pin     func(compose []byte) ([]byte, error) // puts the pins to commit in the game's compose file, once the job succeeded
-	First   bool                                 // whether it is the server's first release, so that having no world is right
-	NoWorld bool                                 // whether the newest report from before it has no world that can be read, though it isn't the first release
-	// Back puts back, in the game's compose file, the mods that the current release
-	// was made with, when the current release comes back. It is nil when they weren't
-	// edited.
-	Back func(compose []byte) ([]byte, error)
+	Ask                      // what the hold asks of the job
+	Command string           // what the owner ran, such as "mcsctl release 1.21.11"
+	Resumed bool             // whether the job may have been started for it already, as by an earlier run of the command
+	Pin     *release.Release // the release to pin, once the job succeeded
+	World   WorldBefore      // what is known of the world before the work; WorldDue for an undo
+	// Back is the current release with the mods that it was made with, to pin when
+	// the current release comes back. It is nil when the mods weren't edited.
+	Back *release.Release
 }
+
+// WorldBefore is what is known, before a release, of whether the server has a world.
+type WorldBefore int
+
+const (
+	WorldDue     WorldBefore = iota // there should be one, and no report says otherwise
+	WorldNotDue                     // it is the server's first release, so having none is right
+	WorldNotSeen                    // there should be one, but the newest report has none that can be read
+)
 
 // Finisher finishes what has the game held. Finish gives no report back, so a
 // caller that keeps the last one gives it a Host that keeps each as it comes.
@@ -190,7 +212,7 @@ func (f finding) remember(next finding) finding {
 func (f Finisher) Finish(ctx context.Context, w Work) error {
 	inARow := 0        // how many tries were lost
 	var before finding // against the world, from this run of the job or an earlier one
-	if w.NoWorld {
+	if w.World == WorldNotSeen {
 		before = finding{world: unseen, why: errors.New("the host said that there is no world, or that it can't be read")}
 	}
 	// Only the waits count, so an earlier attempt's long backup uses up none of
@@ -271,7 +293,7 @@ func (f Finisher) try(ctx context.Context, w Work) finding {
 	found := w.judge(ended)
 	// The job checks its store before the world, so it can refuse over a missing world
 	// without a word of it. The report is from after the job.
-	if w.Job == wire.RunProtect && !w.First && found.work != succeeded && found.world == fit && ended.Status.World.Version == nil {
+	if w.Job == wire.RunProtect && w.World != WorldNotDue && found.work != succeeded && found.world == fit && ended.Status.World.Version == nil {
 		found.world = unseen
 		found.why = fmt.Errorf("%w\nThe host also says that there is no world, or that it can't be read", found.why)
 	}

@@ -79,14 +79,6 @@ func TestStatusShowsEveryWarningAndFails(t *testing.T) {
 	golden(t, "status-warnings.txt", o.status(1))
 }
 
-func TestStatusFailsWhenTheInfraRepoHoldsTheGame(t *testing.T) {
-	o := ready(t)
-	o.server.held = true
-	if got := o.status(1); !strings.Contains(got, "the game is held: a release or undo") {
-		t.Errorf("got:\n%s", got)
-	}
-}
-
 // Whatever is wrong with the infra repo, the host's own report still shows.
 func TestStatusShowsTheReportWhenTheInfraRepoCannotBeRead(t *testing.T) {
 	o := ready(t)

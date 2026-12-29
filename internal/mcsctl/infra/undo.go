@@ -36,7 +36,3 @@ const (
 	undoID = "MCS_UNDO_ID"
 	undoTo = "MCS_UNDO_TO"
 )
-
-// UndoAsk returns what a hold for the undo with that ID, back to the release to,
-// asks of the undo job.
-func UndoAsk(id, to string) map[string]string { return map[string]string{undoID: id, undoTo: to} }

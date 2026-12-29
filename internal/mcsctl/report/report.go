@@ -5,7 +5,7 @@ package report
 import (
 	"context"
 	"errors"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
@@ -44,9 +44,10 @@ type Report struct {
 }
 
 // Fetch asks the host for a report. last is the newest Status kept from before,
-// or nil, and stands in when the host gives no new one, or gives last again. Held
-// and HeldErr are left for the caller, who asks the infra repo.
-func Fetch(ctx context.Context, h Host, last *wire.Status) Report {
+// or nil, and stands in when the host gives no new one, or gives last again. A new
+// one is given to keep, to be the next last. Held and HeldErr are left for the
+// caller, who asks the infra repo.
+func Fetch(ctx context.Context, h Host, last *wire.Status, keep func(wire.Status)) Report {
 	running, status, err := h.Ask(ctx)
 	switch {
 	case err != nil:
@@ -56,6 +57,7 @@ func Fetch(ctx context.Context, h Host, last *wire.Status) Report {
 	case last != nil && status.At.Equal(last.At): // not Before: the host's clock may have been set back
 		return Report{Guard: last, Err: errors.New("it gave the last one again: check the exchange-folder setting")}
 	}
+	keep(status)
 	return Report{Guard: &status, New: true}
 }
 
@@ -81,8 +83,18 @@ const (
 // Warnings returns everything that needs the owner's attention: mcsctl's own
 // warnings, then mcs-guard's. When the report isn't new they are as old as Guard
 // is, but for Held. When it isn't known whether the game is held, a game that is
-// down is warned of.
+// down is warned of. A release that didn't go through is left out once nothing is left
+// to do about it.
 func (r Report) Warnings() []wire.Warning {
+	var warnings []wire.Warning
+	for _, a := range r.Attention() {
+		warnings = append(warnings, a.Warning)
+	}
+	return warnings
+}
+
+// own returns the warnings that mcsctl adds.
+func (r Report) own() []wire.Warning {
 	var warnings []wire.Warning
 	if r.Guard != nil {
 		switch {
@@ -99,26 +111,107 @@ func (r Report) Warnings() []wire.Warning {
 	if r.Held && r.Job == "" {
 		warnings = append(warnings, wire.Warning{ID: Held, Text: "the game is held: a release or undo is going on, or didn't finish. If none is going on, run the same command again to finish it"})
 	}
-	if r.Guard != nil {
-		warnings = append(warnings, r.Guard.Warnings...)
-	}
 	return warnings
 }
 
-// Advice says what to do about one of the report's Warnings, in a sentence without its
-// full stop, or "" for a warning that this mcsctl doesn't know.
-func (r Report) Advice(w wire.Warning) string {
-	switch w.ID {
+// AllWell says whether nothing needs attention: the host gave no error, the infra
+// repo could say whether the game is held, and there is no warning.
+func (r Report) AllWell() bool {
+	return r.Err == nil && r.HeldErr == nil && len(r.Warnings()) == 0
+}
+
+// WarnsFromOldReport says whether some warning is from a Guard that isn't new, and
+// so is as old as it. Held comes from the infra repo, so it never is.
+func (r Report) WarnsFromOldReport() bool {
+	return r.Guard != nil && !r.New &&
+		slices.ContainsFunc(r.Warnings(), func(w wire.Warning) bool { return w.ID != Held })
+}
+
+// GameWords is what to tell a person the game is doing. A state that this mcsctl
+// doesn't know is told in its own word.
+func GameWords(g wire.GameState) string {
+	if g == wire.GameSilent {
+		return "not answering"
+	}
+	return string(g)
+}
+
+// Attention is a warning, with what to do about it.
+type Attention struct {
+	Warning wire.Warning
+	Advice  string // a sentence without its full stop, or "" when there is none
+}
+
+// Attention returns the report's Warnings, in their order, each with its advice. A
+// warning that this mcsctl doesn't know has none.
+func (r Report) Attention() []Attention {
+	var all []Attention
+	for _, warning := range r.own() {
+		all = append(all, Attention{Warning: warning, Advice: advice(warning.ID)})
+	}
+	if r.Guard == nil {
+		return all
+	}
+	// mcs-guard writes one WarningBackupFailed for each of these jobs, in this order,
+	// so they pair up by place. With more or fewer warnings than jobs, nothing says
+	// which job a warning is of, so each is kept, and none gets advice rather than
+	// another job's.
+	failed := r.failedJobs()
+	var ofAJob int
+	for _, warning := range r.Guard.Warnings {
+		if warning.ID == wire.WarningBackupFailed {
+			ofAJob++
+		}
+	}
+	if ofAJob != len(failed) {
+		failed = nil
+	}
+	for _, warning := range r.Guard.Warnings {
+		a := Attention{Warning: warning, Advice: advice(warning.ID)}
+		if warning.ID == wire.WarningBackupFailed && len(failed) > 0 {
+			kind := failed[0]
+			failed = failed[1:]
+			if kind == wire.RunProtect && r.releaseIsOver() {
+				continue
+			}
+			a.Advice = job.Advice(r.Guard.LastRun[kind].Failure)
+		}
+		all = append(all, a)
+	}
+	return all
+}
+
+// failedJobs returns the jobs that failed that mcs-guard warns of, in the order of its
+// warnings. A protect or undo that only ran before its hold was applied isn't one.
+func (r Report) failedJobs() []wire.RunKind {
+	var failed []wire.RunKind
+	for _, kind := range []wire.RunKind{wire.RunBackup, wire.RunProtect, wire.RunUndo} {
+		run, ran := r.Guard.LastRun[kind]
+		tooEarly := kind != wire.RunBackup && (run.Failure == wire.FailureNotAsked || run.Failure == wire.FailureRunning)
+		if ran && run.Outcome != wire.OutcomeDone && !tooEarly {
+			failed = append(failed, kind)
+		}
+	}
+	return failed
+}
+
+// releaseIsOver says whether nothing is left to do about a release whose protect refused
+// or failed. The game isn't held for it any more, so the current release is back, and a
+// backup job that started later was done: it found the store sound, with room in it, and
+// a world that it could read after a clean stop. mcs-guard can't say this, since it
+// doesn't know whether the game is held.
+func (r Report) releaseIsOver() bool {
+	protect, backup := r.Guard.LastRun[wire.RunProtect], r.Guard.LastRun[wire.RunBackup]
+	return !r.Held && r.HeldErr == nil && backup.Outcome == wire.OutcomeDone && backup.At.After(protect.At)
+}
+
+// advice says what to do about a warning, when that doesn't depend on a job.
+func advice(id wire.WarningID) string {
+	switch id {
 	case GameDown, Unhealthy:
 		return "A game that is starting shows this for a few minutes. If it stays this way, see " + runbook.CrashingGame
 	case Held:
 		return "The infra repo's last commits name that command. Before you lift the hold by hand, see " + runbook.StuckHold
-	case wire.WarningBackupFailed:
-		for kind, run := range r.Guard.LastRun {
-			if strings.HasPrefix(w.Text, "the last "+string(kind)+" failed") {
-				return job.Advice(run.Failure)
-			}
-		}
 	case wire.WarningStoreMissing:
 		return "Look for the right store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore
 	case wire.WarningBackupOld:

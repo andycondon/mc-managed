@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/config"
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
-	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -39,63 +37,30 @@ func undoCommand(out outside) *cli.Command {
 					return err
 				}
 
-				id := unfinished.UndoID
-				var current, old release.Release
-				if id != "" {
-					to := unfinished.Command.To
-					if old, err = release.Committed(history, to); err != nil {
-						return fmt.Errorf("%w\nThe game stays held. Once they are in that history, run `mcsctl undo %s` again to finish it", err, to)
-					}
-					if current, err = repo.Release(ctx); err != nil {
-						return fmt.Errorf("%w\nThe game stays held. Once that is put right, run `mcsctl undo %s` again to finish it", err, to)
-					}
-					fmt.Fprintf(env.Stdout, "Finishing the undo to the release %s, which you said yes to before.\n", to)
+				current, err := repo.Release(ctx)
+				plan, err := hold.UndoFacts{
+					Named: named, Unfinished: unfinished, History: history,
+					Current: current, CurrentErr: err, Report: now, HostName: c.DisplayName,
+				}.Plan()
+				if err != nil {
+					return err
+				}
+				if plan.Finishes {
+					fmt.Fprintf(env.Stdout, "Finishing the undo to the release %s, which you said yes to before.\n", plan.Undo.To.ID)
 				} else {
-					if current, err = repo.Release(ctx); err != nil {
-						return err
-					}
-					if now.Guard == nil {
-						return fmt.Errorf("it isn't known which backups there are, so nothing was changed: run it again once %s gives a new report", c.DisplayName)
-					}
-					undo, err := release.PlanUndo(history, current.ID, now.Guard.Snapshots, named)
-					if errors.Is(err, release.ErrNoBackup) {
-						return fmt.Errorf("nothing was changed: %w\n`mcsctl release <minecraft-version>` changes what runs without going back", err)
-					}
-					if err != nil {
-						return fmt.Errorf("nothing was changed: %w", err)
-					}
-					printUndo(env.Stdout, c.DisplayName, current.ID, undo, now, out.zone)
+					printUndo(env.Stdout, c.DisplayName, current.ID, plan.Undo, now, out.zone)
 					if !confirm(env.Stdout, out.stdin, "\nGo ahead, and lose what was played since then? The game stops for it.") {
 						fmt.Fprintln(env.Stdout, "Nothing was changed.")
 						return nil
 					}
-					id, old = newUndoID(out.now().In(out.zone)), undo.To
 				}
-				work := undoWork(id, old)
-				work.Back = modsBack(current, history)
-				if err := carryOut(ctx, env, out, c, places, work); err != nil {
+				if err := carryOut(ctx, env, out, c, places, plan.Work(out.now().In(out.zone))); err != nil {
 					return err
 				}
-				fmt.Fprintf(env.Stdout, "The undo is done: the release %s is back with its world, and the game is up.\n", old.ID)
+				fmt.Fprintf(env.Stdout, "The undo is done: the release %s is back with its world, and the game is up.\n", plan.Undo.To.ID)
 				return nil
 			}
 		}),
-	}
-}
-
-// newUndoID returns the ID of an undo made now. It has the seconds, since mcs-guard
-// does nothing for an undo whose ID it has done.
-func newUndoID(now time.Time) string { return "undo-" + now.Format("20060102-150405") }
-
-// undoWork is what the hold does for the undo with that ID, back to the release old.
-//
-// Its command names the release, also when the owner didn't, so that running it
-// again never goes back a release further: once the undo is committed, it refuses.
-// A plain `mcsctl undo` finishes an unfinished undo too, so it counts as the same command.
-func undoWork(id string, old release.Release) hold.Work {
-	return hold.Work{
-		Job: wire.RunUndo, For: id, Pin: infra.Pin(old), Ask: infra.UndoAsk(id, old.ID),
-		Command: hold.Command{Job: wire.RunUndo, To: old.ID}.String(),
 	}
 }
 

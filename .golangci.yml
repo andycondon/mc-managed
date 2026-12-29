@@ -119,16 +119,42 @@ linters:
           msg: *starts
         - pattern: '^syscall\.(ForkExec|StartProcess|Exec)$'
           msg: *starts
+        # The names a command would decide by: how a job ended and why, and what
+        # the game is doing. Their types are free. The pinned values and a job's
+        # settings have a pattern of their own below.
+        - pattern: '^wire\.(Outcome|Failure)[A-Z]\w*$'
+          pkg: &wire '^github\.com/andycondon/mc-managed/internal/wire$'
+          msg: &decides "a command doesn't decide on a job's outcome or failure or on the game's state: that belongs in the domain, so ask it there"
+        # A new GameState constant has to be added to this pattern by name. It
+        # can't be a prefix match: the types GameState and GameVersion start with
+        # Game too, and a command may use them.
+        - pattern: '^wire\.Game(Down|Up|Silent)$'
+          pkg: *wire
+          msg: *decides
+        # Only package infra writes the pins and reads a job's settings by name.
+        - pattern: '^infra\.(Pin|Settings)$'
+          pkg: '^github\.com/andycondon/mc-managed/internal/mcsctl/infra$'
+          msg: "a command doesn't make the pinned values or name a job's settings: what to pin and what to ask belongs in the domain, so give package hold a release or a hold.Ask, and package infra writes them"
     nolintlint:
       require-explanation: true
   exclusions:
     generated: disable
     rules:
-      # forbidigo has no paths of its own. Its rule leaves out the files that
+      # forbidigo has no paths of its own, so its rules are told apart here by
+      # their messages. The one on starting programs leaves out the files that
       # only-run-starts-programs leaves out, and each program's main.go, which
       # makes the run.Exec that the rest is given.
       - linters: [forbidigo]
+        text: only main makes a run\.Exec
         path: (_slow_test\.go$|^internal/slowtest/|^internal/run/run\.go$|^cmd/[^/]+/main\.go$)
+      # The ones on decisions, the wire constants' and the pinned values' and
+      # settings', hold under cmd/ only, and not in tests.
+      - linters: [forbidigo]
+        text: belongs in the domain
+        path-except: ^cmd/
+      - linters: [forbidigo]
+        text: belongs in the domain
+        path: _test\.go$
 
 issues:
   max-issues-per-linter: 0

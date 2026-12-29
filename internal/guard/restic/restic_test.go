@@ -75,7 +75,7 @@ func TestAFailureSaysWhatResticSaidInOneLine(t *testing.T) {
 		answer run.Result
 		want   string
 	}{
-		"in use":        {failed(11, `{"message_type":"exit_error","code":11,"message":"unable to create lock"}`), "restic forget: the store was still in use after 5m, so run this again once the other job or copy is done"},
+		"in use":        {failed(11, `{"message_type":"exit_error","code":11,"message":"unable to create lock"}`), "restic forget: the store was still in use after 5m, so run this again once the other job or copy is done. When none is running, a job that was killed left its lock, and a run that starts 30 minutes after that clears it"},
 		"a stack trace": {failed(1, `{"message_type":"exit_error","code":1,"message":"Fatal: no\ngithub.com/restic/x.go:57"}`), "restic forget failed with exit code 1: Fatal: no"},
 		"plain text":    {failed(1, "it is broken\n\n"), "restic forget failed with exit code 1: it is broken"},
 		"nothing":       {failed(1, ""), "restic forget failed with exit code 1: it doesn't say why, so look the store over with `restic check`"},
@@ -122,6 +122,25 @@ func TestSnapshotsReadsEachBackupAndItsTags(t *testing.T) {
 // resticArgs are the arguments of a call of restic on the store in /backups.
 func resticArgs(more ...string) []string {
 	return append([]string{"--repo=/backups", "--insecure-no-password", "--no-cache", "--json"}, more...)
+}
+
+func TestIDReadsTheStoresID(t *testing.T) {
+	id := func(left ...run.Result) (string, error) {
+		return restic.Store{Runner: &answers{left: left}, Folder: "/backups"}.ID(t.Context())
+	}
+	if got, err := id(run.Result{Stdout: []byte(`{"version":2,"id":"5b9a"}`)}); err != nil || got != "5b9a" {
+		t.Errorf("got %q, %v, want the ID 5b9a", got, err)
+	}
+	if got, err := id(failed(10, "")); !errors.Is(err, backup.ErrNoStore) || got != "" {
+		t.Errorf("got %q, %v, want a missing store", got, err)
+	}
+	if got, err := id(failed(1, `{"message_type":"exit_error","code":1,"message":"config is damaged"}`)); !errors.Is(err, backup.ErrDamaged) || got != "" {
+		t.Errorf("got %q, %v, want a damaged store", got, err)
+	}
+	// With no answer left, the runner can't run restic at all.
+	if got, err := id(); err == nil || err.Error() != "no answer left" || got != "" {
+		t.Errorf("got %q, %v, want the runner's error", got, err)
+	}
 }
 
 func TestSizeReadsTheSizeOfTheRestoredBackup(t *testing.T) {
@@ -190,6 +209,36 @@ func TestAFailedRestoreSaysWhichFileFailed(t *testing.T) {
 				t.Errorf("got damaged %t, want %t", got, tt.damaged)
 			}
 		})
+	}
+}
+
+func TestSaveKeepsAWholeBackupAndSaysThatItIsNew(t *testing.T) {
+	runner := &answers{left: []run.Result{
+		{}, // unlock
+		{Stdout: []byte(`{"message_type":"summary","snapshot_id":"1f0c"}`)},
+	}}
+	saved, err := restic.Store{Runner: runner}.Save(t.Context(), backup.Backup{Folder: "/data/world"})
+	if err != nil || saved != (backup.Saved{ID: "1f0c", New: true}) {
+		t.Errorf("got %+v, %v, want the new backup 1f0c", saved, err)
+	}
+	if len(runner.ran) != 2 {
+		t.Errorf("got the calls %+v, want none after the backup", runner.ran)
+	}
+}
+
+func TestCheckPassesOnlyAStoreThatResticCouldCheck(t *testing.T) {
+	check := func(left ...run.Result) error {
+		return restic.Store{Runner: &answers{left: left}}.Check(t.Context())
+	}
+	if err := check(run.Result{}); err != nil {
+		t.Errorf("a sound store: got %v", err)
+	}
+	if err := check(failed(1, `{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)); !errors.Is(err, backup.ErrDamaged) {
+		t.Errorf("got %v, want a damaged store", err)
+	}
+	// With no answer left, the runner can't run restic at all.
+	if err := check(); err == nil || err.Error() != "no answer left" {
+		t.Errorf("got %v, want the runner's error", err)
 	}
 }
 

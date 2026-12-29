@@ -1,0 +1,23 @@
+commit: mcsctl undo 1.21.10-20261101-1200: hold the game for undo-20261222-164500
+line 43
+-      replicas: 1 # 0 holds the game
++      replicas: 0 # 0 holds the game
+line 104
+-      MCS_UNDO_ID: ""
++      MCS_UNDO_ID: "undo-20261222-164500"
+line 105
+-      MCS_UNDO_TO: ""
++      MCS_UNDO_TO: "1.21.10-20261101-1200"
+commit: mcsctl undo 1.21.10-20261101-1200: not done, so the current release comes back
+line 43
+-      replicas: 0 # 0 holds the game
++      replicas: 1 # 0 holds the game
+line 52
+-      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stHand01"
++      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stOld001"
+line 104
+-      MCS_UNDO_ID: "undo-20261222-164500"
++      MCS_UNDO_ID: ""
+line 105
+-      MCS_UNDO_TO: "1.21.10-20261101-1200"
++      MCS_UNDO_TO: ""

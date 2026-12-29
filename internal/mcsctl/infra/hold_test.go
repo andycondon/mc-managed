@@ -17,16 +17,16 @@ func committing(compose string) Repo {
 
 func TestTheInfraRepoSaysWhatIsUnfinished(t *testing.T) {
 	holdtest.TestUnfinished(t, func(t *testing.T, held bool, asked hold.Unfinished) func(context.Context) (hold.Unfinished, error) {
-		var ask map[string]string
+		var ask hold.Ask
 		switch asked.Command.Job {
 		case wire.RunProtect:
 			to := next
 			to.Minecraft.Name = asked.Command.To
-			ask = ProtectAsk(to, asked.Command.AcceptCutStop)
+			ask = hold.Ask{Job: wire.RunProtect, For: to.ID, Minecraft: to.Minecraft, AcceptCutStop: asked.Command.AcceptCutStop}
 		case wire.RunUndo:
-			ask = UndoAsk(asked.UndoID, asked.Command.To)
+			ask = hold.Ask{Job: wire.RunUndo, For: asked.UndoID, To: asked.Command.To}
 		}
-		compose, err := holding([]byte(sample), string(asked.Command.Job), ask)
+		compose, err := holding([]byte(sample), string(asked.Command.Job), Settings(ask))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestTheInfraRepoSaysWhatIsUnfinished(t *testing.T) {
 }
 
 func TestAFileThatAsksForBothIsAnUnfinishedUndo(t *testing.T) {
-	compose, err := holding([]byte(sample), "undo", UndoAsk("undo-1", "old"))
+	compose, err := holding([]byte(sample), "undo", Settings(hold.Ask{Job: wire.RunUndo, For: "undo-1", To: "old"}))
 	if err != nil {
 		t.Fatal(err)
 	}

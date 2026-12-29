@@ -21,6 +21,7 @@ import (
 
 	"github.com/andycondon/mc-managed/internal/duration"
 	"github.com/andycondon/mc-managed/internal/protection"
+	"github.com/andycondon/mc-managed/internal/retention"
 )
 
 // Job is one of mcs-guard's jobs on the host, by the name of its command.
@@ -98,11 +99,11 @@ var all = []setting{
 	{name: "MCS_RELEASE", jobs: everyJob, read: id(func(s *Settings) *string { return &s.Release })},
 	{name: "MCS_DATA_VERSION", jobs: everyJob, read: dataVersion(func(s *Settings) *int { return &s.DataVersion })},
 
-	{name: "MCS_KEEP_DAILY", jobs: backup, needs: backup, read: count(1, func(s *Settings) *int { return &s.Retention.Daily })},
-	{name: "MCS_KEEP_WEEKLY", jobs: backup, needs: backup, read: count(0, func(s *Settings) *int { return &s.Retention.Weekly })},
-	{name: "MCS_KEEP_MONTHLY", jobs: backup, needs: backup, read: count(0, func(s *Settings) *int { return &s.Retention.Monthly })},
-	{name: "MCS_KEEP_RELEASES", jobs: backup, unset: protection.DefaultKeepReleases, read: count(1, func(s *Settings) *int { return &s.Retention.KeepReleases })},
-	{name: "MCS_PROTECT_FOR", jobs: backup, unset: protection.DefaultProtectFor, read: length(24*time.Hour, "1d", func(s *Settings) *time.Duration { return &s.Retention.ProtectFor })},
+	{name: "MCS_KEEP_DAILY", jobs: backup, needs: backup, read: count(retention.LeastDaily, func(s *Settings) *int { return &s.Retention.Daily })},
+	{name: "MCS_KEEP_WEEKLY", jobs: backup, needs: backup, read: count(retention.LeastWeekly, func(s *Settings) *int { return &s.Retention.Weekly })},
+	{name: "MCS_KEEP_MONTHLY", jobs: backup, needs: backup, read: count(retention.LeastMonthly, func(s *Settings) *int { return &s.Retention.Monthly })},
+	{name: "MCS_KEEP_RELEASES", jobs: backup, unset: protection.DefaultKeepReleases, read: count(retention.LeastReleases, func(s *Settings) *int { return &s.Retention.KeepReleases })},
+	{name: "MCS_PROTECT_FOR", jobs: backup, unset: protection.DefaultProtectFor, read: length(retention.LeastProtectDays*24*time.Hour, fmt.Sprintf("%dd", retention.LeastProtectDays), func(s *Settings) *time.Duration { return &s.Retention.ProtectFor })},
 
 	{name: "MCS_NEXT_RELEASE", jobs: protect, read: id(func(s *Settings) *string { return &s.NextRelease })},
 	{name: "MCS_NEXT_VERSION", jobs: protect, with: "MCS_NEXT_RELEASE", read: id(func(s *Settings) *string { return &s.NextVersion })},
@@ -223,15 +224,14 @@ func length(least time.Duration, written string, field func(*Settings) *time.Dur
 	}
 }
 
-// count reads how many of something to keep. restic takes -1 as all of them, so a
-// number below least is never let through.
+// count reads how many of something to keep, at least least.
 func count(least int, field func(*Settings) *int) func(*Settings, string) error {
 	return func(s *Settings, value string) error {
-		n, err := strconv.ParseUint(value, 10, 16)
-		if err != nil || int(n) < least {
-			return fmt.Errorf("is %q: use a whole number from %d to %d", value, least, math.MaxUint16)
+		n, err := retention.Count(value, least)
+		if err != nil {
+			return err
 		}
-		*field(s) = int(n)
+		*field(s) = n
 		return nil
 	}
 }

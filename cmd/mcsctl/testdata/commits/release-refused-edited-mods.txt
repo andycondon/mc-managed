@@ -1,0 +1,29 @@
+commit: mcsctl release 26.4.1: hold the game for 26.4.1-20261222-1645
+line 43
+-      replicas: 1 # 0 holds the game
++      replicas: 0 # 0 holds the game
+line 93
+-      MCS_NEXT_RELEASE: ""
++      MCS_NEXT_RELEASE: "26.4.1-20261222-1645"
+line 94
+-      MCS_NEXT_VERSION: ""
++      MCS_NEXT_VERSION: "26.4.1"
+line 95
+-      MCS_NEXT_DATA_VERSION: ""
++      MCS_NEXT_DATA_VERSION: "5012"
+commit: mcsctl release 26.4.1: not done, so the current release comes back
+line 43
+-      replicas: 0 # 0 holds the game
++      replicas: 1 # 0 holds the game
+line 52
+-      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stHand01"
++      MODRINTH_PROJECTS: "distanthorizons:dhOld001,stairs:stOld001"
+line 93
+-      MCS_NEXT_RELEASE: "26.4.1-20261222-1645"
++      MCS_NEXT_RELEASE: ""
+line 94
+-      MCS_NEXT_VERSION: "26.4.1"
++      MCS_NEXT_VERSION: ""
+line 95
+-      MCS_NEXT_DATA_VERSION: "5012"
++      MCS_NEXT_DATA_VERSION: ""

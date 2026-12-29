@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"maps"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -32,24 +31,21 @@ func backupCommand(out outside) *cli.Command {
 				// When the container is stopped, restic is too, and the run is recorded.
 				ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 				defer stop()
-				began := out.now()
-				saved, err := backup.Routine{Maker: maker(out, s), Retention: s.Retention, Today: began}.Run(ctx)
-				run := backup.Ended(began, saved, err)
-				last, lastErr := runs.In(out.data).Last()
-				if lastErr != nil {
-					last = map[wire.RunKind]wire.Run{} // Record reports that error
+				attempt := backup.Attempt{Kind: wire.RunBackup, Began: out.now()}
+				saved, err := backup.Routine{Maker: maker(out, s), Retention: s.Retention, Today: attempt.Began}.Run(ctx)
+				last, _ := runs.In(out.data).Last() // Record reports that error
+				run, err := attempt.Record(runs.In(out.data), saved, err)
+				message := join.Message{
+					Pack:   join.In(world.World{Data: out.data, Name: s.World}.Folder()),
+					Copies: exchange.In(out.exchange),
+					At:     out.now(),
+					Limits: status.Limits{Backup: s.WarnIfNoBackupFor, Copy: s.WarnIfNoCopyFor},
 				}
-				if recordErr := runs.In(out.data).Record(wire.RunBackup, run); recordErr != nil {
-					err = errors.Join(err, fmt.Errorf("how this backup ended couldn't be recorded: %w", recordErr))
-				}
-				if tellErr := tell(ctx, out, s, last, run); tellErr != nil {
-					err = errors.Join(err, fmt.Errorf("the join message couldn't be written, so players see older dates until the next good backup: %w", tellErr))
-				}
+				store := restic.Store{Runner: out.runner, Folder: out.store}
+				err = errors.Join(err, message.AfterBackup(ctx, run, last, store, s.StoreID))
 				switch {
-				case run.Outcome == wire.OutcomeRefused:
-					return fmt.Errorf("the backup refused: %w", err)
 				case err != nil:
-					return fmt.Errorf("the backup failed: %w", err)
+					return attempt.Failed(run, err)
 				case saved.New:
 					fmt.Fprintf(env.Stdout, "The world is backed up, in backup %s.\n", saved.ID)
 				default:
@@ -60,34 +56,6 @@ func backupCommand(out outside) *cli.Command {
 			}
 		}),
 	}
-}
-
-// tell writes the join message after a backup that ended as run. last holds the last
-// runs from before it.
-func tell(ctx context.Context, out outside, s settings.Settings, last map[wire.RunKind]wire.Run, run wire.Run) error {
-	copied, copyErr := exchange.In(out.exchange).Copied()
-	facts := status.Facts{At: out.now(), LastRun: maps.Clone(last), OffsiteCopy: copied}
-	facts.LastRun[wire.RunBackup] = run
-	switch {
-	case run.Outcome == wire.OutcomeDone:
-		// A good backup may add none to an unchanged world, and has just proved the store.
-		facts.Snapshots = []wire.Snapshot{{ID: run.Backup, Time: run.At}}
-	case run.Failure == wire.FailureNoStore || run.Failure == wire.FailureWrongStore:
-		facts.StoreErr = status.ErrStoreNotAsked // why the run failed says it already
-	default:
-		facts.Snapshots, facts.StoreErr = snapshots(ctx, out, out.store, s.StoreID)
-		if facts.StoreErr != nil && ctx.Err() != nil {
-			facts.StoreErr = status.ErrStoreNotAsked // the job is being stopped, which is no fault of the store
-		}
-	}
-	warnings := status.Report(facts, status.Limits{Backup: s.WarnIfNoBackupFor, Copy: s.WarnIfNoCopyFor}).Warnings
-
-	pack := join.In(world.World{Data: out.data, Name: s.World}.Folder())
-	err := pack.WriteBackup(join.LastGood(run, last[wire.RunBackup]), warnings)
-	if copyErr != nil {
-		return errors.Join(err, copyErr) // the copy's date stays as it was
-	}
-	return errors.Join(err, pack.WriteCopy(copied, warnings))
 }
 
 // maker makes the backups of the world in the host's store.

@@ -18,6 +18,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold/holdtest"
+	"github.com/andycondon/mc-managed/internal/mcsctl/infra"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job/jobtest"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
@@ -44,6 +45,13 @@ type owner struct {
 	self     selfupdate.Copy
 	releases *selfupdatetest.GitHub
 	guard    run.Runner // when set, the host is the real one, reached through it
+	clone    run.Runner // when set, the infra repo is the real one, reached through it
+}
+
+// heldRepo is a holdtest.Repo that keeps the settings the last hold gives its job.
+type heldRepo struct {
+	holdtest.Repo
+	Asked map[string]string
 }
 
 // server stands in for the host, and for the infra repo that may hold the game.
@@ -52,7 +60,7 @@ type server struct {
 	jobs    jobtest.Host // how a job run on it ends
 	held    bool
 	heldErr error             // why the infra repo can't be read
-	repo    holdtest.Repo     // what is committed to the infra repo, and what the hold asks
+	repo    heldRepo          // what is committed to the infra repo, and what the hold asks
 	pins    release.Release   // the release that is committed now
 	pinsErr error             // why it can't be read
 	history []release.Release // every release that was committed, the oldest first
@@ -95,21 +103,25 @@ func (r infraOf) Unfinished(context.Context) (hold.Unfinished, error) {
 	return r.asked, r.askErr
 }
 
-func (r infraOf) Hold(ctx context.Context, message string, job wire.RunKind, ask map[string]string) error {
-	return r.repo.Hold(ctx, message, job, ask)
+func (r infraOf) Hold(ctx context.Context, message string, ask hold.Ask) error {
+	if err := r.repo.Repo.Hold(ctx, message, ask); err != nil {
+		return err
+	}
+	r.repo.Asked = infra.Settings(ask)
+	return nil
 }
 
-// Lift puts the pins in package infra's sample file, since holdtest's has no place
-// for them.
-func (r infraOf) Lift(ctx context.Context, message string, pin func([]byte) ([]byte, error)) error {
+// Lift puts the pins in package infra's sample file, since holdtest's repo has no
+// file.
+func (r infraOf) Lift(ctx context.Context, message string, pin *release.Release) error {
 	if pin != nil {
-		pinned, err := pin(sample)
+		pinned, err := infra.Pin(*pin)(sample)
 		if err = errors.Join(errSample, err); err != nil {
 			return err
 		}
 		r.pinned = string(pinned)
 	}
-	return r.repo.Lift(ctx, message, nil)
+	return r.repo.Lift(ctx, message, pin)
 }
 
 func (r infraOf) HostStore(context.Context) (offsite.HostStore, error) {
@@ -157,7 +169,7 @@ func newOwner(t *testing.T) owner {
 	// A copy built by hand and no release: no test can reach GitHub, or replace
 	// the test's own program.
 	return owner{t, files.In(filepath.Join(empty, "mcsctl")), &server{}, packfiles.Under(empty),
-		selfupdate.Copy{Program: "mcsctl", Version: "dev"}, selfupdatetest.Release("", map[string][]byte{}), nil}
+		selfupdate.Copy{Program: "mcsctl", Version: "dev"}, selfupdatetest.Release("", map[string][]byte{}), nil, nil}
 }
 
 func (o owner) run(args ...string) (code int, stdout, stderr string) {
@@ -167,13 +179,15 @@ func (o owner) run(args ...string) (code int, stdout, stderr string) {
 	if o.guard != nil {
 		host = realOutside(o.guard).host
 	}
+	repo := func(config.Config) infraRepo { return infraOf{o.server} }
+	if o.clone != nil {
+		repo = realOutside(o.clone).infra
+	}
 	code = newApp(outside{
 		places: func() (files.Places, error) { return o.places, nil },
 		host:   host,
-		infra: func(config.Config) infraRepo {
-			return infraOf{o.server}
-		},
-		packs: o.mcplay.Packs,
+		infra:  repo,
+		packs:  o.mcplay.Packs,
 		stores: func(_ config.Config, hostFolder string) offsite.Stores {
 			o.server.askedFolder = hostFolder
 			return offsite.Stores{Host: &o.server.backups, Offsite: &o.server.away}

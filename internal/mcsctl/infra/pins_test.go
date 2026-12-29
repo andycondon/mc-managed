@@ -13,6 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/mcsctl/release/releasetest"
 	"github.com/andycondon/mc-managed/internal/wire"
@@ -131,25 +132,28 @@ func TestWhatPinWritesCanBeReadBack(t *testing.T) {
 }
 
 func TestProtectIsAskedOnlyWhatALiftClears(t *testing.T) {
-	want := map[string]string{}
-	for _, ask := range asks {
-		if ask.service == "protect" {
-			want[ask.setting] = ""
+	protect := hold.Ask{Job: wire.RunProtect, For: next.ID, Minecraft: next.Minecraft}
+	accepting := protect
+	accepting.AcceptCutStop = true
+	for _, ask := range []hold.Ask{protect, accepting, {Job: wire.RunUndo, For: "undo-1", To: "old"}} {
+		want := map[string]string{}
+		for _, cleared := range asks {
+			if cleared.service == string(ask.Job) {
+				want[cleared.setting] = ""
+			}
 		}
-	}
-	for _, accept := range []bool{false, true} {
-		got := ProtectAsk(next, accept)
+		got := Settings(ask)
 		for setting := range got {
 			got[setting] = ""
 		}
 		if !maps.Equal(got, want) {
-			t.Errorf("a hold sets %v, and a lift clears %v", got, want)
+			t.Errorf("a %s hold sets %v, and a lift clears %v", ask.Job, got, want)
 		}
 	}
 }
 
 func TestAHoldChangesOnlyTheHoldAndIsLiftedAgain(t *testing.T) {
-	after, err := holding([]byte(sample), "protect", ProtectAsk(next, true))
+	after, err := holding([]byte(sample), "protect", Settings(hold.Ask{Job: wire.RunProtect, For: next.ID, Minecraft: next.Minecraft, AcceptCutStop: true}))
 	if err != nil {
 		t.Fatal(err)
 	}

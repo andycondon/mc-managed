@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/signal"
 	"syscall"
@@ -14,37 +13,33 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 )
 
-// reachedReport is fetchReport for a command that does something on the host. It shows
-// the owner what needs attention, and goes no further when the host can't be reached.
+// reachedReport is fetchReport for a command that does something on the host. It goes
+// no further when hold.Reached refuses, and else shows the owner what needs attention.
 func reachedReport(ctx context.Context, env *cli.Env, out outside, c config.Config, places files.Places) (report.Report, error) {
 	now, err := fetchReport(ctx, env, out, c, places)
-	switch {
-	case err != nil:
+	if err == nil {
+		err = hold.Reached(now, c.DisplayName)
+	}
+	if err != nil {
 		return report.Report{}, err
-	case errors.Is(now.Err, report.ErrUnreached):
-		return report.Report{}, fmt.Errorf("mcsctl can't reach %s, so nothing was changed: %w", c.DisplayName, now.Err)
 	}
 	printAttention(env.Stdout, c.DisplayName, now, out.zone)
 	return now, nil
 }
 
 // beforeActing is reachedReport for a command that must not come between a hold and
-// its end. It refuses when the game is held by a release or an undo that command
-// wouldn't finish, and returns the one that it would. For a backup, which finishes
-// neither, command is the zero Command.
+// its end. It asks the infra repo what has a held game held, and returns that when
+// command may go on, as its MayAct says.
 func beforeActing(ctx context.Context, env *cli.Env, out outside, c config.Config, places files.Places, command hold.Command) (now report.Report, unfinished hold.Unfinished, err error) {
 	now, err = reachedReport(ctx, env, out, c, places)
 	if err != nil {
 		return report.Report{}, hold.Unfinished{}, err
 	}
-	if err = now.HeldErr; err == nil && now.Held {
+	if now.HeldErr == nil && now.Held {
 		unfinished, err = out.infra(c).Unfinished(ctx)
 	}
-	switch {
-	case err != nil:
-		return report.Report{}, hold.Unfinished{}, fmt.Errorf("mcsctl can't tell whether a release or undo is unfinished, so nothing was changed: %w", err)
-	case unfinished != hold.Unfinished{} && !command.Finishes(unfinished.Command):
-		return report.Report{}, hold.Unfinished{}, fmt.Errorf("`%s` is unfinished and has the game held, so nothing was changed: run it again to finish it", unfinished.Command)
+	if err = command.MayAct(now, unfinished, err); err != nil {
+		return report.Report{}, hold.Unfinished{}, err
 	}
 	return now, unfinished, nil
 }
@@ -59,7 +54,7 @@ func carryOut(ctx context.Context, env *cli.Env, out outside, c config.Config, p
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	keep := keepingHost{out.host(c, key), env, places.LastReport}
+	keep := report.KeepingHost{Host: out.host(c, key), Keep: keeper(env, places.LastReport)}
 	return hold.Worker{
 		Finisher: hold.Finisher{Host: keep, HostName: c.DisplayName, Repo: out.infra(c), Poll: pollInterval},
 		Game:     keep,

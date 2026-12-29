@@ -11,6 +11,7 @@ import (
 
 	"github.com/andycondon/mc-managed/internal/atomicfile"
 	"github.com/andycondon/mc-managed/internal/cli"
+	"github.com/andycondon/mc-managed/internal/mcsctl/updatefirst"
 	"github.com/andycondon/mc-managed/internal/selfupdate"
 	"github.com/andycondon/mc-managed/internal/versioned"
 )
@@ -41,55 +42,32 @@ func updateCommand(out outside) *cli.Command {
 // lastUpdateFormat is the format of the record of the last update.
 const lastUpdateFormat = 1
 
-// lastUpdate is the record of the last update that watch made, which status tells
-// of. The versions are as the releases name them.
+// lastUpdate is the form on disk of the record of the last update that watch made,
+// an updatefirst.Update, which status tells of.
 type lastUpdate struct {
 	From string    `json:"from"`
 	To   string    `json:"to"`
 	At   time.Time `json:"at"`
 }
 
-// line is what watch and status say of the update, with no line end.
-func (u lastUpdate) line(zone *time.Location) string {
-	return fmt.Sprintf("mcsctl updated itself from %s to %s at %s.", u.From, u.To, when(u.At, zone))
-}
-
-// updateFirst brings mcsctl to the newest release, for the hourly job. It returns
-// nothing, so that no failure here stops the job or changes how it exits. The run
-// goes on as the version it started with. A copy built by hand is left alone,
-// without a word.
+// updateFirst brings mcsctl to the newest release, for the hourly job, as
+// updatefirst.Updater does.
 func updateFirst(ctx context.Context, env *cli.Env, out outside) {
-	running, err := out.self()
-	if err != nil {
-		warnNotUpdated(env, err)
-		return
-	}
-	if !running.Released {
-		return
-	}
-	newest, err := out.releases.Update(ctx, running)
-	if err != nil {
-		warnNotUpdated(env, err)
-		return
-	}
-	if newest == running.Version {
-		return
-	}
-	update := lastUpdate{From: running.Version, To: newest, At: out.now()}
-	fmt.Fprintln(env.Stdout, update.line(out.zone))
-	places, err := out.places()
-	if err == nil {
-		err = writeLastUpdate(places.LastUpdate, update)
-	}
-	if err != nil {
-		env.Warnf("the update is in place, but it wasn't kept for status to tell of: %v", err)
-	}
-}
-
-// warnNotUpdated warns that the hourly job left mcsctl as it was.
-func warnNotUpdated(env *cli.Env, err error) {
-	failed := selfupdate.NotUpdated("mcsctl", err)
-	env.Warnf("%v", failed)
+	updatefirst.Updater{
+		Releases: out.releases,
+		Running:  out.self,
+		Now:      out.now,
+		When:     func(t time.Time) string { return when(t, out.zone) },
+		Keep: func(update updatefirst.Update) error {
+			places, err := out.places()
+			if err != nil {
+				return err
+			}
+			return writeLastUpdate(places.LastUpdate, lastUpdate(update))
+		},
+		Say:  func(line string) { fmt.Fprintln(env.Stdout, line) },
+		Warn: func(text string) { env.Warnf("%s", text) },
+	}.Do(ctx)
 }
 
 // readLastUpdate returns what writeLastUpdate kept, or nil when there is none.

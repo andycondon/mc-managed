@@ -2,6 +2,8 @@
 
 Once [set up](../runbooks/setup-server.md), your server backs itself up every night, and your Mac copies the backups elsewhere. [The whole system](../design/README.md) says how it works.
 
+To back it up yourself, run `mcsctl backup`, for which the game stops. The daily limit keeps one ordinary backup for each day, so a second one on the same day replaces the first. A backup taken for a release is kept separately, for as long as it is protected.
+
 ## See how it's doing
 
 Run `mcsctl status` on your Mac. This healthy one is from `mcsctl`'s tests:
@@ -28,6 +30,7 @@ How Block Party is, at Dec 22, 2026 16:30:
 | "the newest backup is too old" | Run `mcsctl backup`. The game stops for it. |
 | "the newest offsite copy is too old" | On the Mac that makes the copies, run `mcsctl watch`. It makes a copy if one is due, or says why it can't. |
 | "the last backup failed" | Put right what the words after the colon say, then run `mcsctl backup`. |
+| "the last backup saved the world, but …" | That backup is good, and the next one that ends well makes up for the rest. If it says this again the next day, the [jobs' log](../runbooks/README.md#when-something-fails) says why. |
 | "the backup store is missing" | Look for the old store, such as a disk that isn't mounted. Don't make a new one in its place. See [the backup store](../runbooks/backup-store.md). |
 
 If a command fails, see [when something fails](../runbooks/README.md#when-something-fails).

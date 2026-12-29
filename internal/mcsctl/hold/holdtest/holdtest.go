@@ -4,75 +4,51 @@
 package holdtest
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"slices"
-	"strconv"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/wire"
-)
-
-// The game's compose file while it is held for a release, and with that hold
-// lifted.
-const (
-	Held = `services:
-  minecraft:
-    environment:
-      MCS_RELEASE: old
-    deploy:
-      replicas: 0
-  protect:
-    environment:
-      MCS_NEXT_RELEASE: "new"
-`
-	Lifted = `services:
-  minecraft:
-    environment:
-      MCS_RELEASE: old
-    deploy:
-      replicas: 1
-  protect:
-    environment:
-      MCS_NEXT_RELEASE: ""
-`
 )
 
 // Commit is one commit pushed since the hold.
 type Commit struct {
 	Message string
-	Compose string // the whole compose file, as committed
+	Held    bool            // whether the game is held in it
+	Pins    release.Release // the release that it pins
 }
 
-// Repo is a fake hold.Repo, whose compose file is Held, or Lifted when Free. Its
-// file has the one setting MCS_NEXT_RELEASE for a job.
+// Repo is the infra repo in memory, whose game is held, or lifted when Free. A
+// Hold pushes a commit that holds the game and pins the current release.
 type Repo struct {
-	Free    bool              // the game isn't held now
-	HeldErr error             // why nobody can say whether it is, or nil
-	HoldErr error             // what Hold fails with, or nil
-	Errs    []error           // what each Lift in turn fails with; nil, or none left, for one that works
-	Commits []Commit          // what was pushed, the oldest first
-	Asked   map[string]string // what the last Hold asked of its job
+	Current          release.Release // what it pins now
+	Free             bool
+	HeldErr, HoldErr error
+	Errs             []error // what the next lifts return, in order
+	Commits          []Commit
+	Asked            hold.Ask // what the last Hold was asked
 }
 
-// Held is hold.Repo's.
+var _ hold.Repo = (*Repo)(nil)
+
+// Held says whether the game is held.
 func (r *Repo) Held(context.Context) (bool, error) { return !r.Free, r.HeldErr }
 
-// Hold is hold.Repo's.
-func (r *Repo) Hold(_ context.Context, message string, _ wire.RunKind, ask map[string]string) error {
+// Hold holds the game, or returns HoldErr.
+func (r *Repo) Hold(_ context.Context, message string, ask hold.Ask) error {
 	if r.HoldErr != nil {
 		return r.HoldErr
 	}
 	r.Free, r.Asked = false, ask
-	r.Commits = append(r.Commits, Commit{message, strings.Replace(Held, `"new"`, strconv.Quote(ask["MCS_NEXT_RELEASE"]), 1)})
+	r.Commits = append(r.Commits, Commit{message, true, r.Current})
 	return nil
 }
 
-// Lift is hold.Repo's.
-func (r *Repo) Lift(_ context.Context, message string, pin func([]byte) ([]byte, error)) error {
+// Lift lifts the hold and pins pin, unless it is nil, or returns the next of Errs.
+func (r *Repo) Lift(_ context.Context, message string, pin *release.Release) error {
 	if len(r.Errs) > 0 {
 		err := r.Errs[0]
 		r.Errs = r.Errs[1:]
@@ -80,49 +56,48 @@ func (r *Repo) Lift(_ context.Context, message string, pin func([]byte) ([]byte,
 			return err
 		}
 	}
-	compose := []byte(Lifted)
 	if pin != nil {
-		var err error
-		if compose, err = pin(compose); err != nil {
-			return err
-		}
+		r.Current = *pin
 	}
 	r.Free = true
-	r.Commits = append(r.Commits, Commit{message, string(compose)})
+	r.Commits = append(r.Commits, Commit{message, false, r.Current})
 	return nil
 }
 
-// Pin puts the release "new" in the game's compose file.
-func Pin(compose []byte) ([]byte, error) {
-	return bytes.Replace(compose, []byte("MCS_RELEASE: old"), []byte("MCS_RELEASE: new"), 1), nil
-}
-
-// TestRepo checks that a hold.Repo keeps its contract. in returns one whose
-// compose file is Held, and what lists the commits pushed to it since.
-func TestRepo(t *testing.T, in func(t *testing.T) (repo hold.Repo, pushed func() []Commit)) {
-	pinned, _ := Pin([]byte(Lifted))
-	broken := errors.New("no such pin")
-	for name, tt := range map[string]struct {
-		pin  func([]byte) ([]byte, error)
-		err  error
-		want []Commit
-	}{
-		"the current release": {nil, nil, []Commit{{"Lift it", Lifted}}},
-		"another release":     {Pin, nil, []Commit{{"Lift it", string(pinned)}}},
-		"pins that fail":      {func([]byte) ([]byte, error) { return nil, broken }, broken, nil},
+// TestRepo checks that a hold.Repo keeps its contract. in returns a repo whose game
+// is held, the release that it pins, and what lists the commits pushed to it since.
+func TestRepo(t *testing.T, in func(t *testing.T) (repo hold.Repo, current release.Release, pushed func() []Commit)) {
+	another := release.Release{
+		ID:             "26.4.1-20261223-0905",
+		Minecraft:      wire.GameVersion{Name: "26.4.1", DataVersion: 5012},
+		Image:          release.Image{Tag: "2026.12.1-java25", Digest: "sha256:" + strings.Repeat("2", 64)},
+		FabricLoader:   "0.19.0",
+		FabricLauncher: "1.1.1",
+		Mods:           []release.ModPin{{Project: "stairs", Version: "stNew001"}},
+	}
+	check := func(t *testing.T, pushed func() []Commit, want ...Commit) {
+		t.Helper()
+		if got := pushed(); !reflect.DeepEqual(got, want) {
+			t.Errorf("pushed %+v, want %+v", got, want)
+		}
+	}
+	for name, pin := range map[string]*release.Release{
+		"the current release": nil,
+		"another release":     &another,
 	} {
 		t.Run(name, func(t *testing.T) {
-			repo, pushed := in(t)
-			if err := repo.Lift(t.Context(), "Lift it", tt.pin); !errors.Is(err, tt.err) {
-				t.Errorf("got %v, want %v", err, tt.err)
+			repo, want, pushed := in(t)
+			if pin != nil {
+				want = *pin
 			}
-			if got := pushed(); !slices.Equal(got, tt.want) {
-				t.Errorf("pushed %q, want %q", got, tt.want)
+			if err := repo.Lift(t.Context(), "Lift it", pin); err != nil {
+				t.Error(err)
 			}
+			check(t, pushed, Commit{"Lift it", false, want})
 		})
 	}
 	t.Run("a new hold", func(t *testing.T) {
-		repo, pushed := in(t)
+		repo, current, pushed := in(t)
 		held := func(want bool) {
 			t.Helper()
 			if got, err := repo.Held(t.Context()); err != nil || got != want {
@@ -131,7 +106,7 @@ func TestRepo(t *testing.T, in func(t *testing.T) (repo hold.Repo, pushed func()
 		}
 		hold := func(message, id string) {
 			t.Helper()
-			if err := repo.Hold(t.Context(), message, wire.RunProtect, map[string]string{"MCS_NEXT_RELEASE": id}); err != nil {
+			if err := repo.Hold(t.Context(), message, hold.Ask{Job: wire.RunProtect, For: id}); err != nil {
 				t.Error(err)
 			}
 		}
@@ -144,10 +119,7 @@ func TestRepo(t *testing.T, in func(t *testing.T) (repo hold.Repo, pushed func()
 		held(true)
 		hold("Hold it again", "newer") // for another attempt
 		held(true)
-		want := []Commit{{"Lift it", Lifted}, {"Hold it", Held}, {"Hold it again", strings.Replace(Held, `"new"`, `"newer"`, 1)}}
-		if got := pushed(); !slices.Equal(got, want) {
-			t.Errorf("pushed %q, want %q", got, want)
-		}
+		check(t, pushed, Commit{"Lift it", false, current}, Commit{"Hold it", true, current}, Commit{"Hold it again", true, current})
 	})
 }
 

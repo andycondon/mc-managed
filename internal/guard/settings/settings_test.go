@@ -116,10 +116,6 @@ func TestABadValueIsRefusedByItsSettingsName(t *testing.T) {
 		{Backup, "MCS_RELEASE", "../world", "use letters, digits"},
 		{Backup, "MCS_DATA_VERSION", "0", "isn't a data version"},
 		{Backup, "MCS_DATA_VERSION", "2147483648", "isn't a data version"},
-		{Backup, "MCS_KEEP_DAILY", "0", "use a whole number from 1"},
-		{Backup, "MCS_KEEP_WEEKLY", "-1", "use a whole number from 0"},
-		{Backup, "MCS_KEEP_MONTHLY", "65536", "use a whole number from 0 to 65535"},
-		{Backup, "MCS_PROTECT_FOR", "23h", "use 1d or more"},
 		{Protect, "MCS_NEXT_RELEASE", "26.10,26.11", "use letters, digits"},
 		{Protect, "MCS_NEXT_VERSION", "-rc1", "use letters, digits"},
 		{Protect, "MCS_NEXT_DATA_VERSION", "new", "isn't a data version"},
@@ -134,6 +130,41 @@ func TestABadValueIsRefusedByItsSettingsName(t *testing.T) {
 		if !reflect.DeepEqual(got, Settings{}) {
 			t.Errorf("%s, %s=%q: got the settings %+v with the error", tt.job, tt.setting, tt.value, got)
 		}
+	}
+}
+
+func TestTheLimitsOfWhichBackupsToKeep(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, tt := range []struct {
+		setting, value string
+		field          func(Retention) any
+		want           any
+		fails          string
+	}{
+		{"MCS_KEEP_DAILY", "0", nil, nil, `MCS_KEEP_DAILY is "0": use a whole number from 1 to 65535`},
+		{"MCS_KEEP_DAILY", "1", func(r Retention) any { return r.Daily }, 1, ""},
+		{"MCS_KEEP_DAILY", "65535", func(r Retention) any { return r.Daily }, 65535, ""},
+		{"MCS_KEEP_DAILY", "65536", nil, nil, `MCS_KEEP_DAILY is "65536": use a whole number from 1 to 65535`},
+		{"MCS_KEEP_WEEKLY", "0", func(r Retention) any { return r.Weekly }, 0, ""},
+		{"MCS_KEEP_WEEKLY", "-1", nil, nil, `MCS_KEEP_WEEKLY is "-1": use a whole number from 0 to 65535`},
+		{"MCS_KEEP_MONTHLY", "0", func(r Retention) any { return r.Monthly }, 0, ""},
+		{"MCS_KEEP_MONTHLY", "65536", nil, nil, `MCS_KEEP_MONTHLY is "65536": use a whole number from 0 to 65535`},
+		{"MCS_KEEP_RELEASES", "0", nil, nil, `MCS_KEEP_RELEASES is "0": use a whole number from 1 to 65535`},
+		{"MCS_KEEP_RELEASES", "1", func(r Retention) any { return r.KeepReleases }, 1, ""},
+		{"MCS_PROTECT_FOR", "23h", nil, nil, `MCS_PROTECT_FOR is "23h": use 1d or more`},
+		{"MCS_PROTECT_FOR", "1d", func(r Retention) any { return r.ProtectFor }, day, ""},
+	} {
+		t.Run(tt.setting+"="+tt.value, func(t *testing.T) {
+			got, err := Read(Backup, with(map[string]string{tt.setting: tt.value}))
+			switch {
+			case tt.fails != "":
+				if err == nil || err.Error() != tt.fails {
+					t.Errorf("got %v, want %s", err, tt.fails)
+				}
+			case err != nil || tt.field(got.Retention) != tt.want:
+				t.Errorf("got %+v, %v, want %v", got.Retention, err, tt.want)
+			}
+		})
 	}
 }
 

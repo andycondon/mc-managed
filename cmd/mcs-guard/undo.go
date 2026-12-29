@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -27,7 +26,7 @@ func undoCommand(out outside) *cli.Command {
 			return func(env *cli.Env, _ []string, s settings.Settings) error {
 				ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 				defer stop()
-				began := out.now()
+				attempt := backup.Attempt{Kind: wire.RunUndo, For: s.UndoID, Began: out.now()}
 				m := maker(out, s)
 				swap := world.Swap{World: world.World{Data: out.data, Name: s.World}, Undo: s.UndoID}
 				last, _ := runs.In(out.data).Last() // Record reports a record that can't be read
@@ -43,16 +42,10 @@ func undoCommand(out outside) *cli.Command {
 					To:          s.UndoTo,
 					Last:        last[wire.RunUndo],
 				}.Run(ctx)
-				run := backup.Ended(began, backup.Saved{ID: got.Backup}, err)
-				run.For = s.UndoID
-				if recordErr := runs.In(out.data).Record(wire.RunUndo, run); recordErr != nil {
-					err = errors.Join(err, fmt.Errorf("how this undo ended couldn't be recorded: %w", recordErr))
-				}
+				run, err := attempt.Record(runs.In(out.data), backup.Saved{ID: got.Backup}, err)
 				switch {
-				case run.Outcome == wire.OutcomeRefused:
-					return fmt.Errorf("undo refused: %w", err)
 				case err != nil:
-					return fmt.Errorf("undo failed: %w", err)
+					return attempt.Failed(run, err)
 				case got.Already:
 					fmt.Fprintln(env.Stdout, "This undo was done already, so nothing was changed.")
 					return nil

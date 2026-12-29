@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/andycondon/mc-managed/internal/atomicfile"
+	"github.com/andycondon/mc-managed/internal/guard/backup"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
 
@@ -76,12 +77,12 @@ func (p Pack) Written() (bool, error) {
 }
 
 // LastGood returns when the last good backup was made, of run and the backup before it,
-// or the zero time when neither ended well.
+// or the zero time when neither saved the world.
 func LastGood(run, before wire.Run) time.Time {
 	switch {
-	case run.Outcome == wire.OutcomeDone:
+	case backup.SavedWorld(run):
 		return run.At
-	case before.Outcome == wire.OutcomeDone:
+	case backup.SavedWorld(before):
 		return before.At // the world may have been put back since, with an older message or none
 	}
 	return time.Time{}

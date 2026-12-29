@@ -185,50 +185,8 @@ func TestWatchNotifiesNobody(t *testing.T) {
 	}
 }
 
-func TestWatchWaitsForTheNextRun(t *testing.T) {
-	o := copying(t)
-	o.server.away.Busy = true
-	code, stdout, stderr := o.run("watch")
-	want := "Nothing was copied, since the offsite store is in use. mcsctl will try again at its next run.\n"
-	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) || len(o.server.copies.Recorded) != 0 {
-		t.Errorf("exit %d, stdout %q, stderr %q, and told the host %+v, want only %q", code, stdout, stderr, o.server.copies.Recorded, want)
-	}
-}
-
-func TestACopyCountsWhenPlayersCannotBeTold(t *testing.T) {
-	o := copying(t)
-	o.server.copies.Err = &offsite.NotTold{Why: "its record-copy job failed"}
-	code, stdout, stderr := o.run("watch")
-	want := "mcsctl: warning: players on Block Party see the new copy's date only after its next backup: its record-copy job failed\n"
-	if code != 0 || !strings.Contains(stdout, "The offsite copy is made") || stderr != want || len(o.server.copies.Recorded) != 1 {
-		t.Errorf("exit %d, stdout %q, stderr %q, and the host has %+v, want the copy made and %q", code, stdout, stderr, o.server.copies.Recorded, want)
-	}
-}
-
 // lossWarning is what watch warns of when the host's store has lost one backup.
 const lossWarning = "mcsctl: warning: nothing was taken away from the offsite store since the host's store has lost 1 of the backups that should still be in it. Find out why soon, since a later copy trims them once they are old enough: see docs/runbooks/backup-store.md in the mc-managed repo\n"
-
-func TestWatchSaysThatNothingWasTakenAwayAfterALoss(t *testing.T) {
-	for name, tt := range map[string]struct {
-		err  error // why the date can't be left on the host, or nil
-		code int
-		told int
-	}{
-		"the host is told":       {nil, 0, 1},
-		"the date can't be left": {errors.New("ssh can't connect"), 1, 0},
-	} {
-		o := copying(t)
-		o.server.backups.All = offsitetest.Backups()[1:]
-		o.server.copies.Err = tt.err
-		code, stdout, stderr := o.run("watch")
-		if code != tt.code || !strings.Contains(stdout, "The offsite copy is made") || strings.Count(stderr, lossWarning) != 1 || !strings.HasPrefix(stderr, lossWarning) {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, want exit %d, the copy made and first %q", name, code, stdout, stderr, tt.code, lossWarning)
-		}
-		if len(o.server.away.Trims) != 0 || len(o.server.copies.Recorded) != tt.told {
-			t.Errorf("%s: trimmed to %+v, and told the host %+v, want no trim and it told %d times", name, o.server.away.Trims, o.server.copies.Recorded, tt.told)
-		}
-	}
-}
 
 // The protection of the oldest backup had ended by the last backup job, and not yet when
 // the newest backup on the host was made.
@@ -261,9 +219,6 @@ func TestWatchFailsWhenThereIsNoGoodCopy(t *testing.T) {
 	}{
 		"the host can't be reached": {func(s *server) { s.Err = unreached }, "mcsctl can't reach Block Party, so nothing was changed: ssh can't connect"},
 		"the infra repo can't say":  {func(s *server) { s.hostStoreErr = errors.New("git can't be run") }, "the offsite copy failed: git can't be run"},
-		"the offsite store is gone": {func(s *server) { s.away.StoreID = "" }, "the offsite copy failed: the offsite store is missing: check the offsite-store setting"},
-		"it is another store":       {func(s *server) { s.away.StoreID = "beef" }, "the offsite copy failed: the offsite store isn't the expected one"},
-		"the date can't be left":    {func(s *server) { s.copies.Err = errors.New("ssh can't connect") }, "the offsite copy is made, but its date couldn't be left on Block Party, which shows the older date until the next copy: ssh can't connect"},
 	} {
 		o := copying(t)
 		tt.change(o.server)

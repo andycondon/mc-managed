@@ -13,19 +13,20 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
+	"github.com/andycondon/mc-managed/internal/mcsctl/release"
 	"github.com/andycondon/mc-managed/internal/run"
 )
 
 // Lift commits and pushes the game's compose file with the hold lifted, in one
-// commit that holds nothing else. pin puts another release's pins in the file, in
-// the same commit; nil leaves the current release. An error is as change's.
-func (r Repo) Lift(ctx context.Context, message string, pin func(compose []byte) ([]byte, error)) error {
+// commit that holds nothing else. The same commit pins the release pin; nil leaves
+// the current release. An error is as change's.
+func (r Repo) Lift(ctx context.Context, message string, pin *release.Release) error {
 	return r.change(ctx, message, func(compose []byte) ([]byte, error) {
 		compose, err := lifted(compose)
 		if err != nil || pin == nil {
 			return compose, err
 		}
-		return pin(compose)
+		return Pin(*pin)(compose)
 	})
 }
 

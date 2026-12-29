@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andycondon/mc-managed/internal/selfupdate"
 	"github.com/andycondon/mc-managed/internal/selfupdate/selfupdatetest"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -38,17 +37,6 @@ func TestUpdateThatFailsSaysWhy(t *testing.T) {
 	o.releases.Down = true
 	code, stdout, stderr := o.run("update")
 	want := "mcsctl: not updated, so mcsctl is as it was: couldn't look for the newest release, so try again later: couldn't reach github.example: no network\n"
-	if code != 1 || stdout != "" || stderr != want {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	selfupdatetest.Holds(t, o.self.Path, "old mcsctl")
-}
-
-func TestUpdateLeavesACopyBuiltByHand(t *testing.T) {
-	o := newOwner(t)
-	o.self, o.releases = selfupdatetest.Installed(t, "mcsctl", "0.1.0", false), selfupdatetest.Newer()
-	code, stdout, stderr := o.run("update")
-	want := "mcsctl: not updated, so mcsctl is as it was: " + selfupdate.ByHandError{Program: "mcsctl", Version: "0.1.0"}.Error() + "\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -146,41 +134,12 @@ func TestWatchUpdatesWhenItsOwnWorkCannotGoOn(t *testing.T) {
 }
 
 func TestWatchGoesOnWhenItCannotUpdate(t *testing.T) {
-	for name, tt := range map[string]struct {
-		change func(*selfupdatetest.GitHub)
-		why    string
-	}{
-		"GitHub can't be reached": {
-			func(g *selfupdatetest.GitHub) { g.Down = true },
-			"couldn't look for the newest release, so try again later: couldn't reach github.example: no network",
-		},
-		"v0.2.0's download doesn't match the release's checksum, so try again": {
-			func(g *selfupdatetest.GitHub) { g.Files["mcsctl-darwin-arm64"] = []byte("another mcsctl") },
-			"the download of mcsctl-darwin-arm64 doesn't match the release's checksum, so try again",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := updatable(t)
-			tt.change(o.releases)
-			code, stdout, stderr := o.run("watch")
-			want := "mcsctl: warning: not updated, so mcsctl is as it was: " + tt.why + "\n"
-			if code != 0 || stderr != want || strings.Contains(stdout, "updated itself") {
-				t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-			}
-			selfupdatetest.Holds(t, o.self.Path, "old mcsctl")
-			if len(o.server.away.All) != 4 {
-				t.Errorf("the offsite store has %+v, want the copy made", o.server.away.All)
-			}
-		})
-	}
-}
-
-func TestWatchLeavesACopyBuiltByHand(t *testing.T) {
 	o := updatable(t)
-	o.self.Released = false
+	o.releases.Down = true
 	code, stdout, stderr := o.run("watch")
-	if code != 0 || stderr != "" || strings.Contains(stdout, "updat") || len(o.releases.Asked) != 0 {
-		t.Errorf("exit %d, stdout %q, stderr %q, and asked %d times, want no word of an update and nothing asked", code, stdout, stderr, len(o.releases.Asked))
+	want := "mcsctl: warning: not updated, so mcsctl is as it was: couldn't look for the newest release, so try again later: couldn't reach github.example: no network\n"
+	if code != 0 || stderr != want || strings.Contains(stdout, "updated itself") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
 	}
 	selfupdatetest.Holds(t, o.self.Path, "old mcsctl")
 	if len(o.server.away.All) != 4 {

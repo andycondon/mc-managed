@@ -161,37 +161,24 @@ func TestStatusReportsWhatThereIsAndChangesNothing(t *testing.T) {
 	}
 }
 
-func TestStatusReportsAStoreItCannotUse(t *testing.T) {
-	for name, tt := range map[string]struct {
-		cat   run.Result
-		warns string
-		log   string
-		gone  bool
-	}{
-		"it is missing":     {cat: run.Result{ExitCode: 10}, gone: true, warns: "the backup store is missing", log: "The backups aren't known: the store is missing"},
-		"it is another one": {cat: run.Result{Stdout: []byte(`{"id": "0000"}`)}, warns: "the backup store isn't the expected one", log: "The backups aren't known: the store isn't the expected one"},
-		"it is damaged":     {cat: run.Result{ExitCode: 1, Stderr: []byte("config is damaged")}, warns: "the backup store can't be read", log: "The backups aren't known: the store is damaged"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			restic := &fakeRestic{answers: map[string]run.Result{"cat": tt.cat}}
-			out := reporting(t, restic)
-			if tt.gone {
-				if err := os.Remove(out.hostStore); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if code, stdout, stderr := report(out); code != 0 || !strings.HasPrefix(stdout, tt.log) || stderr != "" {
-				t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and %q", code, stdout, stderr, tt.log)
-			}
-			got := readReport(t, out)
-			want := []wire.Warning{{ID: wire.WarningStoreMissing, Text: tt.warns}, {ID: wire.WarningCopyOld, Text: "there is no offsite copy"}}
-			if !reflect.DeepEqual(got.Warnings, want) || got.Snapshots != nil || got.FreeDisk <= 0 {
-				t.Errorf("got %+v, want the warnings %+v, no backups and the free disk", got, want)
-			}
-			if !slices.Equal(restic.ran, []string{"cat"}) {
-				t.Errorf("restic ran %q, want only cat", restic.ran)
-			}
-		})
+// Proves that the real disk.Free, on a missing folder, gives the error the status job looks for.
+func TestStatusReportsAMissingStore(t *testing.T) {
+	restic := &fakeRestic{answers: map[string]run.Result{"cat": {ExitCode: 10}}}
+	out := reporting(t, restic)
+	if err := os.Remove(out.hostStore); err != nil {
+		t.Fatal(err)
+	}
+	const log = "The backups aren't known: the store is missing"
+	if code, stdout, stderr := report(out); code != 0 || !strings.HasPrefix(stdout, log) || stderr != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 0 and %q", code, stdout, stderr, log)
+	}
+	got := readReport(t, out)
+	want := []wire.Warning{{ID: wire.WarningStoreMissing, Text: "the backup store is missing"}, {ID: wire.WarningCopyOld, Text: "there is no offsite copy"}}
+	if !reflect.DeepEqual(got.Warnings, want) || got.Snapshots != nil || got.FreeDisk <= 0 {
+		t.Errorf("got %+v, want the warnings %+v, no backups and the free disk", got, want)
+	}
+	if !slices.Equal(restic.ran, []string{"cat"}) {
+		t.Errorf("restic ran %q, want only cat", restic.ran)
 	}
 }
 

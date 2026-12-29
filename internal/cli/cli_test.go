@@ -102,6 +102,23 @@ func TestMistakes(t *testing.T) {
 	}
 }
 
+func TestAnAppThatNeedsACommandRunsTheOneThatIsNamed(t *testing.T) {
+	needs := func(args ...string) (code int, got []string, stdout, stderr string) {
+		var out, errb bytes.Buffer
+		app := greet(&got)
+		app.NeedsCommand = true
+		code = app.Run(args, &out, &errb)
+		return code, got, out.String(), errb.String()
+	}
+	if code, got, _, errOut := needs("hello", "ann"); code != 0 || !slices.Equal(got, []string{"ann", "1", "false"}) {
+		t.Errorf("with a command: exit %d, got %v, %s", code, got, errOut)
+	}
+	want := "greet: no command was given, so nothing was done; see `greet --help`\n"
+	if code, got, out, errOut := needs(); code != 2 || got != nil || out != "" || errOut != want {
+		t.Errorf("without a command: exit %d, got %v, stdout %q, stderr %q, want exit 2 and %q", code, got, out, errOut, want)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	if code, _, _, errOut := run("fail", "error"); code != 1 || errOut != "greet: it broke\n" {
 		t.Errorf("an error: exit %d, %q", code, errOut)

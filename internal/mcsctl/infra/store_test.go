@@ -33,8 +33,6 @@ func TestTheHostsStoreIsTheBackupJobs(t *testing.T) {
 		"mounted by a variable":     {long, "- &store ${STORE}:/backups", "written as its full path"},
 		"no ID":                     {"MCS_STORE_ID: 4f1c", "MCS_OTHER_ID: 4f1c", "doesn't set MCS_STORE_ID"},
 		"a count that isn't set":    {`MCS_KEEP_WEEKLY: "4"`, "", `MCS_KEEP_WEEKLY of the backup service in the game's compose file in the infra repo is ""`},
-		"all of them":               {`MCS_KEEP_MONTHLY: "6"`, `MCS_KEEP_MONTHLY: "-1"`, `is "-1": use a whole number from 0 to 65535`},
-		"no daily one":              {`MCS_KEEP_DAILY: "7"`, `MCS_KEEP_DAILY: "0"`, `is "0": use a whole number from 1 to 65535`},
 		"a file that can't be read": {"services:", "services: [", "can't be read"},
 	} {
 		if !strings.Contains(string(sample), tt.before) {
@@ -66,15 +64,12 @@ func TestTheHostsProtectionIsTheBackupJobs(t *testing.T) {
 	}{
 		"other releases than the default": {releases, `MCS_KEEP_RELEASES: "5"`, 5, 30 * day, ""},
 		"another time than the default":   {length, "MCS_PROTECT_FOR: 36h", 3, 36 * time.Hour, ""},
-		"the least of both":               {length, "MCS_PROTECT_FOR: 1d", 3, day, ""},
 		"no releases set":                 {releases, "", 3, 30 * day, ""},
 		"empty releases":                  {releases, `MCS_KEEP_RELEASES: ""`, 3, 30 * day, ""},
 		"no time set":                     {length, "", 3, 30 * day, ""},
 		"an empty time":                   {length, `MCS_PROTECT_FOR: ""`, 3, 30 * day, ""},
-		"no release":                      {releases, `MCS_KEEP_RELEASES: "0"`, 0, 0, `MCS_KEEP_RELEASES of the backup service in the game's compose file in the infra repo is "0": use a whole number from 1 to 65535`},
 		"too many releases":               {releases, `MCS_KEEP_RELEASES: "65536"`, 0, 0, `is "65536": use a whole number from 1 to 65535`},
 		"a time that is none":             {length, "MCS_PROTECT_FOR: a month", 0, 0, `MCS_PROTECT_FOR of the backup service in the game's compose file in the infra repo is "a month": use a length of time of 1d or more`},
-		"too short a time":                {length, "MCS_PROTECT_FOR: 23h", 0, 0, `is "23h": use a length of time of 1d or more`},
 	} {
 		if !strings.Contains(string(sample), tt.before) {
 			t.Fatalf("%s: the sample has no %s", name, tt.before)
@@ -87,5 +82,57 @@ func TestTheHostsProtectionIsTheBackupJobs(t *testing.T) {
 		if tt.fails != "" && (err == nil || !strings.Contains(err.Error(), tt.fails)) {
 			t.Errorf("%s: got %+v, %v, want an error with %q", name, got, err, tt.fails)
 		}
+	}
+}
+
+func TestTheLimitsOfWhichBackupsTheHostKeeps(t *testing.T) {
+	sample, err := os.ReadFile("testdata/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sample's line for each setting.
+	lines := map[string]string{
+		"MCS_KEEP_DAILY":    `MCS_KEEP_DAILY: "7"`,
+		"MCS_KEEP_WEEKLY":   `MCS_KEEP_WEEKLY: "4"`,
+		"MCS_KEEP_MONTHLY":  `MCS_KEEP_MONTHLY: "6"`,
+		"MCS_KEEP_RELEASES": `MCS_KEEP_RELEASES: "3"`,
+		"MCS_PROTECT_FOR":   "MCS_PROTECT_FOR: 30d",
+	}
+	const of = " of the backup service in the game's compose file in the infra repo is "
+	for _, tt := range []struct {
+		setting, value string
+		field          func(offsite.HostStore) any
+		want           any
+		fails          string
+	}{
+		{"MCS_KEEP_DAILY", "0", nil, nil, "MCS_KEEP_DAILY" + of + `"0": use a whole number from 1 to 65535`},
+		{"MCS_KEEP_DAILY", "1", func(s offsite.HostStore) any { return s.Keep.Daily }, 1, ""},
+		{"MCS_KEEP_DAILY", "65535", func(s offsite.HostStore) any { return s.Keep.Daily }, 65535, ""},
+		{"MCS_KEEP_DAILY", "65536", nil, nil, "MCS_KEEP_DAILY" + of + `"65536": use a whole number from 1 to 65535`},
+		{"MCS_KEEP_WEEKLY", "0", func(s offsite.HostStore) any { return s.Keep.Weekly }, 0, ""},
+		{"MCS_KEEP_WEEKLY", "-1", nil, nil, "MCS_KEEP_WEEKLY" + of + `"-1": use a whole number from 0 to 65535`},
+		{"MCS_KEEP_MONTHLY", "0", func(s offsite.HostStore) any { return s.Keep.Monthly }, 0, ""},
+		{"MCS_KEEP_MONTHLY", "65536", nil, nil, "MCS_KEEP_MONTHLY" + of + `"65536": use a whole number from 0 to 65535`},
+		{"MCS_KEEP_RELEASES", "0", nil, nil, "MCS_KEEP_RELEASES" + of + `"0": use a whole number from 1 to 65535`},
+		{"MCS_KEEP_RELEASES", "1", func(s offsite.HostStore) any { return s.KeepReleases }, 1, ""},
+		{"MCS_PROTECT_FOR", "23h", nil, nil, "MCS_PROTECT_FOR" + of + `"23h": use a length of time of 1d or more, written like 30d or 36h`},
+		{"MCS_PROTECT_FOR", "1d", func(s offsite.HostStore) any { return s.ProtectFor }, 24 * time.Hour, ""},
+	} {
+		t.Run(tt.setting+"="+tt.value, func(t *testing.T) {
+			line := lines[tt.setting]
+			if !strings.Contains(string(sample), line) {
+				t.Fatalf("the sample has no %s", line)
+			}
+			compose := strings.Replace(string(sample), line, tt.setting+`: "`+tt.value+`"`, 1)
+			got, err := repo(&fakeGit{result: run.Result{Stdout: []byte(compose)}}).HostStore(t.Context())
+			switch {
+			case tt.fails != "":
+				if err == nil || err.Error() != tt.fails {
+					t.Errorf("got %v, want %s", err, tt.fails)
+				}
+			case err != nil || tt.field(got) != tt.want:
+				t.Errorf("got %+v, %v, want %v", got, err, tt.want)
+			}
+		})
 	}
 }

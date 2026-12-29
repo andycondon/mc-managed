@@ -133,7 +133,7 @@ type Warning struct {
 type WarningID string
 
 const (
-	WarningBackupFailed WarningID = "backup-failed" // the last backup, protect or undo refused or failed, other than a protect or undo that only ran too early (not-asked, running)
+	WarningBackupFailed WarningID = "backup-failed" // the last backup, protect or undo refused or failed, other than a protect or undo that only ran too early (not-asked, running). There is one for each such job, in the order backup, protect, undo, and mcsctl relies on it
 	WarningStoreMissing WarningID = "store-missing" // the host's store is missing, isn't the expected one, or can't be read
 	WarningBackupOld    WarningID = "backup-old"    // there is no backup, or the newest is too old
 	WarningCopyOld      WarningID = "copy-old"      // there is no offsite copy, or the newest is too old

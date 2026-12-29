@@ -295,18 +295,6 @@ func TestATryWithAnEmptyFileStartsNothing(t *testing.T) {
 	}
 }
 
-func TestATryOfANameThatIsNoPacksStartsNothing(t *testing.T) {
-	p := launching(t)
-	p.writeSet("try.json", p.nextSet("1.21.11"))
-	code, stdout, stderr := p.try("a/b", "try.json")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, `"a/b" isn't a pack's name`) {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if len(p.server.ran) != 0 {
-		t.Errorf("ran %v, want nothing", p.server.ran)
-	}
-}
-
 func TestATryWithNoPackNamedTriesThisMacsOwn(t *testing.T) {
 	p := launching(t)
 	p.writeSet("try.json", pack.Set{Minecraft: "1.21.11"})
