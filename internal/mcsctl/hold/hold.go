@@ -1,7 +1,12 @@
 // Package hold does a release or an undo that the owner has agreed to: it holds the
 // game and has the job run on the host, and from how that went it decides what is
-// committed, and whether the game stays held. It also decides whether an undo
-// finishes an earlier one or is a new one, and what stops either.
+// committed, and whether the game stays held.
+//
+// Before that, it decides what the work asks of its job, what it pins and what it puts
+// back when it isn't done, and whether an undo finishes an earlier one or is a new one.
+// It says what the owner does next when a release can't go ahead, and warns of packs with
+// no set, in other words while the game is held. It also decides whether a command may
+// act on the host now, a backup and the hourly watch included.
 package hold
 
 import (

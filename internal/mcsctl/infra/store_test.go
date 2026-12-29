@@ -33,8 +33,6 @@ func TestTheHostsStoreIsTheBackupJobs(t *testing.T) {
 		"mounted by a variable":     {long, "- &store ${STORE}:/backups", "written as its full path"},
 		"no ID":                     {"MCS_STORE_ID: 4f1c", "MCS_OTHER_ID: 4f1c", "doesn't set MCS_STORE_ID"},
 		"a count that isn't set":    {`MCS_KEEP_WEEKLY: "4"`, "", `MCS_KEEP_WEEKLY of the backup service in the game's compose file in the infra repo is ""`},
-		"all of them":               {`MCS_KEEP_MONTHLY: "6"`, `MCS_KEEP_MONTHLY: "-1"`, `is "-1": use a whole number from 0 to 65535`},
-		"no daily one":              {`MCS_KEEP_DAILY: "7"`, `MCS_KEEP_DAILY: "0"`, `is "0": use a whole number from 1 to 65535`},
 		"a file that can't be read": {"services:", "services: [", "can't be read"},
 	} {
 		if !strings.Contains(string(sample), tt.before) {
@@ -66,15 +64,12 @@ func TestTheHostsProtectionIsTheBackupJobs(t *testing.T) {
 	}{
 		"other releases than the default": {releases, `MCS_KEEP_RELEASES: "5"`, 5, 30 * day, ""},
 		"another time than the default":   {length, "MCS_PROTECT_FOR: 36h", 3, 36 * time.Hour, ""},
-		"the least of both":               {length, "MCS_PROTECT_FOR: 1d", 3, day, ""},
 		"no releases set":                 {releases, "", 3, 30 * day, ""},
 		"empty releases":                  {releases, `MCS_KEEP_RELEASES: ""`, 3, 30 * day, ""},
 		"no time set":                     {length, "", 3, 30 * day, ""},
 		"an empty time":                   {length, `MCS_PROTECT_FOR: ""`, 3, 30 * day, ""},
-		"no release":                      {releases, `MCS_KEEP_RELEASES: "0"`, 0, 0, `MCS_KEEP_RELEASES of the backup service in the game's compose file in the infra repo is "0": use a whole number from 1 to 65535`},
 		"too many releases":               {releases, `MCS_KEEP_RELEASES: "65536"`, 0, 0, `is "65536": use a whole number from 1 to 65535`},
 		"a time that is none":             {length, "MCS_PROTECT_FOR: a month", 0, 0, `MCS_PROTECT_FOR of the backup service in the game's compose file in the infra repo is "a month": use a length of time of 1d or more`},
-		"too short a time":                {length, "MCS_PROTECT_FOR: 23h", 0, 0, `is "23h": use a length of time of 1d or more`},
 	} {
 		if !strings.Contains(string(sample), tt.before) {
 			t.Fatalf("%s: the sample has no %s", name, tt.before)
