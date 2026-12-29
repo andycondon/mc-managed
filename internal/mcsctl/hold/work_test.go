@@ -75,6 +75,37 @@ func TestAReleaseIsHeldThenBackedUpThenCommitted(t *testing.T) {
 	})
 }
 
+func TestAHoldAsksItsJobWhatTheWorkAsks(t *testing.T) {
+	release, undone := releasing, undo
+	release.Minecraft = wire.GameVersion{Name: "1.21.11", DataVersion: 4671}
+	release.AcceptCutStop = true
+	undone.To = "old"
+	for name, tt := range map[string]struct {
+		work hold.Work
+		want hold.Ask
+	}{
+		"a release": {release, hold.Ask{
+			Job:           wire.RunProtect,
+			For:           "new",
+			Minecraft:     wire.GameVersion{Name: "1.21.11", DataVersion: 4671},
+			AcceptCutStop: true,
+		}},
+		"an undo": {undone, hold.Ask{Job: wire.RunUndo, For: "undo-2", To: "old"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &holdtest.Repo{Current: current, Free: true}
+				if _, _, err := do(t.Context(), &game{up: -1}, r, tt.work, done(tt.want.Job, tt.want.For)); err != nil {
+					t.Errorf("got %v, want it done", err)
+				}
+				if r.Asked != tt.want {
+					t.Errorf("asked %+v, want %+v", r.Asked, tt.want)
+				}
+			})
+		})
+	}
+}
+
 func TestAGameThatIsStillStartingIsWaitedFor(t *testing.T) {
 	busy := errors.New("Doco-CD may be busy with a deploy")
 	for name, tt := range map[string]struct {
