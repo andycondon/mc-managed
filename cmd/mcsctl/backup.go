@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/hold"
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 )
 
 // backupCommand has the host's backup job run, the one that also runs each night,
@@ -29,7 +30,7 @@ func backupCommand(out outside) *cli.Command {
 					return err
 				}
 				fmt.Fprintf(env.Stdout, "Backing up the world on %s. The game stops for it, so this can take a while.\n", c.DisplayName)
-				host := keepingHost{out.host(c, key), env, places.LastReport}
+				host := report.KeepingHost{Host: out.host(c, key), Keep: keeper(env, places.LastReport)}
 				said, err := job.BackUp(ctx, host, c.DisplayName, func(t time.Time) string { return when(t, out.zone) })
 				if err != nil {
 					return err

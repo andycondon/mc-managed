@@ -59,7 +59,7 @@ func carryOut(ctx context.Context, env *cli.Env, out outside, c config.Config, p
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	keep := keepingHost{out.host(c, key), env, places.LastReport}
+	keep := report.KeepingHost{Host: out.host(c, key), Keep: keeper(env, places.LastReport)}
 	return hold.Worker{
 		Finisher: hold.Finisher{Host: keep, HostName: c.DisplayName, Repo: out.infra(c), Poll: pollInterval},
 		Game:     keep,

@@ -32,8 +32,16 @@ func TestFetchKeepsTheLastStatusUntilThereIsANewOne(t *testing.T) {
 		"the last one again": {reporttest.Host{Status: *last}, report.Report{Guard: last, Err: errors.New("it gave the last one again: check the exchange-folder setting")}},
 		"an earlier one":     {reporttest.Host{Status: earlier}, report.Report{Guard: &earlier, New: true}},
 	} {
-		if got := report.Fetch(t.Context(), &tt.host, last); !reflect.DeepEqual(got, tt.want) {
+		var kept, wantKept []wire.Status
+		if tt.want.New {
+			wantKept = []wire.Status{*tt.want.Guard}
+		}
+		got := report.Fetch(t.Context(), &tt.host, last, func(s wire.Status) { kept = append(kept, s) })
+		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %+v, want %+v", name, got, tt.want)
+		}
+		if !reflect.DeepEqual(kept, wantKept) {
+			t.Errorf("%s: kept %+v, want %+v", name, kept, wantKept)
 		}
 	}
 }

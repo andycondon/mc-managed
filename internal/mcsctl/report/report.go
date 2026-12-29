@@ -44,9 +44,10 @@ type Report struct {
 }
 
 // Fetch asks the host for a report. last is the newest Status kept from before,
-// or nil, and stands in when the host gives no new one, or gives last again. Held
-// and HeldErr are left for the caller, who asks the infra repo.
-func Fetch(ctx context.Context, h Host, last *wire.Status) Report {
+// or nil, and stands in when the host gives no new one, or gives last again. A new
+// one is given to keep, to be the next last. Held and HeldErr are left for the
+// caller, who asks the infra repo.
+func Fetch(ctx context.Context, h Host, last *wire.Status, keep func(wire.Status)) Report {
 	running, status, err := h.Ask(ctx)
 	switch {
 	case err != nil:
@@ -56,6 +57,7 @@ func Fetch(ctx context.Context, h Host, last *wire.Status) Report {
 	case last != nil && status.At.Equal(last.At): // not Before: the host's clock may have been set back
 		return Report{Guard: last, Err: errors.New("it gave the last one again: check the exchange-folder setting")}
 	}
+	keep(status)
 	return Report{Guard: &status, New: true}
 }
 
