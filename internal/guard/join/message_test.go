@@ -3,6 +3,8 @@ package join_test
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"testing"
 	"time"
 
@@ -117,4 +119,132 @@ func TestABackupKeepsTheCopysDateWhenItsRecordCannotBeRead(t *testing.T) {
 	}
 
 	wantJoined(t, jointest.Start(t, world), "Last backup: Dec 22. Offsite copy: Dec 20.")
+}
+
+// gameOn returns the game, already started, on a world whose message has the backup
+// of Dec 22 and the copy of Dec 18.
+func gameOn(t *testing.T, world string) *jointest.Game {
+	t.Helper()
+	pack := join.In(world)
+	warnings := warningsAt(22, 22, copyOf(18), done)
+	writeBackup(t, pack, december(22), warnings)
+	writeCopy(t, pack, copyOf(18), warnings)
+	return jointest.Start(t, world)
+}
+
+const (
+	oldCopy = "Last backup: Dec 22. Offsite copy: Dec 18. The newest offsite copy is too old."
+	newCopy = "Last backup: Dec 22. Offsite copy: Dec 20."
+)
+
+func TestWhenPlayersSeeANewOffsiteCopy(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		held   bool
+		answer error // what a ping gets
+		atJoin string
+		says   string
+		pings  int
+		asks   bool
+	}{
+		{name: "up", held: true, atJoin: newCopy,
+			says:  "The join message has the offsite copy's new date.",
+			pings: 1, asks: true},
+		{name: "down", atJoin: oldCopy,
+			says: "The join message has the offsite copy's new date from the game's next start."},
+		{name: "holding its world, without an answer", held: true, answer: errors.New("no answer"), atJoin: oldCopy,
+			says:  "The game holds its world's lock but doesn't answer, so the join message has the offsite copy's new date from its next start.",
+			pings: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			world := t.TempDir()
+			m, _ := messageOn(t, world, t.TempDir())
+			game := gameOn(t, world)
+			pings, asked := 0, false
+
+			says, err := m.AfterCopy(t.Context(), join.Game{
+				Held: func() (bool, error) {
+					wantJoined(t, jointest.Start(t, world), newCopy) // the pack has the date already
+					return c.held, nil
+				},
+				Ping: func(context.Context) error { pings++; return c.answer },
+				Ask: func(ctx context.Context, command string) (string, error) {
+					asked = true
+					return game.Ask(ctx, command)
+				},
+			})
+
+			if err != nil || says != c.says {
+				t.Errorf("got %q, %v, want %q", says, err, c.says)
+			}
+			if pings != c.pings || asked != c.asks {
+				t.Errorf("got %d pings and asked %v, want %d and %v", pings, asked, c.pings, c.asks)
+			}
+			wantJoined(t, game, c.atJoin)
+			game.Restart(t)
+			wantJoined(t, game, newCopy)
+		})
+	}
+
+	t.Run("up, and can't be told", func(t *testing.T) {
+		world := t.TempDir()
+		m, _ := messageOn(t, world, t.TempDir())
+		game := gameOn(t, world)
+		gone := errors.New("the console is gone")
+
+		says, err := m.AfterCopy(t.Context(), join.Game{
+			Held: func() (bool, error) { return true, nil },
+			Ping: func(context.Context) error { return nil },
+			Ask:  func(context.Context, string) (string, error) { return "", gone },
+		})
+
+		want := "the running game couldn't be told, so its join message has the offsite copy's new date from its next start: the console is gone"
+		if says != "" || !errors.Is(err, gone) || err.Error() != want {
+			t.Errorf("got %q, %v, want %q", says, err, want)
+		}
+		game.Restart(t)
+		wantJoined(t, game, newCopy)
+	})
+}
+
+// unaskedGame fails the test when the game is asked about.
+func unaskedGame(t *testing.T) join.Game {
+	t.Helper()
+	return join.Game{
+		Held: func() (bool, error) {
+			t.Error("the game was asked about")
+			return false, nil
+		},
+	}
+}
+
+func wantNoPack(t *testing.T, pack join.Pack) {
+	t.Helper()
+	if _, err := os.Stat(pack.Folder()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the pack's folder: got %v, want none", err)
+	}
+}
+
+func TestWithNoRecordOfACopyNothingIsWritten(t *testing.T) {
+	m := join.Message{Pack: join.In(t.TempDir()), Copies: exchange.In(t.TempDir()), At: december(22)}
+
+	says, err := m.AfterCopy(t.Context(), unaskedGame(t))
+
+	want := "there is no record of an offsite copy in the exchange folder: the next one that `mcsctl watch` makes leaves it"
+	if says != "" || err == nil || err.Error() != want {
+		t.Errorf("got %q, %v, want %q", says, err, want)
+	}
+	wantNoPack(t, m.Pack)
+}
+
+func TestACopyBeforeTheFirstBackupLeavesTheMessageToIt(t *testing.T) {
+	m, _ := messageOn(t, t.TempDir(), t.TempDir())
+
+	says, err := m.AfterCopy(t.Context(), unaskedGame(t))
+
+	want := "There is no join message in the world yet. The next backup writes it, with the offsite copy's date."
+	if err != nil || says != want {
+		t.Errorf("got %q, %v, want %q", says, err, want)
+	}
+	wantNoPack(t, m.Pack)
 }

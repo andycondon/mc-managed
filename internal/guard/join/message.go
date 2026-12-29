@@ -61,3 +61,55 @@ func (m Message) AfterBackup(ctx context.Context, run wire.Run, last map[wire.Ru
 	}
 	return nil
 }
+
+// Game is the game as AfterCopy asks about it.
+type Game struct {
+	Held func() (bool, error)            // whether something holds the world's lock
+	Ping func(ctx context.Context) error // asks the game for an answer
+	Ask  func(ctx context.Context, command string) (string, error)
+}
+
+// AfterCopy writes what the message says once the newest offsite copy has been
+// recorded, and tells a running game of it. says is the line for the job's log. With
+// no message in the world, nothing is written: the next backup makes it.
+func (m Message) AfterCopy(ctx context.Context, game Game) (says string, err error) {
+	copied, err := m.Copies.Copied()
+	if err != nil {
+		return "", err
+	}
+	if copied == nil {
+		return "", errors.New("there is no record of an offsite copy in the exchange folder: the next one that `mcsctl watch` makes leaves it")
+	}
+	// Only the warning about the copy is used, since this doesn't look at the backups.
+	warnings := status.Report(status.Facts{At: m.At, OffsiteCopy: copied}, m.Limits).Warnings
+
+	written, err := m.Pack.Written()
+	if err != nil {
+		return "", err
+	}
+	if !written {
+		// The backup job reads the copy's date itself.
+		return "There is no join message in the world yet. The next backup writes it, with the offsite copy's date.", nil
+	}
+	// Written before the game is asked about, so a game that starts in between has it.
+	if err := m.Pack.WriteCopy(copied, warnings); err != nil {
+		return "", err
+	}
+
+	held, err := game.Held()
+	if err != nil {
+		return "", err
+	}
+	switch status.Game(held, func() error { return game.Ping(ctx) }) {
+	case wire.GameDown:
+		return "The join message has the offsite copy's new date from the game's next start.", nil
+	case wire.GameSilent:
+		return "The game holds its world's lock but doesn't answer, so the join message has the offsite copy's new date from its next start.", nil
+	case wire.GameUp:
+		if err := Tell(ctx, game.Ask, copied, warnings); err != nil {
+			return "", fmt.Errorf("the running game couldn't be told, so its join message has the offsite copy's new date from its next start: %w", err)
+		}
+		return "The join message has the offsite copy's new date.", nil
+	}
+	return "", nil
+}
