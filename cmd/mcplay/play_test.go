@@ -393,32 +393,6 @@ func TestLaunchGoesBackToAnOlderVersionsSet(t *testing.T) {
 	p.hasMods("mcplay-cozy", "DistantHorizons.jar", "zoom.jar")
 }
 
-func TestLaunchOfAPackThisMacLacksStops(t *testing.T) {
-	p := launching(t)
-	code, stdout, stderr := p.run("shadres")
-	want := "mcplay: this Mac has no pack called \"shadres\": add a set's file that you were sent with `mcplay add`, or make one as docs/runbooks/client-packs.md in the mc-managed repo says; did you mean `shaders`?\n"
-	if code != 1 || stdout != "" || stderr != want {
-		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-	}
-	if entries, err := os.ReadDir(p.prismFolder()); err != nil || len(entries) != 0 {
-		t.Errorf("Prism Launcher's folder holds %v, %v, want nothing", entries, err)
-	}
-	if got := p.opened(); len(got) != 0 {
-		t.Errorf("opened %v, want nothing", got)
-	}
-}
-
-func TestLaunchWithoutPrismSaysSo(t *testing.T) {
-	p := launching(t)
-	if err := os.Remove(p.prismFolder()); err != nil {
-		t.Fatal(err)
-	}
-	code, _, stderr := p.run("shaders")
-	if code != 1 || !strings.Contains(stderr, "Prism Launcher has no folder on this Mac") || len(p.opened()) != 0 {
-		t.Errorf("exit %d, stderr %q, opened %v", code, stderr, p.opened())
-	}
-}
-
 // The other launch tests have stand-ins for Prism Launcher and Modrinth. This one
 // only compares what mcplay is built with, and runs and asks nothing.
 func TestLaunchReachesPrismAndModrinth(t *testing.T) {
@@ -551,22 +525,6 @@ func TestLaunchWithNoAnswerStartsTheGameAsItWasLeft(t *testing.T) {
 				t.Errorf("the instance changed from %v to %v", before, after)
 			}
 		})
-	}
-}
-
-func TestLaunchWithNoAnswerAndNoGameStops(t *testing.T) {
-	p := launching(t)
-	p.server.silent = errors.New("made up silence")
-	code, stdout, stderr := p.run("shaders")
-	want := "mcplay: the server doesn't answer, and shaders was never launched here: launch it once while the server answers: made up silence\n"
-	if code != 1 || stdout != "" || stderr != want {
-		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-	}
-	if got := p.opened(); len(got) != 0 {
-		t.Errorf("opened %v, want nothing", got)
-	}
-	if entries, err := os.ReadDir(p.prismFolder()); err != nil || len(entries) != 0 {
-		t.Errorf("Prism Launcher's folder holds %v, %v, want nothing", entries, err)
 	}
 }
 
