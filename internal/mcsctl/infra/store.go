@@ -4,9 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"math"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +13,7 @@ import (
 	"github.com/andycondon/mc-managed/internal/duration"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/protection"
+	"github.com/andycondon/mc-managed/internal/retention"
 )
 
 // The backup job's service in the compose file, and the folder in its container that the
@@ -72,23 +71,20 @@ func hostStore(compose []byte) (offsite.HostStore, error) {
 		least   int
 		to      *int
 	}{
-		{"MCS_KEEP_DAILY", "", 1, &store.Keep.Daily},
-		{"MCS_KEEP_WEEKLY", "", 0, &store.Keep.Weekly},
-		{"MCS_KEEP_MONTHLY", "", 0, &store.Keep.Monthly},
-		{"MCS_KEEP_RELEASES", protection.DefaultKeepReleases, 1, &store.KeepReleases},
+		{"MCS_KEEP_DAILY", "", retention.LeastDaily, &store.Keep.Daily},
+		{"MCS_KEEP_WEEKLY", "", retention.LeastWeekly, &store.Keep.Weekly},
+		{"MCS_KEEP_MONTHLY", "", retention.LeastMonthly, &store.Keep.Monthly},
+		{"MCS_KEEP_RELEASES", protection.DefaultKeepReleases, retention.LeastReleases, &store.KeepReleases},
 	} {
-		// These are mcs-guard's own limits. restic takes -1 as all of them.
-		value := cmp.Or(read(count.setting), count.unset)
-		n, err := strconv.ParseUint(value, 10, 16)
-		if err != nil || int(n) < count.least {
-			return offsite.HostStore{}, fmt.Errorf("%s of the %s service in the game's compose file in the infra repo is %q: use a whole number from %d to %d", count.setting, backupJob, value, count.least, math.MaxUint16)
+		n, err := retention.Count(cmp.Or(read(count.setting), count.unset), count.least)
+		if err != nil {
+			return offsite.HostStore{}, fmt.Errorf("%s of the %s service in the game's compose file in the infra repo %w", count.setting, backupJob, err)
 		}
-		*count.to = int(n)
+		*count.to = n
 	}
-	// This is mcs-guard's own limit too.
 	value := cmp.Or(read("MCS_PROTECT_FOR"), protection.DefaultProtectFor)
-	if store.ProtectFor, err = duration.Parse(value); err != nil || store.ProtectFor < 24*time.Hour {
-		return offsite.HostStore{}, fmt.Errorf("MCS_PROTECT_FOR of the %s service in the game's compose file in the infra repo is %q: use a length of time of 1d or more, written like 30d or 36h", backupJob, value)
+	if store.ProtectFor, err = duration.Parse(value); err != nil || store.ProtectFor < retention.LeastProtectDays*24*time.Hour {
+		return offsite.HostStore{}, fmt.Errorf("MCS_PROTECT_FOR of the %s service in the game's compose file in the infra repo is %q: use a length of time of %dd or more, written like 30d or 36h", backupJob, value, retention.LeastProtectDays)
 	}
 	return store, nil
 }
