@@ -204,10 +204,11 @@ func TestAJobWhoseRunCannotBeRecordedFails(t *testing.T) {
 		for after, tt := range map[string]struct {
 			change func(*backuptest.World, *backuptest.Store)
 			says   string
-			also   error // what else errors.Is finds in the failure
+			ended  wire.Outcome // how the work ended, whatever became of the record
+			also   error        // what else errors.Is finds in the failure
 		}{
-			"work that went well": {says: says + " failed: "},
-			"a refusal":           {change: missingStore, says: says + " refused: ", also: backup.ErrNoStore},
+			"work that went well": {says: says + " failed: ", ended: wire.OutcomeDone},
+			"a refusal":           {change: missingStore, says: says + " refused: ", ended: wire.OutcomeRefused, also: backup.ErrNoStore},
 		} {
 			t.Run(name+" after "+after, func(t *testing.T) {
 				data := t.TempDir()
@@ -215,6 +216,9 @@ func TestAJobWhoseRunCannotBeRecordedFails(t *testing.T) {
 				j := ready(t, tt.change)
 				saved, err := j.work(t.Context())
 				run, err := j.attempt.Record(runs.In(data), saved, err)
+				if run.Outcome != tt.ended {
+					t.Errorf("returned %+v, want the outcome %q", run, tt.ended)
+				}
 				failed := j.attempt.Failed(run, err)
 				if failed == nil || !strings.HasPrefix(failed.Error(), tt.says) || !strings.Contains(failed.Error(), what) {
 					t.Fatalf("got %v, want it to start %q and say %q", failed, tt.says, what)

@@ -21,6 +21,14 @@ var undoSettings = map[string]string{
 	"MCS_UNDO_TO": "1.21.9-20261101-0800",
 }
 
+// protectedBackup is what restic answers when its store has the protected backup of the
+// release that undoSettings goes back to.
+func protectedBackup() map[string]run.Result {
+	return map[string]run.Result{
+		"snapshots": {Stdout: []byte(fmt.Sprintf(`[{"id":"9d4e77b2","time":"2026-11-01T08:00:00Z","tags":["release=%s","protected"]}]`, undoSettings["MCS_UNDO_TO"]))},
+	}
+}
+
 // undo runs mcs-guard undo.
 func undo(out outside) (code int, stdout, stderr string) {
 	var o, e strings.Builder
@@ -33,9 +41,7 @@ func TestUndoPutsTheBackupInTheWorldsPlaceAndRecordsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restic := &fakeRestic{answers: map[string]run.Result{
-		"snapshots": {Stdout: []byte(fmt.Sprintf(`[{"id":"9d4e77b2","time":"2026-11-01T08:00:00Z","tags":["release=%s","protected"]}]`, undoSettings["MCS_UNDO_TO"]))},
-	}}
+	restic := &fakeRestic{answers: protectedBackup()}
 	out := stopped(t, restic, undoSettings)
 	// There is no such folder: the room is read on the world's disk, not the store's.
 	out.store = filepath.Join(out.data, "no", "store")
@@ -80,9 +86,13 @@ func TestUndoPutsTheBackupInTheWorldsPlaceAndRecordsIt(t *testing.T) {
 }
 
 func TestAnUndoThatCannotBeRecordedFails(t *testing.T) {
-	out := stopped(t, &fakeRestic{}, undoSettings)
+	out := stopped(t, &fakeRestic{answers: protectedBackup()}, undoSettings)
 	worldtest.Write(t, `{"format": 99}`, filepath.Join(out.data, "mcs", "runs"))
-	if code, stdout, stderr := undo(out); code != 1 || stdout != "" || !strings.Contains(stderr, "couldn't be recorded") {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	const says = "mcs-guard: undo failed: how this undo ended couldn't be recorded"
+	if code, stdout, stderr := undo(out); code != 1 || stdout != "" || !strings.HasPrefix(stderr, says) {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and %q", code, stdout, stderr, says)
+	}
+	if got, err := os.ReadFile(filepath.Join(out.data, "worlds", "main", "level.dat")); err != nil || string(got) != restored {
+		t.Errorf("the world's level.dat is %q, %v, want the restored one", got, err)
 	}
 }
