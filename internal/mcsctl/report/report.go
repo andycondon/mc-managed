@@ -83,8 +83,18 @@ const (
 // Warnings returns everything that needs the owner's attention: mcsctl's own
 // warnings, then mcs-guard's. When the report isn't new they are as old as Guard
 // is, but for Held. When it isn't known whether the game is held, a game that is
-// down is warned of.
+// down is warned of. A release that didn't go through is left out once nothing is left
+// to do about it.
 func (r Report) Warnings() []wire.Warning {
+	var warnings []wire.Warning
+	for _, a := range r.Attention() {
+		warnings = append(warnings, a.Warning)
+	}
+	return warnings
+}
+
+// own returns the warnings that mcsctl adds.
+func (r Report) own() []wire.Warning {
 	var warnings []wire.Warning
 	if r.Guard != nil {
 		switch {
@@ -100,9 +110,6 @@ func (r Report) Warnings() []wire.Warning {
 	}
 	if r.Held && r.Job == "" {
 		warnings = append(warnings, wire.Warning{ID: Held, Text: "the game is held: a release or undo is going on, or didn't finish. If none is going on, run the same command again to finish it"})
-	}
-	if r.Guard != nil {
-		warnings = append(warnings, r.Guard.Warnings...)
 	}
 	return warnings
 }
@@ -138,13 +145,20 @@ type Attention struct {
 // Attention returns the report's Warnings, in their order, each with its advice. A
 // warning that this mcsctl doesn't know has none.
 func (r Report) Attention() []Attention {
-	warnings := r.Warnings()
+	var all []Attention
+	for _, warning := range r.own() {
+		all = append(all, Attention{Warning: warning, Advice: advice(warning.ID)})
+	}
+	if r.Guard == nil {
+		return all
+	}
 	// mcs-guard writes one WarningBackupFailed for each of these jobs, in this order,
 	// so they pair up by place. With more or fewer warnings than jobs, nothing says
-	// which job a warning is of, and none gets advice rather than another job's.
+	// which job a warning is of, so each is kept, and none gets advice rather than
+	// another job's.
 	failed := r.failedJobs()
 	var ofAJob int
-	for _, warning := range warnings {
+	for _, warning := range r.Guard.Warnings {
 		if warning.ID == wire.WarningBackupFailed {
 			ofAJob++
 		}
@@ -152,32 +166,43 @@ func (r Report) Attention() []Attention {
 	if ofAJob != len(failed) {
 		failed = nil
 	}
-	var all []Attention
-	for _, warning := range warnings {
+	for _, warning := range r.Guard.Warnings {
 		a := Attention{Warning: warning, Advice: advice(warning.ID)}
 		if warning.ID == wire.WarningBackupFailed && len(failed) > 0 {
-			a.Advice, failed = job.Advice(failed[0]), failed[1:]
+			kind := failed[0]
+			failed = failed[1:]
+			if kind == wire.RunProtect && r.releaseIsOver() {
+				continue
+			}
+			a.Advice = job.Advice(r.Guard.LastRun[kind].Failure)
 		}
 		all = append(all, a)
 	}
 	return all
 }
 
-// failedJobs returns why each job failed that mcs-guard warns of, in the order of its
+// failedJobs returns the jobs that failed that mcs-guard warns of, in the order of its
 // warnings. A protect or undo that only ran before its hold was applied isn't one.
-func (r Report) failedJobs() []wire.Failure {
-	if r.Guard == nil {
-		return nil
-	}
-	var failed []wire.Failure
+func (r Report) failedJobs() []wire.RunKind {
+	var failed []wire.RunKind
 	for _, kind := range []wire.RunKind{wire.RunBackup, wire.RunProtect, wire.RunUndo} {
 		run, ran := r.Guard.LastRun[kind]
 		tooEarly := kind != wire.RunBackup && (run.Failure == wire.FailureNotAsked || run.Failure == wire.FailureRunning)
 		if ran && run.Outcome != wire.OutcomeDone && !tooEarly {
-			failed = append(failed, run.Failure)
+			failed = append(failed, kind)
 		}
 	}
 	return failed
+}
+
+// releaseIsOver says whether nothing is left to do about a release whose protect refused
+// or failed. The game isn't held for it any more, so the current release is back, and a
+// backup job that started later was done: it found the store sound, with room in it, and
+// a world that it could read after a clean stop. mcs-guard can't say this, since it
+// doesn't know whether the game is held.
+func (r Report) releaseIsOver() bool {
+	protect, backup := r.Guard.LastRun[wire.RunProtect], r.Guard.LastRun[wire.RunBackup]
+	return !r.Held && r.HeldErr == nil && backup.Outcome == wire.OutcomeDone && backup.At.After(protect.At)
 }
 
 // advice says what to do about a warning, when that doesn't depend on a job.

@@ -190,6 +190,61 @@ func TestTheAdviceForAJobThatFailed(t *testing.T) {
 	}
 }
 
+func TestHowLongARefusedReleaseIsWarnedOf(t *testing.T) {
+	at := time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC)
+	run := func(hours int, o wire.Outcome, f wire.Failure) wire.Run {
+		return wire.Run{At: at.Add(time.Duration(hours) * time.Hour), Outcome: o, Failure: f}
+	}
+	protect := wire.Warning{ID: wire.WarningBackupFailed, Text: "the last protect failed: the game's last stop was cut short"}
+	undo := wire.Warning{ID: wire.WarningBackupFailed, Text: "the last undo failed: it couldn't finish, so run it again"}
+	oldCopy := wire.Warning{ID: wire.WarningCopyOld, Text: "the newest offsite copy is too old"}
+	held := wire.Warning{ID: report.Held, Text: "the game is held: a release or undo is going on, or didn't finish. If none is going on, run the same command again to finish it"}
+	refused := run(0, wire.OutcomeRefused, wire.FailureCutShort)
+	later := run(7, wire.OutcomeDone, "")
+	type runs = map[wire.RunKind]wire.Run
+	for name, tt := range map[string]struct {
+		runs    runs
+		held    bool
+		heldErr error
+		given   []wire.Warning
+		want    []wire.Warning
+	}{
+		"no backup since": {
+			runs: runs{wire.RunProtect: refused}, given: []wire.Warning{protect}, want: []wire.Warning{protect}},
+		"a good backup from before it": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: run(-17, wire.OutcomeDone, "")}, given: []wire.Warning{protect}, want: []wire.Warning{protect}},
+		"a later backup that failed": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: run(7, wire.OutcomeFailed, wire.FailureOther)}, given: []wire.Warning{protect, protect}, want: []wire.Warning{protect, protect}},
+		"a later good backup": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: later}, given: []wire.Warning{protect}},
+		"a later good backup, after a release that failed": {
+			runs: runs{wire.RunProtect: run(0, wire.OutcomeFailed, wire.FailureOther), wire.RunBackup: later}, given: []wire.Warning{protect}},
+		"a later good backup, with the game still held": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: later}, held: true, given: []wire.Warning{protect}, want: []wire.Warning{held, protect}},
+		"a later good backup, and nobody knows if the game is held": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: later}, heldErr: errors.New("no clone"), given: []wire.Warning{protect}, want: []wire.Warning{protect}},
+		"a later good backup, with other warnings": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: later, wire.RunUndo: run(-90, wire.OutcomeFailed, wire.FailureUndoFailed)}, given: []wire.Warning{protect, undo, oldCopy}, want: []wire.Warning{undo, oldCopy}},
+		"a later good backup, and a warning that no job explains": {
+			runs: runs{wire.RunProtect: refused, wire.RunBackup: later}, given: []wire.Warning{protect, undo}, want: []wire.Warning{protect, undo}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := report.Report{Held: tt.held, HeldErr: tt.heldErr, New: true, Guard: &wire.Status{Game: wire.GameUp, LastRun: tt.runs, Warnings: tt.given}}
+			if got := r.Warnings(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+			if got, want := r.AllWell(), tt.want == nil; got != want {
+				t.Errorf("all well: %t, want %t", got, want)
+			}
+			for _, a := range r.Attention() {
+				if a.Warning == undo && len(tt.given) == 3 && a.Advice != job.Advice(wire.FailureUndoFailed) {
+					t.Errorf("the undo's advice is %q, want its own", a.Advice)
+				}
+			}
+		})
+	}
+}
+
 func TestTheAdviceForEachOtherWarning(t *testing.T) {
 	up := func(id wire.WarningID) report.Report {
 		return report.Report{Guard: &wire.Status{Game: wire.GameUp, Warnings: []wire.Warning{{ID: id, Text: "some words"}}}}

@@ -232,7 +232,7 @@ Every command except `config`, `install` and `update`, which never reach the hos
 
 A game held by hand, with no unfinished command, doesn't make them refuse.
 
-Under each warning, `mcsctl` says what to do about it. It adds three of its own to those in `Status`:
+Under each warning, `mcsctl` says what to do about it. It leaves out the warning of a release's failed `protect` once the game isn't held and a later `backup` job was done, since the current release is then back and its backups work. It adds three of its own to those in `Status`:
 
 | `Warning` | Raised when |
 |---|---|
