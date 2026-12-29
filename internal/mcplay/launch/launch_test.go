@@ -138,10 +138,11 @@ func (m *mac) close() {
 	m.ps, m.ran, m.log = "", nil, nil
 }
 
-// game is the Fabric loader and the mods of the instance that find returns.
-func (m *mac) game(find func(string) (prism.Instance, error)) (loader string, mods []string) {
+// game is the Fabric loader and the mods of the instance that find returns for
+// the named pack.
+func (m *mac) game(find func(string) (prism.Instance, error), name string) (loader string, mods []string) {
 	m.t.Helper()
-	inst, err := find("shaders")
+	inst, err := find(name)
 	if err != nil {
 		m.t.Fatal(err)
 	}
@@ -201,9 +202,9 @@ func (m *mac) told(want []string) {
 	}
 }
 
-func (m *mac) has(find func(string) (prism.Instance, error), loader string, mods ...string) {
+func (m *mac) has(find func(string) (prism.Instance, error), name, loader string, mods ...string) {
 	m.t.Helper()
-	gotLoader, gotMods := m.game(find)
+	gotLoader, gotMods := m.game(find, name)
 	if gotLoader != loader || !slices.Equal(gotMods, mods) {
 		m.t.Errorf("the instance has Fabric %s and mods %v, want %s and %v", gotLoader, gotMods, loader, mods)
 	}
@@ -285,7 +286,7 @@ func TestAStart(t *testing.T) {
 			}
 			m.told(row.log)
 			m.opened("mcplay-shaders", address)
-			m.has(m.launcher().Instance, row.loader, row.mod)
+			m.has(m.launcher().Instance, "shaders", row.loader, row.mod)
 		})
 	}
 
@@ -334,7 +335,7 @@ func TestAStart(t *testing.T) {
 		}
 		m.told([]string{using, leavesOut, menu, serverGame, starting, joined})
 		m.opened("mcplay-shaders", address)
-		m.has(m.launcher().Instance, "0.18.4", "DistantHorizons.jar")
+		m.has(m.launcher().Instance, "shaders", "0.18.4", "DistantHorizons.jar")
 	})
 }
 
@@ -399,12 +400,38 @@ func TestATry(t *testing.T) {
 			}
 			m.told(append(trying(file), row.log...))
 			m.opened("try-mcplay-shaders", row.server)
-			m.has(m.launcher().TryInstance, row.loader, row.mod)
+			m.has(m.launcher().TryInstance, "shaders", row.loader, row.mod)
 			if after := m.files(); !maps.Equal(after, before) {
 				t.Errorf("the everyday instance changed from %v to %v", before, after)
 			}
 		})
 	}
+
+	t.Run("a set that leaves nothing out", func(t *testing.T) {
+		m := newMac(t)
+		whole := set("1.21.11")
+		whole.LeftOut = nil
+		file := m.setFile(whole)
+		if err := m.starter().Try(t.Context(), "shaders", file); err != nil {
+			t.Fatal(err)
+		}
+		m.told([]string{
+			"Trying the set of shaders for Minecraft 1.21.11, from " + file + ".",
+			oneFile, serverGame, starting, joined,
+		})
+	})
+
+	t.Run("a pack this Mac lacks", func(t *testing.T) {
+		m := newMac(t)
+		if err := m.starter().Try(t.Context(), "light", m.setFile(set("1.21.11"))); err != nil {
+			t.Fatal(err)
+		}
+		m.opened("try-mcplay-light", address)
+		m.has(m.launcher().TryInstance, "light", "0.18.4", "DistantHorizons.jar")
+		if _, err := os.Stat(filepath.Join(string(m.packs()), "light")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("light among the packs on this Mac: %v, want no folder", err)
+		}
+	})
 }
 
 func TestAStartThatFailsStartsNoGame(t *testing.T) {

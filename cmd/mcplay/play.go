@@ -18,12 +18,9 @@ import (
 
 // playCommand is what mcplay does when no command is named. It first updates
 // mcplay, and leaves the start to the new version when there is one. Then it
-// brings a pack's instance in Prism Launcher in line with what the server's game
-// says it runs and with the pack's set on this Mac, then starts its game and has
-// it join the server. A Mac with no game address is asked for one first. A game
-// that doesn't answer is started as the last start left it. With --try the set is
-// the one in a file, the instance is the pack's try instance, and the game joins
-// only when the server is on the set's Minecraft version.
+// reads this Mac's settings, takes the pack's name, and asks for the game address
+// on a Mac that has none. With --try it names a file with a set to try. The start,
+// or the try, then goes as package launch decides.
 func playCommand(out outside) *cli.Command {
 	return &cli.Command{
 		Summary: "start a pack's game, in line with the server, and join it",

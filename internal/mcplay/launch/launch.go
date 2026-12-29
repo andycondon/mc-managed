@@ -27,7 +27,8 @@ type Starter struct {
 // Play starts the everyday game of the named pack. When the server answers, the
 // game has the set for the server's Minecraft version and joins it, and with no
 // such set nothing is started or changed. When it doesn't, the game starts as
-// the last start left it.
+// the last start left it, and a pack that was never started here is an error,
+// with nothing started.
 func (s Starter) Play(ctx context.Context, name string) error {
 	running, silent := s.Ask(ctx, s.Address)
 	if silent != nil {
@@ -102,7 +103,7 @@ func (s Starter) Try(ctx context.Context, name, file string) error {
 
 // playAsLeft starts the pack's game as the last start left it, for a server
 // that doesn't answer. It is still given the address, to join if the server is
-// back by the time the game is up.
+// back by the time the game is up. A pack never started here is an error.
 func (s Starter) playAsLeft(ctx context.Context, name string, silent error) error {
 	inst, launched, err := s.Games.AsLeft(ctx, name)
 	if err != nil {
