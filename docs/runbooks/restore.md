@@ -56,7 +56,8 @@ Otherwise restore a backup. If a release holds the game, run it again in place o
    sudo mv -T <LEVEL>-restored-<start-of-ID> <LEVEL>
    ```
 
-   With no world to set aside, leave out the first `mv`.
+   With no world to set aside, leave out the first `mv`. Otherwise you can now
+   [keep the faraway view](#keep-the-faraway-view).
 
 5. **Check that the world is there**, because the game makes a new one when it isn't:
 
@@ -67,6 +68,29 @@ Otherwise restore a backup. If a release holds the game, run it again in place o
    Then set `replicas` back to 1, commit and push.
 
 6. When `mcsctl status` shows the game up, join and look at the world.
+
+## Keep the faraway view
+
+Distant Horizons keeps the land it draws far away in files of its own, inside the world. When
+`MCS_SKIP_PATHS` in the compose file leaves them out of the backups, a restored world starts
+with an empty view, which fills in again as people play. Buildings and belongings aren't in
+these files, so you can leave it at that.
+
+To keep the view, move the files over from the world that was set aside. **Do this only when
+both worlds are from the same Minecraft version.** It hasn't been tried with an older Distant
+Horizons than the one that last used the files.
+
+With the game held and the check in step 4 made, run this on the host. `<set-aside>` is the
+folder of the world that was set aside, such as `<LEVEL>-aside`:
+
+```sh
+cd <world-folder>
+sudo find <LEVEL> -name 'DistantHorizons.sqlite*' -delete
+sudo find <set-aside> -name 'DistantHorizons.sqlite*' -printf '%P\0' |
+  sudo xargs -0 -I{} mv <set-aside>/{} <LEVEL>/{}
+```
+
+Then go on from step 5.
 
 ## Go back to the world you had
 

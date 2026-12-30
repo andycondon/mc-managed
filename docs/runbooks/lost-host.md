@@ -4,7 +4,9 @@ Use this to rebuild the server on a new host when the old one is gone. You need 
 repo, the age keys from the password manager and the offsite store.
 
 What was played since the newest offsite backup is lost. So is anything outside the
-world's own folder, such as the mods' config files, because backups don't have it.
+world's own folder, such as the mods' config files, because backups don't have it. If the
+backups leave out Distant Horizons' files, the faraway view starts empty and fills in again as
+people play.
 
 1. **Hold the game first**, or it starts on a new, empty world. In the compose file, set
    the game's `replicas` to 0, then commit and push.
