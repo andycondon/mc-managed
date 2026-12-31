@@ -34,10 +34,14 @@ const (
 	Status     Job = "status"
 	RecordCopy Job = "record-copy"
 	Restore    Job = "restore"
+	// BackupTerrain backs up the world's terrain, in a store of its own.
+	BackupTerrain Job = "backup-terrain"
 )
 
 // Settings is every setting of one job, read and checked. Only Read makes one. What
 // is only for another job is left empty.
+//
+// A server makes terrain backups when TerrainStoreID is set.
 type Settings struct {
 	World             string        // the world's folder, as a path inside the folder that holds it
 	StoreID           string        // the ID the backup store must have
@@ -47,14 +51,19 @@ type Settings struct {
 	WarnIfNoCopyFor   time.Duration // how old the newest offsite copy may get before a warning
 	Release           string        // the ID of the release that is committed now, or "" before the first one
 	DataVersion       int           // that release's data version, or 0 before the first one
-	Retention         Retention     // for backup
-	NextRelease       string        // for protect: the ID of the release about to be committed, or "" when none is asked for
-	NextVersion       string        // for protect: that release's Minecraft version
-	NextDataVersion   int           // for protect: that version's data version
-	AcceptCutStop     bool          // for protect: go ahead though the game's last stop was cut short
-	UndoID            string        // for undo: the ID of this undo, or "" when none is asked for
-	UndoTo            string        // for undo: the ID of the release to go back to
-	ConsolePassword   string        // for record-copy: the password of the game's console
+	TerrainStoreID    string        // the ID of the terrain's store, or "" when nothing is said of terrain
+	// How long ago the last good run of the terrain backup may be, and how long the
+	// newest terrain backup may wait for its offsite copy, before a warning.
+	WarnIfNoTerrainBackupFor time.Duration
+	WarnIfNoTerrainCopyFor   time.Duration
+	Retention                Retention // for backup
+	NextRelease              string    // for protect: the ID of the release about to be committed, or "" when none is asked for
+	NextVersion              string    // for protect: that release's Minecraft version
+	NextDataVersion          int       // for protect: that version's data version
+	AcceptCutStop            bool      // for protect: go ahead though the game's last stop was cut short
+	UndoID                   string    // for undo: the ID of this undo, or "" when none is asked for
+	UndoTo                   string    // for undo: the ID of the release to go back to
+	ConsolePassword          string    // for record-copy: the password of the game's console
 }
 
 // Retention is which backups a trim of the store keeps.
@@ -78,9 +87,9 @@ type setting struct {
 }
 
 var (
-	everyJob   = []Job{Backup, Protect, Undo, Status, RecordCopy, Restore}
-	useStore   = []Job{Backup, Protect, Undo, Status, Restore}
-	fillDisk   = []Job{Backup, Protect, Undo, Restore}
+	everyJob   = []Job{Backup, Protect, Undo, Status, RecordCopy, Restore, BackupTerrain}
+	useStore   = []Job{Backup, Protect, Undo, Status, Restore, BackupTerrain}
+	fillDisk   = []Job{Backup, Protect, Undo, Restore, BackupTerrain}
 	showAge    = []Job{Backup, Status}
 	showCopy   = []Job{Backup, Status, RecordCopy}
 	recordCopy = []Job{RecordCopy}
@@ -91,13 +100,17 @@ var (
 
 // all is every setting, in the order to name the bad ones.
 var all = []setting{
-	{name: "MCS_STORE_ID", jobs: everyJob, needs: useStore, read: readStoreID},
+	{name: "MCS_STORE_ID", jobs: everyJob, needs: useStore, read: readStoreID(func(s *Settings) *string { return &s.StoreID })},
 	{name: "MCS_SKIP_PATHS", jobs: everyJob, read: readSkipPaths},
 	{name: "MCS_MIN_FREE_DISK", jobs: everyJob, needs: fillDisk, read: readMinFreeDisk},
 	{name: "MCS_WARN_IF_NO_BACKUP_FOR", jobs: everyJob, needs: showAge, read: length(time.Hour, "1h", func(s *Settings) *time.Duration { return &s.WarnIfNoBackupFor })},
 	{name: "MCS_WARN_IF_NO_COPY_FOR", jobs: everyJob, needs: showCopy, read: length(time.Hour, "1h", func(s *Settings) *time.Duration { return &s.WarnIfNoCopyFor })},
 	{name: "MCS_RELEASE", jobs: everyJob, read: id(func(s *Settings) *string { return &s.Release })},
 	{name: "MCS_DATA_VERSION", jobs: everyJob, read: dataVersion(func(s *Settings) *int { return &s.DataVersion })},
+
+	{name: "MCS_TERRAIN_STORE_ID", jobs: showAge, read: readStoreID(func(s *Settings) *string { return &s.TerrainStoreID })},
+	{name: "MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR", jobs: showAge, unset: "35d", read: length(time.Hour, "1h", func(s *Settings) *time.Duration { return &s.WarnIfNoTerrainBackupFor })},
+	{name: "MCS_WARN_IF_NO_TERRAIN_COPY_FOR", jobs: showAge, unset: "72h", read: length(time.Hour, "1h", func(s *Settings) *time.Duration { return &s.WarnIfNoTerrainCopyFor })},
 
 	{name: "MCS_KEEP_DAILY", jobs: backup, needs: backup, read: count(retention.LeastDaily, func(s *Settings) *int { return &s.Retention.Daily })},
 	{name: "MCS_KEEP_WEEKLY", jobs: backup, needs: backup, read: count(retention.LeastWeekly, func(s *Settings) *int { return &s.Retention.Weekly })},
@@ -154,12 +167,14 @@ func Read(job Job, getenv func(name string) string) (Settings, error) {
 
 var storeIDShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func readStoreID(s *Settings, value string) error {
-	if !storeIDShape.MatchString(value) {
-		return fmt.Errorf("is %q, which isn't a store's ID: use the 64 digits and letters a to f that `restic cat config` shows as its id", value)
+func readStoreID(field func(*Settings) *string) func(*Settings, string) error {
+	return func(s *Settings, value string) error {
+		if !storeIDShape.MatchString(value) {
+			return fmt.Errorf("is %q, which isn't a store's ID: use the 64 digits and letters a to f that `restic cat config` shows as its id", value)
+		}
+		*field(s) = value
+		return nil
 	}
-	s.StoreID = value
-	return nil
 }
 
 // A skipped path is one path and no pattern, so that it leaves out nothing else. Read

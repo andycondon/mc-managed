@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report/reporttest"
 	"github.com/andycondon/mc-managed/internal/runbook"
@@ -254,13 +255,16 @@ func TestTheAdviceForEachOtherWarning(t *testing.T) {
 		report report.Report
 		want   string
 	}{
-		"the game is down":    {report.Report{Guard: &wire.Status{Game: wire.GameDown}}, starting},
-		"the game is silent":  {report.Report{Guard: &wire.Status{Game: wire.GameSilent}}, starting},
-		"the game is held":    {report.Report{Held: true}, "The infra repo's last commits name that command. Before you lift the hold by hand, see " + runbook.StuckHold},
-		"the store":           {up(wire.WarningStoreMissing), "Look for the right store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore},
-		"an old backup":       {up(wire.WarningBackupOld), "Run `mcsctl backup`, for which the game stops, and put right what it reports"},
-		"an old copy":         {up(wire.WarningCopyOld), "Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't"},
-		"one it doesn't know": {up("from-a-newer-guard"), ""},
+		"the game is down":      {report.Report{Guard: &wire.Status{Game: wire.GameDown}}, starting},
+		"the game is silent":    {report.Report{Guard: &wire.Status{Game: wire.GameSilent}}, starting},
+		"the game is held":      {report.Report{Held: true}, "The infra repo's last commits name that command. Before you lift the hold by hand, see " + runbook.StuckHold},
+		"the store":             {up(wire.WarningStoreMissing), "Look for the right store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore},
+		"an old backup":         {up(wire.WarningBackupOld), "Run `mcsctl backup`, for which the game stops, and put right what it reports"},
+		"an old copy":           {up(wire.WarningCopyOld), "Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't"},
+		"the terrain's store":   {up(wire.WarningTerrainStoreMissing), "Look for the right store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore},
+		"an old terrain backup": {up(wire.WarningTerrainOld), `To run the terrain job, follow "Start the terrain backup by hand" in ` + runbook.SetupServer + ", and put right what it reports"},
+		"an old terrain copy":   {up(wire.WarningTerrainCopyOld), "Run `mcsctl watch` on the Mac that makes the copies: it makes one if it is due, or says why it can't"},
+		"one it doesn't know":   {up("from-a-newer-guard"), ""},
 	} {
 		got := tt.report.Attention()
 		if len(got) != 1 || got[0].Advice != tt.want {
@@ -289,6 +293,83 @@ func TestEachWarningAmongOthersHasItsOwnAdvice(t *testing.T) {
 	}
 	if got := r.Attention(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestTheAdviceForAFailedTerrainBackup(t *testing.T) {
+	then := `. To run the terrain job, follow "Start the terrain backup by hand" in ` + runbook.SetupServer
+	for failure, first := range map[wire.Failure]string{
+		wire.FailureNotAsked:   job.Advice(wire.FailureNotAsked),
+		wire.FailureRunning:    job.Advice(wire.FailureRunning),
+		wire.FailureOutOfRoom:  job.Advice(wire.FailureOutOfRoom),
+		wire.FailureNoStore:    "Look for the store first, such as on a disk that isn't mounted, and never make a new one in its place: see " + runbook.BackupStore,
+		wire.FailureWrongStore: "Put the right store back, and change MCS_TERRAIN_STORE_ID, which the terrain job's MCS_STORE_ID repeats, only if you mean to change stores",
+		wire.FailureCutShort:   "Check that the game stays up, and that the compose file doesn't turn ENABLE_RCON off, since Minecraft 26.3 and newer show a finished save only with it on. If it won't stay up, see " + runbook.CrashingGame,
+		wire.FailureDamaged:    "Keep its offsite copy as it is, and don't run the terrain job again before you have followed \"The terrain's store is damaged\" in " + runbook.BackupStore,
+		wire.FailureNoTerrain:  "Distant Horizons makes these files. Without it, take the backup-terrain service out of the compose file and clear MCS_TERRAIN_STORE_ID, since the terrain's warnings stay on until both are done",
+		wire.FailureOther:      "`journalctl -n 50 -t mcs-guard` on the host shows it",
+	} {
+		r := report.Report{Guard: &wire.Status{
+			Game:     wire.GameUp,
+			Terrain:  &wire.Terrain{LastRun: &wire.Run{Outcome: wire.OutcomeFailed, Failure: failure}},
+			Warnings: []wire.Warning{{ID: wire.WarningTerrainFailed, Text: "some words"}},
+		}}
+		got := r.Attention()
+		if len(got) != 1 || got[0].Advice != first+then {
+			t.Errorf("%s: got %+v, want the advice %q", failure, got, first+then)
+		}
+	}
+}
+
+func TestAFailedTerrainBackupLeavesTheWorldsJobsTheirAdvice(t *testing.T) {
+	backup := wire.Warning{ID: wire.WarningBackupFailed, Text: "the last backup failed"}
+	terrain := wire.Warning{ID: wire.WarningTerrainFailed, Text: "the last terrain backup failed"}
+	undo := wire.Warning{ID: wire.WarningBackupFailed, Text: "the last undo failed"}
+	r := report.Report{Guard: &wire.Status{
+		Game: wire.GameUp,
+		LastRun: map[wire.RunKind]wire.Run{
+			wire.RunBackup: {Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore},
+			wire.RunUndo:   {Outcome: wire.OutcomeFailed, Failure: wire.FailureUndoFailed},
+		},
+		Terrain:  &wire.Terrain{LastRun: &wire.Run{Outcome: wire.OutcomeFailed, Failure: wire.FailureRunning}},
+		Warnings: []wire.Warning{backup, terrain, undo},
+	}}
+	got := r.Attention()
+	if len(got) != 3 || got[0].Advice != job.Advice(wire.FailureNoStore) || got[2].Advice != job.Advice(wire.FailureUndoFailed) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestWhenAFailedTerrainCopyIsWarnedOf(t *testing.T) {
+	at := time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
+	why := "the offsite copy of the terrain failed: no room"
+	copied := func(at time.Time) *wire.Status {
+		return &wire.Status{Game: wire.GameUp, Terrain: &wire.Terrain{Copy: &wire.Copied{At: at}}}
+	}
+	for name, tt := range map[string]struct {
+		guard *wire.Status
+		want  bool
+	}{
+		"there is no report":                  {nil, true},
+		"no copy was ever made":               {&wire.Status{Game: wire.GameUp, Terrain: &wire.Terrain{}}, true},
+		"the last copy is older":              {copied(at.Add(-time.Hour)), true},
+		"another Mac has made it since":       {copied(at.Add(time.Hour)), false},
+		"no terrain backups, or an older one": {&wire.Status{Game: wire.GameUp}, false},
+	} {
+		r := report.Report{Guard: tt.guard, TerrainCopy: &offsite.FailedCopy{At: at, Why: why}, Err: errors.New("lost")}
+		var want []report.Attention
+		if tt.want {
+			want = []report.Attention{{
+				Warning: wire.Warning{ID: report.TerrainCopyFailed, Text: why},
+				Advice:  "Put right what it says, then run `mcsctl watch` on the Mac that makes the copies: it tries again if a copy is due",
+			}}
+		}
+		if got := r.Attention(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", name, got, want)
+		}
+		if r.WarnsFromOldReport() {
+			t.Errorf("%s: it is dated as the old report is", name)
+		}
 	}
 }
 

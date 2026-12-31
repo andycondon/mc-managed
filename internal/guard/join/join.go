@@ -89,7 +89,7 @@ func LastGood(run, before wire.Run) time.Time {
 }
 
 // WriteBackup writes the pack, with the date of the last good backup and the warnings
-// other than the offsite copy's. good is LastGood's answer: for
+// other than the one about the world's offsite copy. good is LastGood's answer: for
 // the zero time, the date that the pack has is kept.
 func (p Pack) WriteBackup(good time.Time, warnings []wire.Warning) error {
 	date := good.Format(dateLayout)
@@ -113,9 +113,9 @@ func (p Pack) WriteBackup(good time.Time, warnings []wire.Warning) error {
 	return nil
 }
 
-// WriteCopy writes the date of the newest offsite copy and its warning. copied is nil
-// when there has never been one. The game ignores the folder until WriteBackup has
-// written the rest.
+// WriteCopy writes the date of the world's newest offsite copy and its warning.
+// copied is nil when there has never been one. The game ignores the folder until
+// WriteBackup has written the rest.
 func (p Pack) WriteCopy(copied *wire.Copied, warnings []wire.Warning) error {
 	command, err := command(valuesOf(copied, warnings))
 	if err != nil {
@@ -154,8 +154,8 @@ func valuesOf(copied *wire.Copied, warnings []wire.Warning) copyValues {
 	return copyValues{Copy: copied.At.Format(dateLayout), CopyWarning: sentences(warnings, true)}
 }
 
-// sentences returns, as sentences that each follow a space, the warnings that are
-// about the offsite copy's age, or those that aren't.
+// sentences returns, each as a sentence after a space, the warning that the world's
+// offsite copy is too old when ofCopy, and every other warning when not.
 func sentences(warnings []wire.Warning, ofCopy bool) string {
 	var all strings.Builder
 	for _, w := range warnings {

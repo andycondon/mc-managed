@@ -19,7 +19,7 @@ import tempfile
 
 GAME = "minecraft"
 STORE = "/backups"
-STORE_JOBS = ("backup", "protect", "undo")
+STORE_JOBS = ("backup", "protect", "undo", "backup-terrain")
 
 
 def run(*command):

@@ -80,7 +80,7 @@ func (v Values) Config() (Config, error) {
 func rules() settings.Rules[Config] {
 	var rules settings.Rules[Config]
 	for _, s := range Settings() {
-		rules = append(rules, settings.Rule[Config]{Key: s.Key, Default: s.Default, Needed: true, Read: s.read})
+		rules = append(rules, settings.Rule[Config]{Key: s.Key, Default: s.Default, Needed: !s.Optional, Read: s.read})
 	}
 	return rules
 }

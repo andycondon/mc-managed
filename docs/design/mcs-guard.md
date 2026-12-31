@@ -7,6 +7,7 @@
 | Command | What it does |
 |---|---|
 | `mcs-guard backup` | backs up the world, trims the store, checks it, and writes the join message |
+| `mcs-guard backup-terrain` | backs up the world's Distant Horizons terrain into a store of its own, keeping only the newest backup |
 | `mcs-guard protect` | checks the world against the next release, then takes a protected backup |
 | `mcs-guard undo` | restores a release's protected backup beside the world, then swaps the two |
 | `mcs-guard status` | looks at the game, the world and the store, and writes `Status` |
@@ -15,7 +16,7 @@
 
 All but `restore`, which is run by hand, are Doco-CD jobs. When each runs is on [the host's page](host.md#services), and so are the [settings](host.md#settings).
 
-It exits non-zero when it refuses or fails, so Doco-CD reports the run as failed. `backup`, `protect` and `undo` first take the world's `session.lock`, which the game holds while it runs, so none of them can run beside the game. The lock works across containers.
+It exits non-zero when it refuses or fails, so Doco-CD reports the run as failed. `backup`, `backup-terrain`, `protect` and `undo` first take the world's `session.lock`, which the game holds while it runs, so none of them can run beside the game. The lock works across containers.
 
 ## Before a release
 
@@ -59,7 +60,7 @@ classDiagram
 
 Every other release takes a protected backup. That includes one that only changes mods, because removing a mod can drop its blocks from the world.
 
-Every backup goes through `Maker`, which leaves out the paths in `Skip` and the join message's datapack, and refuses with `out-of-room` rather than leave less than `MinFreeDisk` free. An unchanged world adds nothing: the backup that holds it already is used, and keeps the release it has. A restic call that takes the store's lock waits up to 5 minutes for it; a call made with `--no-lock` never waits.
+Every backup of the world goes through `Maker`, which leaves out the paths in `Skip` and the join message's datapack, and refuses with `out-of-room` rather than leave less than `MinFreeDisk` free. An unchanged world adds nothing: the backup that holds it already is used, and keeps the release it has. A restic call that takes the store's lock waits up to 5 minutes for it; a call made with `--no-lock` never waits.
 
 A **protected backup** is a snapshot with restic's `protected` tag, its release, and the day it was protected. Each release has at most one, its newest. Trims never remove one. Before each trim, `backup` takes the tag off all but the last `KeepReleases`, and off any protected for longer than `ProtectFor`, but never off the newest. A snapshot that loses the tag becomes an ordinary backup: `undo` can't use it, but it can be restored by hand while it lasts.
 
@@ -68,18 +69,19 @@ A **protected backup** is a snapshot with restic's `protected` tag, its release,
 | Outcome | Meaning |
 |---|---|
 | `done` | it finished |
-| `refused` | it refused, and changed nothing |
+| `refused` | it refused, and changed no backup and nothing in the world; a terrain backup may have freed unused room in its store first |
 | `failed` | it went wrong part way |
 
 | Failure | Meaning |
 |---|---|
 | `not-asked` | no release or undo is set for the job: the hold isn't applied yet |
 | `no-store` | the store is missing |
-| `wrong-store` | the store's ID isn't the expected one |
+| `wrong-store` | the store's ID isn't the expected one, or the store for the terrain holds backups of the world |
 | `running` | the game still holds the world's lock |
 | `cut-short` | the game's last stop didn't end in a clean save, and the owner hasn't accepted that |
 | `unknown` | the world's version can't be read or isn't known |
 | `no-world` | there is no world to protect, though the server has had a release |
+| `no-terrain` | the world has no terrain files |
 | `newer` | the world was saved by a newer Minecraft than the next release's |
 | `nothing-to-undo` | the release to go back to has no protected backup in the store |
 | `out-of-room` | the backup or the undo would leave less than `MinFreeDisk` free |
@@ -147,6 +149,22 @@ When step 3 or 4 fails and no damage is found, the run is `failed`, and its warn
 
 Whatever the result, it then writes the [join message](#join-message).
 
+## Terrain backup
+
+`mcs-guard backup-terrain` backs up the terrain that Distant Horizons has built: every file in the world's folder, at any depth, whose name starts with `DistantHorizons.sqlite`, so the other dimensions' too. It goes into a store of its own, never the world's, and only the newest backup is kept there. `MCS_SKIP_PATHS` has no effect on it.
+
+In order, it:
+
+1. Refuses with `no-store` or `wrong-store` when its store is missing or isn't the expected one, with `running` when the game holds the lock, and with `cut-short` unless the last stop was clean.
+2. Refuses with `wrong-store` when the store holds any backup without the `terrain` tag, so that it can never remove the world's backups.
+3. Refuses with `unknown` when the world's version can't be read, as for a missing world. It refuses with `no-terrain` when there are no terrain files.
+4. Clears what a killed run left in the store, though an unfinished pack file of it can stay, which is small beside the terrain. It then refuses with `out-of-room` rather than leave less than `MinFreeDisk` free.
+5. Saves the files, tagged `terrain`, with the world's Minecraft version and release. Unchanged files make no new backup.
+6. Checks the store.
+7. Only then removes the earlier backup.
+
+So the last backup goes only once the new one is saved and the store checked, and the store needs about twice the size of the files while both are there. The job records its run in [`runs`](#kept-on-disk), apart from `LastRun`, and fails if it can't. `Status` shows it under `Terrain`. It writes no [join message](#join-message), and says how it ended in its log.
+
 ## Restore
 
 `mcs-guard restore <backup>` restores a snapshot into a new folder beside the world and changes nothing else, so it can run with the game up. It takes the start of a backup's ID, and names the folder `<LEVEL>-restored-<first 8 of the backup's ID>`. It refuses when that folder is already there, or when the copy would leave less than `MinFreeDisk` free. Swapping the folder in is done by hand during a hold, or by pointing `LEVEL` at it in a commit.
@@ -177,6 +195,7 @@ classDiagram
         LastRun: map~RunKind, Run~
         FreeDisk: int64
         OffsiteCopy: Copied
+        Terrain: Terrain
         Warnings: Warning[]
     }
     class World {
@@ -202,6 +221,10 @@ classDiagram
         At: Time
         BackupAt: Time
     }
+    class Terrain {
+        LastRun: Run
+        Copy: Copied
+    }
     class Warning {
         ID: WarningID
         Text: string
@@ -211,7 +234,12 @@ classDiagram
     Status o-- Run
     Status --> Copied
     Status o-- Warning
+    Status --> Terrain
+    Terrain --> Run
+    Terrain --> Copied
 ```
+
+`Terrain` is there only when the server makes terrain backups, which `MCS_TERRAIN_STORE_ID` says ([settings](host.md#settings)). Its `Copy` is the newest offsite copy of the terrain that `mcs-guard` was told of.
 
 The last stop is left out of `Status` while the game has its world open.
 
@@ -231,6 +259,10 @@ Warnings are worked out each time from the same facts, never stored:
 | `store-missing` | the host's store is missing, has the wrong ID, or can't be read |
 | `backup-old` | there is no backup, or the newest is too old |
 | `copy-old` | there is no offsite copy, or the newest is too old |
+| `terrain-failed` | the last terrain backup refused or failed; the text names the failure, and says so when the run saved the terrain before it failed. A `running` refusal counts too |
+| `terrain-store-missing` | the terrain's store is missing, has the wrong ID, or can't be read |
+| `terrain-old` | there is no terrain backup, or the last good run is longer ago than `MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR`; a run that finds the terrain unchanged counts as a good one. It isn't raised beside `terrain-store-missing` |
+| `terrain-copy-old` | the newest terrain backup has had no offsite copy for longer than `MCS_WARN_IF_NO_TERRAIN_COPY_FOR` since it was made |
 
 ## Join message
 
@@ -243,9 +275,11 @@ It is the `mcs:join` function in a small datapack in the world, which the game r
 
 The message can't show a problem that keeps the game down, or a missing backup store, since the backup job can't start without one. `mcsctl status` shows both.
 
+The terrain's warnings are in the message too, from the next nightly backup: only `backup` writes them, so a new one, or one that has ended, shows from then. They come from the records and not the terrain's store, which the job doesn't read. So the message says that the terrain store is missing only when the last terrain backup refused because of it, and `terrain-store-missing` shows only in `mcsctl status`. The message's dates are always the world's.
+
 ## Kept on disk
 
-`mcs-guard` keeps one small JSON file in `/data/mcs/`, with a format number: `runs`, which holds `LastRun`. It is the file's only writer. Everything else is read fresh each run.
+`mcs-guard` keeps one small JSON file in `/data/mcs/`, with a format number: `runs`, which holds `LastRun` and the terrain's record: its last run, its last good run, and the backup that holds the terrain with when it was made. The terrain job records its runs there. `mcs-guard` is the file's only writer. Everything else is read fresh each run.
 
 ---
 

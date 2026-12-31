@@ -13,10 +13,12 @@ You need:
 
 This page uses the sample's names. `<ssh-name>` is the name ssh reaches the host by, and
 `<infra-clone>` is the full path of your clone of the infra repo. `<offsite-store>` is where the
-backups are copied to: a full folder path on your Mac, or a restic location such as `sftp:`.
+world's backups are copied to: a full folder path on your Mac, or a restic location such as
+`sftp:`. `<terrain-offsite-store>` is the same for the terrain's backup, in another place.
 
-The game starts only in the last section, so until then you can put any step right and do it
-again.
+The game starts only in [The world and the first release](#the-world-and-the-first-release), so
+until then you can put any step right and do it again. The two sections after it are for the
+terrain of the Distant Horizons mod.
 
 ## The host
 
@@ -30,6 +32,17 @@ again.
 
    If you choose other folders, change them in the compose file too, with the one above the
    store that `status` mounts. Keep the name `backups`, by which `status` finds the store.
+
+   With Distant Horizons, also make the folder for the backup of its faraway terrain:
+
+   ```sh
+   sudo install -d -o 1000 -g 1000 /srv/minecraft/terrain-backups
+   ```
+
+   If you choose another place, keep the name `terrain-backups` and put the folder beside
+   `backups`. `status` looks for it only there, and otherwise reports the terrain store as missing.
+
+   A job whose folder is missing can't start, so do this before the first push.
 
 3. From your Mac, run `ssh <ssh-name> id -u`. It has to show 1000 without asking for a password.
    Otherwise run `ssh-copy-id <ssh-name>`, or log in as user 1000, who owns the backups.
@@ -92,6 +105,29 @@ The stores have no password, so anyone who can read their files can read the bac
    restic cat config --insecure-no-password -r <offsite-store>
    ```
 
+3. With Distant Horizons, on the host, as user 1000, make the terrain's store and show its `id`:
+
+   ```sh
+   restic init --insecure-no-password -r /srv/minecraft/terrain-backups
+   restic cat config --insecure-no-password -r /srv/minecraft/terrain-backups
+   ```
+
+   It keeps only the newest backup, but needs about twice the size of the terrain files, for
+   while both the old and the new one are there.
+
+4. With Distant Horizons, from your Mac, make the terrain's offsite store and show its `id`. It
+   takes its chunker settings from the terrain's store on the host, so make that one first:
+
+   ```sh
+   restic init --insecure-no-password -r <terrain-offsite-store> \
+     --from-repo sftp:<ssh-name>:/srv/minecraft/terrain-backups \
+     --from-insecure-no-password --copy-chunker-params
+   restic cat config --insecure-no-password -r <terrain-offsite-store>
+   ```
+
+   It is a store of its own, never the world's. It too needs about twice the size of the terrain
+   files, while both backups are there: about 16 GB for 8 GB of them.
+
 ## Your own values
 
 1. In `server/minecraft/compose.yaml`, set what the comments call yours. `MCS_STORE_ID` is the
@@ -99,7 +135,12 @@ The stores have no password, so anyone who can read their files can read the bac
    `MODRINTH_PROJECTS` has to list the mods it is played with, or what they added can go from the
    world. `EULA: "TRUE"` accepts [Minecraft's licence terms](https://www.minecraft.net/eula).
 
-   Leave the empty values and `replicas: 0` alone, since the first release sets them.
+   With Distant Horizons, set `MCS_TERRAIN_STORE_ID`, in `x-job-settings`, to the `id` of the
+   terrain's store. The `backup-terrain` service's `MCS_STORE_ID` repeats it through the anchor.
+   Without Distant Horizons, leave it empty and delete that service. If you take the service out
+   later, clear `MCS_TERRAIN_STORE_ID` too, or the terrain's warnings stay on.
+
+   Leave the other empty values and `replicas: 0` alone, since the first release sets them.
 
 2. In `server/doco-cd/host-compose.yaml`, set `url` to your infra repo's ssh address.
 3. Commit and push:
@@ -184,4 +225,113 @@ game down and held, with no backup and no offsite copy.
 4. You are done when `mcsctl status` shows the game up and nothing that needs attention, which
    can take several minutes.
 
+   With Distant Horizons, one warning stays until the first terrain backup is made: "there is no
+   terrain backup". The job makes one on its monthly schedule, or you can
+   [start it by hand](#start-the-terrain-backup-by-hand). It refuses while the world has no
+   terrain files, so in a new world wait until Distant Horizons has made some.
+
 [Running your server](../guide/running-your-server.md) says how to look after it from here.
+
+## Add the terrain backup to a server that is already set up
+
+This is for a server with Distant Horizons that has no `backup-terrain` service yet.
+
+1. Make the folder for the terrain's store, then the store, and show its `id`:
+
+   ```sh
+   ssh -t <ssh-name> sudo install -d -o 1000 -g 1000 /srv/minecraft/terrain-backups
+   ssh <ssh-name> restic init --insecure-no-password -r /srv/minecraft/terrain-backups
+   ssh <ssh-name> restic cat config --insecure-no-password -r /srv/minecraft/terrain-backups
+   ```
+
+   The store needs about twice the size of the terrain files, for while both the old and the new
+   backup are there.
+
+2. In a current clone of `mc-managed`, open
+   [the sample's compose file](../../samples/infra-repo/server/minecraft/compose.yaml). In your
+   `server/minecraft/compose.yaml`:
+   - move the jobs' `image` line, in `x-job`, to an `mcs-guard` release that has the
+     `backup-terrain` command and the terrain's warnings;
+   - copy the sample's three terrain settings, `MCS_TERRAIN_STORE_ID` with its anchor and the two
+     `MCS_WARN_IF_NO_TERRAIN_` ones, into `x-job-settings`, and set `MCS_TERRAIN_STORE_ID` to the
+     `id` from step 1;
+   - copy the sample's `backup-terrain` service, whose `MCS_STORE_ID` repeats that `id` through
+     the anchor, and set the time zone in its schedule.
+3. Copy [the sample's check](../../samples/infra-repo/tools/check.py) over your
+   `tools/check.py`, so that it checks the new job's mount too.
+4. Get your Mac ready for the offsite copy, before the push that adds the job. Update `mcsctl`,
+   make the terrain's offsite store and show its `id`:
+
+   ```sh
+   mcsctl update
+   restic init --insecure-no-password -r <terrain-offsite-store> \
+     --from-repo sftp:<ssh-name>:/srv/minecraft/terrain-backups \
+     --from-insecure-no-password --copy-chunker-params
+   restic cat config --insecure-no-password -r <terrain-offsite-store>
+   ```
+
+   It is a store of its own, never the world's, and needs about twice the size of the terrain
+   files while both backups are there: about 16 GB for 8 GB of them. Then give `mcsctl` its
+   place and that `id`:
+
+   ```sh
+   mcsctl config set terrain-offsite-store <terrain-offsite-store>
+   mcsctl config set terrain-offsite-store-id <terrain-offsite-store-ID>
+   ```
+
+5. From `<infra-clone>`, commit and push:
+
+   ```sh
+   git add server/minecraft/compose.yaml tools/check.py
+   git commit -m "Add the terrain backup"
+   git push
+   ```
+
+6. Once Doco-CD has taken up the commit, which takes a minute or so, start the job once by hand,
+   as below.
+7. When that backup is done, run `mcsctl watch`, which makes the first offsite copy of it.
+
+## Start the terrain backup by hand
+
+**Don't start the job when the world's faraway view is gone or has started again.** A run saves
+what the world has now and removes the backup before it. The next `mcsctl watch`, which your Mac
+runs every hour, then replaces the offsite one too, and the old view is lost.
+[Put the old view back](restore.md#from-the-terrain-backup) first, before the next monthly run,
+which does the same.
+
+The job runs on its schedule, but you can also start it, through Doco-CD's API. Doco-CD stops
+the game for it, after the usual warning to anyone on, and starts it again after. `<stack>` is
+the name of the stack, `minecraft` in the sample.
+
+1. From `<infra-clone>`, ask for the job. The key goes through the pipe, so that it doesn't show
+   in the host's process list:
+
+   ```sh
+   printf 'x-api-key: %s\n' "$(sops decrypt --extract '["DOCO_CD_API_KEY"]' server/secrets.env)" |
+     ssh <ssh-name> "curl -sS -X POST -H @- 'http://127.0.0.1:8080/v1/api/job/<stack>-backup-terrain-1/run?wait=false'"
+   ```
+
+   The request returns at once, before the job has run. The job waits its turn behind any other
+   job or deploy on the stack. Then the game is stopped, with up to 5 minutes' warning when
+   somebody is on, and several GB are copied. So it can take many minutes.
+
+2. Follow the log until the job ends:
+
+   ```sh
+   ssh <ssh-name> journalctl -f -t mcs-guard
+   ```
+
+   `mcs-guard` writes its line about the terrain only when the job ends. Meanwhile,
+   `mcsctl status` says which job is running.
+
+3. Wait for a line about the terrain that is newer than your request. The nightly backup's
+   "The world is backed up" isn't it. A good run says "The terrain is backed up" or "The
+   terrain hasn't changed since backup". A bad one says "the terrain backup refused" or "the
+   terrain backup failed", and why. Then press Ctrl-C.
+4. If no such line comes and `mcsctl status` shows no job running, check `<stack>`. Doco-CD
+   takes the request before it looks for the job, so a wrong name looks like success. If the
+   name is right, look in Doco-CD's log on the host:
+
+   ```sh
+   sudo docker compose -p doco-cd logs --tail 100
+   ```

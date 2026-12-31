@@ -150,6 +150,28 @@ func (w World) Version() (wire.GameVersion, error) {
 	return version, nil
 }
 
+// TerrainFiles is backup.World's. They are the files whose name starts as Distant
+// Horizons' database does, which takes in those the database keeps beside it. It only
+// reads folders, so it leaves session.lock and its lock alone.
+func (w World) TerrainFiles() ([]string, error) {
+	var files []string
+	err := fs.WalkDir(os.DirFS(w.Folder()), ".", func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case path == "." && errors.Is(err, fs.ErrNotExist):
+			return nil // no world, so no terrain
+		case err != nil:
+			return err
+		case entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), "DistantHorizons.sqlite"):
+			files = append(files, filepath.FromSlash(path))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the terrain files in %s can't be listed: %w", w.Folder(), err)
+	}
+	return files, nil
+}
+
 // noLevel says why there is no level.dat. There is no world only when its folder is
 // missing or holds nothing but datapacks, where the join message goes, and the lock
 // file. Any other folder has a damaged world.

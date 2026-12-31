@@ -273,3 +273,82 @@ func TestACopyBeforeTheFirstBackupLeavesTheMessageToIt(t *testing.T) {
 	}
 	wantNoPack(t, m.Pack)
 }
+
+func TestTheJoinMessageTellsOfTheTerrain(t *testing.T) {
+	november := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	// terrain returns the record of a terrain backup made at made, whose last run
+	// ended as last, with the copy of it when copied.
+	terrain := func(made time.Time, last wire.Run, copied bool) *status.Terrain {
+		of := &status.Terrain{
+			Record:   backup.TerrainRecord{LastRun: &last, Good: &backup.GoodTerrain{RunAt: made, Backup: "hills", MadeAt: made}},
+			StoreErr: status.ErrStoreNotAsked,
+		}
+		if copied {
+			of.Copy = &wire.Copied{At: made, BackupAt: made}
+		}
+		return of
+	}
+	good := func(at time.Time) wire.Run { return wire.Run{At: at, Outcome: wire.OutcomeDone, Backup: "hills"} }
+	damaged := wire.Run{At: december(22), Outcome: wire.OutcomeFailed, Failure: wire.FailureDamaged}
+	failed := terrain(december(20), damaged, true)
+
+	const (
+		world        = "Last backup: Dec 22. Offsite copy: Dec 20."
+		failedText   = " The last terrain backup failed: the terrain store is damaged."
+		copyOverdue  = " The terrain's offsite copy is overdue."
+		backupFailed = "Last backup: Dec 20. Offsite copy: Dec 20. The last backup failed: the backup store is damaged."
+	)
+	// afterBackup writes the message of a server with that terrain, once a backup of
+	// the world has ended as ends.
+	afterBackup := func(t *testing.T, of *status.Terrain, ends error) (join.Message, string, string) {
+		t.Helper()
+		world, folder := t.TempDir(), t.TempDir()
+		m, last := messageOn(t, world, folder)
+		m.Limits.Terrain, m.Limits.TerrainCopy = 35*24*time.Hour, 72*time.Hour
+		m.Terrain = of
+		run := backup.Ended(december(22), backup.Saved{ID: "tonight"}, ends)
+		store := &backuptest.Store{StoreID: storeID, Backups: []wire.Snapshot{{ID: "earlier", Time: december(20)}}}
+		if err := m.AfterBackup(context.Background(), run, last, store, storeID); err != nil {
+			t.Fatal(err)
+		}
+		return m, world, folder
+	}
+
+	for _, c := range []struct {
+		name    string
+		terrain *status.Terrain
+		ends    error
+		want    string
+	}{
+		{name: "the last terrain backup failed", terrain: failed, want: world + failedText},
+		{name: "the terrain backup is overdue", terrain: terrain(november, good(november), true),
+			want: world + " The terrain backup is overdue."},
+		{name: "the terrain's offsite copy is overdue", terrain: terrain(december(10), good(december(10)), false),
+			want: world + copyOverdue},
+		{name: "no terrain backups", want: world},
+		{name: "all well", terrain: terrain(december(20), good(december(20)), true), want: world},
+		{name: "the backup of the world failed as well", terrain: failed, ends: backup.ErrDamaged,
+			want: backupFailed + failedText},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, world, _ := afterBackup(t, c.terrain, c.ends)
+
+			wantJoined(t, jointest.Start(t, world), c.want)
+		})
+	}
+
+	t.Run("an offsite copy of the world is recorded afterwards", func(t *testing.T) {
+		m, world, folder := afterBackup(t, terrain(december(10), good(december(10)), false), nil)
+		data, err := versioned.Encode(wire.CopiedFormat, wire.Copied{At: december(22), BackupAt: december(22)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		worldtest.Write(t, string(data), folder, "copied")
+
+		if _, err := m.AfterCopy(t.Context(), join.Game{Held: func() (bool, error) { return false, nil }}); err != nil {
+			t.Fatal(err)
+		}
+
+		wantJoined(t, jointest.Start(t, world), "Last backup: Dec 22. Offsite copy: Dec 22."+copyOverdue)
+	})
+}

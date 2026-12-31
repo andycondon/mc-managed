@@ -81,3 +81,32 @@ func TestTheNewestOffsiteCopyIsReadBack(t *testing.T) {
 		t.Errorf("from a newer mcsctl: got %+v, %v, want an error that names the file", copied, err)
 	}
 }
+
+func TestTheTerrainsOffsiteCopyIsReadBack(t *testing.T) {
+	folder := t.TempDir()
+	if copied, err := In(folder).TerrainCopied(); err != nil || copied != nil {
+		t.Errorf("before any copy: got %+v, %v, want none", copied, err)
+	}
+	path := filepath.Join(folder, "terrain-copied")
+	want := wire.Copied{At: noon, BackupAt: noon.Add(-8 * time.Hour)}
+	data, err := versioned.Encode(wire.CopiedFormat, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if copied, err := In(folder).TerrainCopied(); err != nil || copied == nil || *copied != want {
+		t.Errorf("got %+v, %v, want %+v", copied, err, want)
+	}
+	if copied, err := In(folder).Copied(); err != nil || copied != nil {
+		t.Errorf("the world's: got %+v, %v, want none", copied, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"format": 99}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := In(folder).TerrainCopied()
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "copy of the terrain") {
+		t.Errorf("from a newer mcsctl: got %+v, %v, want an error that names the file and the terrain", copied, err)
+	}
+}

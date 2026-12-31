@@ -6,7 +6,7 @@
 # description, the game's replicas, and the settings of protect and undo that start
 # out empty. Everything else, these comments included, is the owner's.
 
-# What the game and all five jobs share.
+# What the game and all the jobs share.
 x-shared: &shared
   MCS_RELEASE: ""
   VERSION: ""
@@ -31,6 +31,13 @@ x-job-settings: &job-settings
   MCS_MIN_FREE_DISK: 20G
   MCS_WARN_IF_NO_BACKUP_FOR: 36h
   MCS_WARN_IF_NO_COPY_FOR: 72h
+  # Yours: the ID of the terrain's store, which the backup-terrain service below
+  # is given too. Leave it empty without Distant Horizons, and delete that service.
+  # status finds that store as terrain-backups in the folder above both stores,
+  # which it mounts already.
+  MCS_TERRAIN_STORE_ID: &terrain-store-id "" # yours: the ID of the terrain's store
+  MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR: 35d
+  MCS_WARN_IF_NO_TERRAIN_COPY_FOR: 72h
 
 services:
   minecraft:
@@ -115,6 +122,24 @@ services:
       MCS_UNDO_ID: ""
       MCS_UNDO_TO: ""
     volumes: [*world, *store]
+
+  backup-terrain:
+    # Backs up the faraway terrain that Distant Horizons draws, into a store of
+    # its own, never the nightly one. Only the newest backup is kept there.
+    # Without Distant Horizons, delete this service and make no store for it.
+    <<: *job
+    command: [backup-terrain]
+    labels:
+      <<: *on-request
+      cd.doco.job.schedule: "CRON_TZ=Europe/Paris 0 5 1 * *" # yours: monthly, an hour after the nightly one
+      cd.doco.job.stop_services: minecraft
+    environment:
+      <<: *job-settings
+      MCS_STORE_ID: *terrain-store-id # the terrain's store, not the nightly one
+    volumes:
+      - *world
+      # Beside the nightly store, in the folder above both.
+      - {type: bind, source: /srv/minecraft/terrain-backups, target: /backups, bind: {create_host_path: false}}
 
   status:
     <<: *job

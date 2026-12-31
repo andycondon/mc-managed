@@ -22,7 +22,11 @@ When the undo is done, join and look at the world.
 If the backups leave out Distant Horizons' files, the faraway view starts empty and fills in
 again as people play. To keep the view you had, stop the game once more: hold it by step 3 of
 [restore a backup](restore.md#restore-it), then [move the files over](restore.md#keep-the-faraway-view)
-from `<LEVEL>-before-<undo-ID>`. After an undo of a Minecraft upgrade, let it fill in instead.
+from `<LEVEL>-before-<undo-ID>`. Don't move them after an undo of a Minecraft upgrade.
+
+When that folder can't give its files, or after such an undo, use
+[the terrain backup](restore.md#from-the-terrain-backup). After an undone upgrade it fits only
+if it was made before the upgrade. Without one that fits, let the view fill in.
 
 ## Delete the world it replaced
 

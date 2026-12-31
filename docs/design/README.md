@@ -2,7 +2,7 @@
 
 The game runs on the stock `itzg/minecraft-server` image, which downloads Minecraft itself, so we publish none of Minecraft's files. Three small programs of ours look after its world, its versions and the players' own games. This page follows one release through them. To use them, read [Running your server](../guide/running-your-server.md).
 
-- **`mcs-guard`** runs on the host, in short-lived containers. It backs up the world every night and before a release, checks that a release is safe for it, and puts the old world back on an undo.
+- **`mcs-guard`** runs on the host, in short-lived containers. It backs up the world every night and before a release, backs up the faraway terrain of Distant Horizons now and then, checks that a release is safe for it, and puts the old world back on an undo.
 - **`mcsctl`** runs on the owner's Mac. It makes releases, undoes them, copies backups offsite, and warns the owner before it acts.
 - **[`mcplay`](launch.md)** runs on any Mac that plays: the owner's, and a Mac that only plays. It doesn't show the host's warnings first, and commits nothing.
 
@@ -29,20 +29,26 @@ flowchart LR
     G[mcs-guard jobs]
     W[(world)]
     S[(backup store)]
+    T[(terrain store)]
   end
   K[(offsite store)]
+  TK[(terrain offsite store)]
   C -- "commits holds and releases" --> I
   I -- "polled every minute or so" --> D
   C -- "asks for a job, over ssh" --> D
   D -- "starts and stops" --> M
-  D -- "runs, nightly or when asked" --> G
+  D -- "runs, on a schedule or when asked" --> G
   M -- "plays" --> W
   G -- "checks, puts back" --> W
   G -- "backs up" --> S
+  G -- "backs up the terrain" --> T
   S -- "copied by mcsctl" --> K
+  T -- "newest copied by mcsctl" --> TK
 ```
 
 The infra repo is a private repo that says what runs on the host. Doco-CD, a container there, makes the host match it.
+
+With Distant Horizons, the terrain it has built has a [store of its own](mcs-guard.md#terrain-backup), which keeps only the newest backup. `mcsctl` copies that one to [an offsite store of the terrain's own](mcsctl.md#the-terrains-offsite-copy).
 
 `mcsctl` makes the offsite copy, so the host never needs the owner's cloud account.
 
@@ -137,7 +143,8 @@ A [pack](launch.md#packs-and-sets) is a named choice of mods, shaders and resour
 - A world is backed up only after a clean stop, so no backup is half saved. To get a fix to a game that keeps crashing, the owner can accept a stop that was cut short, and then no backup is taken.
 - Every other release backs up the world first. Only the server's first may find no world; after it, a missing world keeps the game held. By default the last three releases' backups are protected for 30 days, and the newest for as long as it is the newest. No trim removes a protected one.
 - Only a commit lifts a hold. A stop by hand isn't a hold: Doco-CD starts the game again at its next poll.
-- A missing backup store, on the host or offsite, is an error. Nothing creates a new one in its place.
+- A missing backup store, of the world or the terrain, on the host or offsite, is an error. Nothing creates a new one in its place.
+- The last terrain backup, on the host and offsite, stays until the new one is complete: saved or copied there, and that store checked.
 - An undo leaves the current world whole until the old one is fully restored, and then sets it aside.
 - A bad value for one of our own settings stops each job or command that runs on it, and the message names the setting. Most settings of itzg and Doco-CD get only the [infra repo's check](deployment.md#checks).
 

@@ -14,7 +14,7 @@ Three things it must never do: commit a release with a mod outside the licence l
 | `mcsctl undo [<release>]` | goes back one release, or to the named one |
 | `mcsctl backup` | a backup by hand, through the `backup` job |
 | `mcsctl status` | says when `mcsctl` updated itself to the version in use, and prints the host's report and its warnings; exits 1 if there is any warning, or the host or the infra repo gives no answer |
-| `mcsctl watch` | run hourly by launchd: [updates `mcsctl`](#updating), fetches the report and makes the offsite copy if it's due |
+| `mcsctl watch` | run hourly by launchd: [updates `mcsctl`](#updating), fetches the report, makes the [offsite copy](#offsite-copy) of the world's backups if it's due, and [copies the newest terrain backup](#the-terrains-offsite-copy) if it isn't offsite yet |
 | `mcsctl config`, `mcsctl config set <key> <value>` | shows the config, or checks one value and then changes it |
 | `mcsctl install` | writes the config, checking each value, and sets up the launchd job. Run again, it keeps the settings already there, fills the ones that aren't set and sets the job up anew |
 | `mcsctl update` | brings `mcsctl` to the newest version: [updating](#updating) |
@@ -37,9 +37,11 @@ Each setting is a key in the config. `mcsctl install` takes each as a flag of th
 | `infra-clone` | none | the folder with this Mac's clone of the infra repo |
 | `compose-file` | none | the game's compose file, as a path inside the clone |
 | `allowed-licences` | none | the licences a mod may have, separated by commas |
-| `offsite-store` | none | the location of the offsite store, as restic takes it; it is shown in full, so leave out any password |
-| `offsite-store-id` | none | the ID the offsite store must have |
-| `copy-interval` | 1d | the age of the newest offsite copy at which another is due, from 1h to 30d |
+| `offsite-store` | none | the location of the offsite store of the world's backups, as restic takes it; it is shown in full, so leave out any password |
+| `offsite-store-id` | none | the ID that offsite store must have |
+| `terrain-offsite-store` | none | the location of the [terrain's offsite store](#the-terrains-offsite-copy), the terrain's own and not the world's, as restic takes it; needed only when the server backs up its terrain; it is shown in full, so leave out any password |
+| `terrain-offsite-store-id` | none | the ID the terrain's offsite store must have; needed only when the server backs up its terrain |
+| `copy-interval` | 1d | the age of the newest offsite copy of the world's backups at which another is due, from 1h to 30d |
 
 ## The host
 
@@ -59,6 +61,7 @@ classDiagram
         +Guard: Status
         +New: bool
         +Err: error
+        +TerrainCopy: FailedCopy
     }
     class Status {
         see mcs-guard
@@ -69,9 +72,9 @@ classDiagram
 
 `Host` is the way to the host, over ssh. Messages call the host only by its display name, "the server" unless the config says otherwise.
 
-A `Report` joins three things: whether the game is held, from the infra repo (the game's `replicas` is `0`); the job now running, from Doco-CD's job list; and `mcs-guard`'s `Status`, from the `status` job. `mcsctl` reads the job list first. If another job is running, the report names it and shows the last saved `Status` with its time. Otherwise it runs the `status` job and reads the `Status` from the exchange folder. When the host can't be reached, the report shows the last saved `Status`. A `status` job that gives the last `Status` again is an error too.
+A `Report` joins four things: whether the game is held, from the infra repo (the game's `replicas` is `0`); the job now running, from Doco-CD's job list; `mcs-guard`'s `Status`, from the `status` job; and this Mac's last try at the [terrain's offsite copy](#the-terrains-offsite-copy), when that failed, from a file that `watch` keeps on this Mac. The failed try is what raises [`terrain-copy-failed`](#before-acting). `mcsctl` reads the job list first. If another job is running, the report names it and shows the last saved `Status` with its time. Otherwise it runs the `status` job and reads the `Status` from the exchange folder. When the host can't be reached, the report shows the last saved `Status`. A `status` job that gives the last `Status` again is an error too.
 
-**Only `Host` talks to Doco-CD.** Its API, job names and job list, and the exchange folder's files, all stay behind `Host`. How often Doco-CD polls, and when a job is tried again, belong to the package `internal/mcsctl/hold`. The offsite copy reads the host's store over ssh through `internal/mcsctl/restic`, not through `Host`.
+**Only `Host` talks to Doco-CD.** Its API, job names and job list, and the exchange folder's files, all stay behind `Host`. How often Doco-CD polls, and when a job is tried again, belong to the package `internal/mcsctl/hold`. The offsite copies read the host's stores over ssh through `internal/mcsctl/restic`, not through `Host`.
 
 The rest of `mcsctl` asks `Host` for only three things, and in tests a fake `Host` stands in for the server:
 
@@ -178,6 +181,8 @@ If the host was lost, the protected backups are also in the offsite store. Resto
 
 ## Offsite copy
 
+The world's backups and the newest [terrain backup](mcs-guard.md#terrain-backup) each have an offsite store of their own. What follows is about the world's, up to [the terrain's offsite copy](#the-terrains-offsite-copy).
+
 ```mermaid
 classDiagram
     class Copier {
@@ -220,6 +225,32 @@ A backup that was in the offsite store and is gone from the host's is lost when 
 
 A copy that meets a store in use waits for the next run. So does one that needs more room than a local offsite folder has free. The newest copy's time is read from the offsite store, not saved.
 
+### The terrain's offsite copy
+
+When the infra repo's compose file has a `backup-terrain` job, `watch` also keeps the newest terrain backup offsite. The host's terrain store is the folder that the job mounts, and its `MCS_STORE_ID` is the ID it must have. The offsite one is set as `terrain-offsite-store` and `terrain-offsite-store-id`. Without the job, `watch` does and says nothing about the terrain, and needs neither setting.
+
+A copy is made when the terrain's offsite store has neither the host's newest terrain backup nor a newer one. Every run looks, whatever `copy-interval` says. Then `watch`:
+
+1. Copies that backup, and no older one.
+2. Sees that the offsite store lists it, and checks the store.
+3. Leaves on the host, in the [exchange folder](host.md#the-exchange-folder), when the copy was made and when its backup was, so that `Status` can say whether the copy is overdue.
+4. Only then removes every older backup there.
+
+So the older backup goes only once the new one is there and the store is checked. A run also removes what an earlier one was cut off before removing. One with nothing to copy and one backup there frees what no backup in the store uses, so a removal cut off at any point is finished by the next run. When the host's store has no terrain backup, the offsite store is left as it is.
+
+Step 3 is taken only when the server makes terrain backups and doesn't have that backup's date yet, so a run with nothing to copy does it too. If the host can't be told, the copy still counts: `watch` says so, and the next run tries again. A run with nothing to copy checks the offsite store after a failed try, and before it leaves a date on the server, since the check after the copy may have had to wait. So no date is left without a check in the same run.
+
+It refuses, copies and removes nothing, and says why, when:
+
+- a setting is missing
+- `terrain-offsite-store-id` is the same as `offsite-store-id`, since the terrain needs a store of its own
+- the host's terrain store or the offsite one is missing, or has another ID. It never makes a new one in its place
+- either store holds a backup that isn't a terrain backup
+
+A store in use at any step, the check and the removal included, waits for the next run, and so does a copy that needs more room than a local offsite folder has free, after `watch` has freed what no backup there uses. Neither is a failure.
+
+Neither copy holds up the other: a failure of the world's still lets the terrain's run, and `watch` reports each.
+
 ## Before acting
 
 Every command except `config`, `install` and `update`, which never reach the host, first fetches the `Report` and prints its warnings. A command that would make things worse refuses instead, saying why and what to do. `status` doesn't refuse: when the host can't be reached it prints the last report. `watch` [updates `mcsctl`](#updating) before it fetches the `Report`, so it does that also when the host can't be reached or a setting is bad.
@@ -232,13 +263,18 @@ Every command except `config`, `install` and `update`, which never reach the hos
 
 A game held by hand, with no unfinished command, doesn't make them refuse.
 
-Under each warning, `mcsctl` says what to do about it. It leaves out the warning of a release's failed `protect` once the game isn't held and a later `backup` job was done, since the current release is then back and its backups work. It adds three of its own to those in `Status`:
+Under each warning, `mcsctl` says what to do about it. It leaves out the warning of a release's failed `protect` once the game isn't held and a later `backup` job was done, since the current release is then back and its backups work. It adds four of its own to those in `Status`:
 
 | `Warning` | Raised when |
 |---|---|
 | `game-down` | the game is down, not held, and no job is running; the text says when the last stop was cut short, as after a crash |
 | `unhealthy` | the game gives no answer: still starting, or stuck |
 | `held` | the game is held and no job is running: a release or undo didn't finish |
+| `terrain-copy-failed` | the last try on this Mac at the [terrain's offsite copy](#the-terrains-offsite-copy) failed; the text is what that try said |
+
+`terrain-copy-failed` ends when a later try on this Mac goes well, when the compose file has no `backup-terrain` job any more, or when `Status` shows a copy made since the failure, as by another Mac. It isn't shown when the server makes no terrain backups, or its `mcs-guard` is too old to say. A copy that only waits is no failure: it raises nothing and leaves an earlier warning as it is.
+
+No advice for a terrain warning names `mcsctl backup`, which backs up only the world.
 
 ## Updating
 
@@ -260,6 +296,7 @@ All are in `~/Library/Application Support/mcsctl`.
 | `records/last-report.json` | the last report from the host | every command that fetches the `Report` |
 | `doco-cd-api-key` | Doco-CD's API key | the owner; `mcsctl` never writes it |
 | `records/last-update.json` | the versions the last update by `watch` went from and to, and when | `watch` |
+| `records/terrain-copy.json` | when the last try at the terrain's offsite copy failed, and why; there is none after a try that went well | `watch` |
 | `watch.log` | what `watch` printed | launchd; each run of `watch` cuts it down to its newest 0.5 MB, so that it stays under 1 MB |
 
 ---

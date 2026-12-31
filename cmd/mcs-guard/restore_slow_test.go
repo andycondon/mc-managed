@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,5 +108,98 @@ func TestRestoreGivesBackWhatWasBackedUp(t *testing.T) {
 			}
 		}
 		t.Errorf("the restore changed the world, the mcs folder or the store: %d paths, was %d", len(after), len(before))
+	}
+}
+
+// restoredBeside restores the backup with this ID from out's store, and returns the
+// folder beside the world that the output names.
+func restoredBeside(t *testing.T, out outside, id string) string {
+	t.Helper()
+	name := "main-restored-" + id[:8]
+	if code, stdout, stderr := restoreBackup(out, id); code != 0 || !strings.Contains(stdout, name) || stderr != "" {
+		t.Fatalf("restore: exit %d, stdout %q, stderr %q, want the folder %s named", code, stdout, stderr, name)
+	}
+	return filepath.Join(out.data, "worlds", name)
+}
+
+func TestATerrainBackupIsRestoredBesideTheWorld(t *testing.T) {
+	t.Parallel()
+	var every []string
+	for _, name := range terrainNames {
+		every = append(every, "worlds/main/"+name)
+	}
+	server, held := terrainServer(t, map[string]string{"MCS_SKIP_PATHS": strings.Join(every, ",")})
+	level := filepath.Join(server.data, "worlds", "main")
+	terrain, terrainRestic := terrainStore(t, server)
+	id := onlyBackup(t, terrain, terrainRestic)
+
+	// The world is lost, and comes back from the nightly backup.
+	restic := realStore(t, &server, server.store)
+	if code, stdout, stderr := backUp(server); code != 0 {
+		t.Fatalf("the nightly backup: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	nightly := backups(t, restic)
+	if len(nightly) != 1 {
+		t.Fatalf("the world's store holds %v, want one backup", nightly)
+	}
+	fromNightly := filepath.Join(t.TempDir(), "world")
+	restic("restore", "--target="+fromNightly, nightly[0].ID)
+	if err := os.RemoveAll(level); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(fromNightly, level); err != nil {
+		t.Fatal(err)
+	}
+	for path := range contentsOf(t, level) {
+		if strings.Contains(path, "DistantHorizons") {
+			t.Fatalf("the world from the nightly backup holds %s, want no terrain file", path)
+		}
+	}
+	before := filesIn(t, level)
+
+	folder := restoredBeside(t, terrain, id)
+	if got := contentsOf(t, folder); !maps.Equal(got, held) {
+		t.Errorf("the folder holds %q, want the terrain files as they were and no other", slices.Sorted(maps.Keys(got)))
+	}
+	if after := filesIn(t, level); !maps.Equal(after, before) {
+		t.Errorf("the restore changed the world: it holds %q, and held %q", slices.Sorted(maps.Keys(after)), slices.Sorted(maps.Keys(before)))
+	}
+}
+
+func TestALostTerrainStoreComesBackFromTheOffsiteOne(t *testing.T) {
+	t.Parallel()
+	server, held := terrainServer(t, nil)
+	lost, lostRestic := terrainStore(t, server)
+	onlyBackup(t, lost, lostRestic)
+	offsite, offsiteRestic := terrainStore(t, server)
+	offsiteRestic("copy", "--from-repo="+lost.store, "--from-insecure-no-password")
+	if err := os.RemoveAll(lost.store); err != nil {
+		t.Fatal(err)
+	}
+
+	brought, restic := terrainStore(t, server)
+	restic("copy", "--from-repo="+offsite.store, "--from-insecure-no-password")
+	all := backups(t, restic)
+	if len(all) != 1 {
+		t.Fatalf("the new store holds %v, want the one copied backup", all)
+	}
+	id := all[0].ID
+	folder := restoredBeside(t, brought, id)
+	if got := contentsOf(t, folder); !maps.Equal(got, held) {
+		t.Errorf("the folder holds %q, want the terrain files of the lost backup", slices.Sorted(maps.Keys(got)))
+	}
+
+	// The view has changed since, so that a backup would have something to save.
+	newTerrain(t, server)
+	stale := lost
+	stale.store = brought.store
+	if code, stdout, stderr := backUpTerrain(stale); code != 1 || !strings.Contains(stderr, "the store isn't the expected one") {
+		t.Errorf("the lost store's ID: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if all := backups(t, restic); len(all) != 1 || all[0].ID != id {
+		t.Errorf("the lost store's ID: the new store holds %v, want only %s", all, id)
+	}
+	if next := onlyBackup(t, brought, restic); next == id {
+		t.Errorf("the new store's ID: the backup is still %s, want a new one", id)
 	}
 }

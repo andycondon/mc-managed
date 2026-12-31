@@ -71,7 +71,7 @@ To install both `mcsctl` and `mcplay`, paste this into Terminal:
 curl -fsSL https://github.com/andycondon/mc-managed/releases/latest/download/install-mcsctl.sh | sh
 ```
 
-Then follow [Set up the server](docs/runbooks/setup-server.md), with an existing world or a new one. **For an existing world, make the first release the version it runs now, and upgrade after it**, because an undo can't go back past the first release. If only this Mac is new, follow [Set up a Mac](docs/runbooks/setup-mac.md) instead. The setup is done when `mcsctl status` shows the game up and nothing that needs attention.
+Then follow [Set up the server](docs/runbooks/setup-server.md), with an existing world or a new one. **For an existing world, make the first release the version it runs now, and upgrade after it**, because an undo can't go back past the first release. If only this Mac is new, follow [Set up a Mac](docs/runbooks/setup-mac.md) instead. The setup is done when `mcsctl status` shows the game up and nothing that needs attention. With the Distant Horizons mod, it warns "there is no terrain backup" until [the monthly job](docs/runbooks/setup-server.md#start-the-terrain-backup-by-hand) succeeds.
 
 ## Where to go next
 

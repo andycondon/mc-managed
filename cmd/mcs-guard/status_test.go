@@ -213,3 +213,43 @@ func TestStatusThatFailsKeepsTheEarlierReport(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusReadsTheTerrainsStoreWhenTheServerHasOne(t *testing.T) {
+	stores := byStore{}
+	out := reporting(t, stores)
+	out.hostTerrainStore = t.TempDir()
+	id := strings.Repeat("7e", 32)
+	stores[out.hostStore] = &fakeRestic{}
+	stores[out.hostTerrainStore] = &fakeRestic{answers: map[string]run.Result{
+		"cat":       {Stdout: []byte(`{"id":"` + id + `"}`)},
+		"snapshots": {Stdout: []byte(`[{"id":"5ab1e0ff","time":"2026-12-20T04:00:00Z","tags":["terrain"]}]`)},
+	}}
+	// The backup is two days old: overdue by the one limit, and not yet by the copy's.
+	getenv := out.getenv
+	out.getenv = func(name string) string {
+		switch name {
+		case "MCS_TERRAIN_STORE_ID":
+			return id
+		case "MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR":
+			return "24h"
+		}
+		return getenv(name)
+	}
+	if code, stdout, stderr := report(out); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	got := readReport(t, out)
+	var terrain []wire.Warning
+	for _, w := range got.Warnings {
+		if strings.HasPrefix(string(w.ID), "terrain-") {
+			terrain = append(terrain, w)
+		}
+	}
+	want := []wire.Warning{{ID: wire.WarningTerrainOld, Text: "the terrain backup is overdue"}}
+	if got.Terrain == nil || !slices.Equal(terrain, want) {
+		t.Errorf("got the terrain %+v and the warnings %q, want %q", got.Terrain, terrain, want)
+	}
+	if want := []string{"cat", "snapshots"}; !slices.Equal(stores[out.hostTerrainStore].ran, want) {
+		t.Errorf("restic ran %q on the terrain's store, want %q", stores[out.hostTerrainStore].ran, want)
+	}
+}

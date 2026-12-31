@@ -30,16 +30,52 @@ type Config struct {
 	OffsiteStore    string        // where the offsite store is, as restic takes it
 	OffsiteStoreID  string        // the ID the offsite store must have
 	CopyInterval    time.Duration // how old the newest offsite copy may be before another is due
+
+	// The terrain backup's own offsite store, apart from the world's. Each is ""
+	// when it isn't set: see CheckTerrainOffsite.
+	TerrainOffsiteStore   string // where it is, as restic takes it
+	TerrainOffsiteStoreID string // the ID it must have
 }
 
 // OffsiteFolder returns the offsite store's folder, or "" when it isn't a folder on this
 // machine.
 func (c Config) OffsiteFolder() string {
-	folder := strings.TrimPrefix(c.OffsiteStore, "local:")
+	return localFolder(c.OffsiteStore)
+}
+
+// TerrainOffsiteFolder is OffsiteFolder for the terrain's offsite store.
+func (c Config) TerrainOffsiteFolder() string {
+	return localFolder(c.TerrainOffsiteStore)
+}
+
+// localFolder returns the folder a restic location names, or "" when it isn't a
+// folder on this machine.
+func localFolder(location string) string {
+	folder := strings.TrimPrefix(location, "local:")
 	if !filepath.IsAbs(folder) {
 		return ""
 	}
 	return folder
+}
+
+// CheckTerrainOffsite says whether the terrain's offsite store is set, for a
+// server that backs up its terrain. Its error names each setting that isn't,
+// and the command that sets it.
+func (c Config) CheckTerrainOffsite() error {
+	var unset, commands []string
+	for _, s := range []struct{ key, stands, value string }{
+		{"terrain-offsite-store", "<location>", c.TerrainOffsiteStore},
+		{"terrain-offsite-store-id", "<ID>", c.TerrainOffsiteStoreID},
+	} {
+		if s.value == "" {
+			unset = append(unset, s.key+" isn't set")
+			commands = append(commands, fmt.Sprintf("`mcsctl config set %s %s`", s.key, s.stands))
+		}
+	}
+	if len(unset) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the server backs up its terrain, but %s: run %s", strings.Join(unset, " and "), strings.Join(commands, " and "))
 }
 
 // Setting describes one setting to the owner.
@@ -47,6 +83,8 @@ type Setting struct {
 	Key     string // its name, in the config file and on the command line
 	About   string // what it is; the word in backquotes stands for its value in help
 	Default string // the value when it isn't set, or "" when there is none
+	// Optional says that a config is good without it, though it has no default.
+	Optional bool
 
 	// read checks a value and puts it in c. Its error is what is wrong with
 	// the value, worded to follow the setting's name.
@@ -67,6 +105,8 @@ func Settings() []Setting {
 		{Key: "allowed-licences", About: "the `licences` a mod may have, separated by commas", read: readAllowedLicences},
 		{Key: "offsite-store", About: "the `location` of the offsite store, as restic takes it; it is shown in full, so leave out any password", read: readOffsiteStore},
 		{Key: "offsite-store-id", About: "the `ID` the offsite store must have", read: readOffsiteStoreID},
+		{Key: "terrain-offsite-store", About: "the `location` of the offsite store for the terrain's backup, the terrain's own and not the world's, as restic takes it; needed only when the server backs up its terrain; it is shown in full, so leave out any password", Optional: true, read: readTerrainOffsiteStore},
+		{Key: "terrain-offsite-store-id", About: "the `ID` the terrain's own offsite store, not the world's, must have; needed only when the server backs up its terrain", Optional: true, read: readTerrainOffsiteStoreID},
 		{Key: "copy-interval", About: "the `age` of the newest offsite copy at which another is due", Default: "1d", read: readCopyInterval},
 	}
 }
@@ -168,6 +208,21 @@ func readOffsiteStoreID(c *Config, value string) error {
 	}
 	c.OffsiteStoreID = value
 	return nil
+}
+
+// The terrain's store takes what the world's takes.
+func readTerrainOffsiteStore(c *Config, value string) error {
+	var world Config
+	err := readOffsiteStore(&world, value)
+	c.TerrainOffsiteStore = world.OffsiteStore
+	return err
+}
+
+func readTerrainOffsiteStoreID(c *Config, value string) error {
+	var world Config
+	err := readOffsiteStoreID(&world, value)
+	c.TerrainOffsiteStoreID = world.OffsiteStoreID
+	return err
 }
 
 // The limits of the copy interval. A copy is looked for about hourly, so less

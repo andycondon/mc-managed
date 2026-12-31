@@ -11,7 +11,7 @@ import (
 func TestSettingsRecordsAndTheSecretAreInFilesOfTheirOwn(t *testing.T) {
 	p := In("/home/sam/.config/mcsctl")
 	seen := map[string]bool{}
-	for _, path := range []string{p.Config, p.LastReport, p.LastUpdate, p.APIKey, p.Log} {
+	for _, path := range []string{p.Config, p.LastReport, p.LastUpdate, p.TerrainCopy, p.APIKey, p.Log} {
 		if seen[path] {
 			t.Errorf("two of these are one file: %+v", p)
 		}

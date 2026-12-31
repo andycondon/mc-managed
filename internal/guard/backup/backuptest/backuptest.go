@@ -24,6 +24,7 @@ type World struct {
 	SavedBy wire.GameVersion // the zero GameVersion for a world whose version can't be read
 	Missing bool             // there is no world
 	Locked  bool             // the lock is taken now, and not by the game
+	Terrain []string         // its terrain files, as paths inside its folder, in order
 }
 
 // Lock is backup.World's.
@@ -48,6 +49,9 @@ func (w *World) Version() (wire.GameVersion, error) {
 	}
 	return w.SavedBy, nil
 }
+
+// TerrainFiles is backup.World's.
+func (w *World) TerrainFiles() ([]string, error) { return slices.Clone(w.Terrain), nil }
 
 // TestWorld checks that a backup.World keeps its contract. in returns the World to
 // check, in the state of the fake.
@@ -83,6 +87,22 @@ func TestWorld(t *testing.T, in func(t *testing.T, is World) backup.World) {
 			t.Errorf("got %+v, %v, want an error that isn't ErrNoWorld", got, err)
 		}
 	})
+	t.Run("it has terrain files", func(t *testing.T) {
+		files := []string{
+			filepath.Join("DIM-1", "data", "DistantHorizons.sqlite"),
+			filepath.Join("data", "DistantHorizons.sqlite"),
+			filepath.Join("data", "DistantHorizons.sqlite-shm"),
+			filepath.Join("data", "DistantHorizons.sqlite-wal"),
+		}
+		if got, err := in(t, World{Stop: wire.StopClean, SavedBy: version, Terrain: files}).TerrainFiles(); err != nil || !slices.Equal(got, files) {
+			t.Errorf("got %q, %v, want %q", got, err, files)
+		}
+	})
+	t.Run("it has no terrain files", func(t *testing.T) {
+		if got, err := in(t, World{Stop: wire.StopClean, SavedBy: version}).TerrainFiles(); err != nil || len(got) != 0 {
+			t.Errorf("got %q, %v, want none", got, err)
+		}
+	})
 	t.Run("there is no world", func(t *testing.T) {
 		if got, err := in(t, World{Stop: wire.StopClean, Missing: true}).Version(); !errors.Is(err, backup.ErrNoWorld) {
 			t.Errorf("got %+v, %v, want ErrNoWorld", got, err)
@@ -90,10 +110,10 @@ func TestWorld(t *testing.T, in func(t *testing.T, is World) backup.World) {
 	})
 }
 
-// Store is a fake backup.Store, of a world that stays as it is.
+// Store is a fake backup.Store, of a world and terrain that stay as they are.
 type Store struct {
 	StoreID  string // "" when the store is missing
-	Newest   string // the ID of a backup that holds the world as it is now, or ""
+	Newest   string // the ID of a backup that holds the world, or its terrain, as it is now, or ""
 	Needs    int64  // what a backup would add to it
 	Damaged  bool   // Check finds damage
 	CheckErr error  // why Check can't look, when it finds no damage
@@ -110,12 +130,20 @@ type Store struct {
 	SizeErr    error // what Size fails with, or nil
 	RestoreErr error // what Restore fails with once it has written, or nil
 
+	TerrainIDs     []string // the IDs of the Backups marked as terrain; the others are of the world
+	OnlyTerrainErr error    // what OnlyTerrain fails with, or nil
+	RemoveErr      error    // what Remove fails with, or nil
+	PruneErr       error    // what Prune fails with, or nil
+
+	Removed []wire.Snapshot // the backups that Remove took out
+	Calls   []string        // "Prune", "Save", "Check" and "Remove", as they were called
+
 	Saved   []backup.Backup      // the new backups it was given
 	Trims   []settings.Retention // what each trim was to keep
 	Checked int                  // how often it was checked
 }
 
-// NewID is the ID of the backup that a Store makes.
+// NewID is the ID of the first backup that a Store makes.
 const NewID = "5ab1e0ff"
 
 // ID is backup.Store's.
@@ -131,15 +159,24 @@ func (s *Store) Growth(context.Context, backup.Backup) (int64, error) { return s
 
 // Save is backup.Store's.
 func (s *Store) Save(_ context.Context, b backup.Backup) (backup.Saved, error) {
+	s.Calls = append(s.Calls, "Save")
 	if s.SaveErr != nil {
 		return backup.Saved{}, s.SaveErr
 	}
-	if s.Newest != "" {
+	terrain := len(b.Terrain) > 0
+	if s.Newest != "" && slices.Contains(s.TerrainIDs, s.Newest) == terrain {
 		return backup.Saved{ID: s.Newest}, nil
 	}
-	s.Newest, s.Saved = NewID, append(s.Saved, b)
-	s.Backups = append(s.Backups, wire.Snapshot{ID: NewID, Version: b.Version, Release: b.Release})
-	return backup.Saved{ID: NewID, New: true}, nil
+	id := NewID
+	for slices.ContainsFunc(s.Backups, func(kept wire.Snapshot) bool { return kept.ID == id }) {
+		id += "0"
+	}
+	s.Newest, s.Saved = id, append(s.Saved, b)
+	s.Backups = append(s.Backups, wire.Snapshot{ID: id, Version: b.Version, Release: b.Release})
+	if terrain {
+		s.TerrainIDs = append(s.TerrainIDs, id)
+	}
+	return backup.Saved{ID: id, New: true}, nil
 }
 
 // Snapshots is backup.Store's.
@@ -148,6 +185,48 @@ func (s *Store) Snapshots(context.Context) ([]wire.Snapshot, error) {
 		return nil, s.SnapshotsErr
 	}
 	return slices.Clone(s.Backups), nil
+}
+
+// OnlyTerrain is backup.Store's.
+func (s *Store) OnlyTerrain(context.Context) (bool, error) {
+	if s.StoreID == "" {
+		return false, backup.ErrNoStore
+	}
+	if s.OnlyTerrainErr != nil {
+		return false, s.OnlyTerrainErr
+	}
+	other := func(b wire.Snapshot) bool { return !slices.Contains(s.TerrainIDs, b.ID) }
+	return !slices.ContainsFunc(s.Backups, other), nil
+}
+
+// Remove is backup.Store's.
+func (s *Store) Remove(_ context.Context, backups ...wire.Snapshot) error {
+	if len(backups) == 0 {
+		return nil
+	}
+	s.Calls = append(s.Calls, "Remove")
+	if s.RemoveErr != nil {
+		return s.RemoveErr
+	}
+	for _, b := range backups {
+		i := slices.IndexFunc(s.Backups, func(kept wire.Snapshot) bool { return kept.ID == b.ID })
+		if i < 0 {
+			return fmt.Errorf("there is no backup %s", b.ID)
+		}
+		s.Removed = append(s.Removed, s.Backups[i])
+		s.Backups = slices.Delete(s.Backups, i, i+1)
+		s.TerrainIDs = slices.DeleteFunc(s.TerrainIDs, func(id string) bool { return id == b.ID })
+		if s.Newest == b.ID {
+			s.Newest = ""
+		}
+	}
+	return nil
+}
+
+// Prune is backup.Store's.
+func (s *Store) Prune(context.Context) error {
+	s.Calls = append(s.Calls, "Prune")
+	return s.PruneErr
 }
 
 // Protect is backup.Store's.
@@ -199,6 +278,9 @@ func (s *Store) retag(id string, change func(*wire.Snapshot)) (string, error) {
 	}
 	change(&s.Backups[i])
 	s.Backups[i].ID += "+"
+	if t := slices.Index(s.TerrainIDs, id); t >= 0 {
+		s.TerrainIDs[t] = s.Backups[i].ID
+	}
 	if s.Newest == id {
 		s.Newest = s.Backups[i].ID
 	}
@@ -214,6 +296,7 @@ func (s *Store) Trim(_ context.Context, keep settings.Retention) error {
 // Check is backup.Store's.
 func (s *Store) Check(context.Context) error {
 	s.Checked++
+	s.Calls = append(s.Calls, "Check")
 	if s.Damaged {
 		return backup.ErrDamaged
 	}
@@ -221,7 +304,8 @@ func (s *Store) Check(context.Context) error {
 }
 
 // TestStore checks that a backup.Store keeps its contract. in returns the Store to
-// check, missing or damaged as the fake is, with its ID, and a backup to make in it.
+// check, missing or damaged as the fake is, with its ID, and a backup to make in it. The
+// backup's folder, when it has one, holds a terrain file named DistantHorizons.sqlite.
 func TestStore(t *testing.T, in func(t *testing.T, is Store) (store backup.Store, id string, b backup.Backup)) {
 	t.Run("it is missing", func(t *testing.T) {
 		store, _, _ := in(t, Store{})
@@ -229,6 +313,9 @@ func TestStore(t *testing.T, in func(t *testing.T, is Store) (store backup.Store
 			if id, err := store.ID(t.Context()); !errors.Is(err, backup.ErrNoStore) {
 				t.Errorf("got the ID %q, %v, want ErrNoStore", id, err)
 			}
+		}
+		if only, err := store.OnlyTerrain(t.Context()); !errors.Is(err, backup.ErrNoStore) {
+			t.Errorf("got only terrain %t, %v, want ErrNoStore", only, err)
 		}
 	})
 	t.Run("it is well", func(t *testing.T) {
@@ -305,6 +392,66 @@ func TestStore(t *testing.T, in func(t *testing.T, is Store) (store backup.Store
 		if _, err := os.Stat(none); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("restoring an unknown backup made the folder: %v", err)
 		}
+	})
+	t.Run("it tells terrain backups apart and removes backups", func(t *testing.T) {
+		store, _, world := in(t, Store{StoreID: "4f1c", Needs: 1})
+		terrain := world
+		terrain.Terrain = []string{"DistantHorizons.sqlite"}
+		onlyTerrain := func(when string, want bool) {
+			t.Helper()
+			if got, err := store.OnlyTerrain(t.Context()); err != nil || got != want {
+				t.Errorf("%s: got only terrain %t, %v, want %t", when, got, err, want)
+			}
+		}
+		save := func(b backup.Backup) string {
+			t.Helper()
+			saved, err := store.Save(t.Context(), b)
+			if err != nil || !saved.New {
+				t.Fatalf("saving: got %+v, %v, want a new backup", saved, err)
+			}
+			return saved.ID
+		}
+		// holds checks which backups the store has, the oldest first, and returns them.
+		holds := func(ids ...string) []wire.Snapshot {
+			t.Helper()
+			all, err := store.Snapshots(t.Context())
+			var got []string
+			for _, one := range all {
+				got = append(got, one.ID)
+			}
+			if err != nil || !slices.Equal(got, ids) {
+				t.Fatalf("got the backups %q, %v, want %q", got, err, ids)
+			}
+			return all
+		}
+		onlyTerrain("empty", true)
+		if err := store.Prune(t.Context()); err != nil {
+			t.Errorf("pruning it while empty: %v", err)
+		}
+		far := save(terrain)
+		onlyTerrain("with a terrain backup", true)
+		if again, err := store.Save(t.Context(), terrain); err != nil || again.New || again.ID != far {
+			t.Errorf("the terrain hasn't changed: got %+v, %v, want the backup %s", again, err, far)
+		}
+		near := save(world)
+		onlyTerrain("with a backup of the world too", false)
+		all := holds(far, near)
+		if err := store.Remove(t.Context()); err != nil {
+			t.Errorf("removing none: %v", err)
+		}
+		holds(far, near)
+		if err := store.Remove(t.Context(), all[1]); err != nil {
+			t.Fatalf("removing the backup of the world: %v", err)
+		}
+		holds(far)
+		onlyTerrain("with the backup of the world removed", true)
+		if err := store.Prune(t.Context()); err != nil {
+			t.Errorf("pruning it: %v", err)
+		}
+		if err := store.Check(t.Context()); err != nil {
+			t.Errorf("checking it: %v", err)
+		}
+		holds(far)
 	})
 	t.Run("it is damaged", func(t *testing.T) {
 		store, _, _ := in(t, Store{StoreID: "4f1c", Damaged: true})

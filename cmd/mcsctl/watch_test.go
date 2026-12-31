@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,98 @@ func copying(t *testing.T) owner {
 	o.server.backups = offsitetest.Store{StoreID: "1f0c", All: offsitetest.Backups()}
 	o.server.away = offsitetest.Store{StoreID: awayID, From: &o.server.backups, All: offsitetest.Backups()[:1]}
 	return o
+}
+
+// terrainAwayID is the terrain's offsite store's ID in installArgs.
+const terrainAwayID = "9b2e7d05c4a1386fe0d9c8b7a6f5e4d3c2b1a0998877665544332211ffeeddcc"
+
+// copyingTerrain is copying with a job for the terrain: the host's terrain store has
+// offsitetest's terrain backups, and the offsite one has only the older.
+func copyingTerrain(t *testing.T) owner {
+	t.Helper()
+	o := copying(t)
+	o.server.hasTerrain = true
+	o.server.terrainStore = offsite.TerrainStore{Folder: "/srv/minecraft/terrain", ID: "7e4a"}
+	o.server.terrain = offsitetest.Store{StoreID: "7e4a", All: offsitetest.TerrainBackups()}
+	o.server.terrainAway = offsitetest.Store{StoreID: terrainAwayID, From: &o.server.terrain, All: offsitetest.TerrainBackups()[:1]}
+	return o
+}
+
+// noTerrainSettings unsets the two settings of the terrain's offsite store.
+func noTerrainSettings(o owner) {
+	o.edit(",\n  \"terrain-offsite-store\": \"/home/sam/away/terrain\"", "")
+	o.edit(",\n  \"terrain-offsite-store-id\": \""+terrainAwayID+"\"", "")
+}
+
+// hasOnlyTheNewTerrain reports whether the terrain's offsite store has only the new
+// backup.
+func hasOnlyTheNewTerrain(o owner) bool {
+	all := o.server.terrainAway.All
+	return len(all) == 1 && all[0].Origin == "t2"
+}
+
+func TestWatchCopiesTheTerrainBesideTheWorld(t *testing.T) {
+	alone := copying(t)
+	alone.run("watch")
+	o := copyingTerrain(t)
+	code, stdout, stderr := o.run("watch")
+	if code != 0 || stderr != "" {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	golden(t, "watch-terrain.txt", stdout)
+	if !hasOnlyTheNewTerrain(o) {
+		t.Errorf("the terrain's offsite store has %+v, want only the new backup", o.server.terrainAway.All)
+	}
+	if !reflect.DeepEqual(o.server.away.All, alone.server.away.All) {
+		t.Errorf("the world's offsite store has %+v, want %+v", o.server.away.All, alone.server.away.All)
+	}
+	if !reflect.DeepEqual(o.server.copies.Recorded, alone.server.copies.Recorded) {
+		t.Errorf("the host was told of %+v, want only the world's copy, %+v", o.server.copies.Recorded, alone.server.copies.Recorded)
+	}
+	if o.server.askedTerrain != "/srv/minecraft/terrain" {
+		t.Errorf("the terrain's store was looked for in %q, want the folder that the infra repo names", o.server.askedTerrain)
+	}
+}
+
+func TestOneCopyDoesNotHoldUpTheOther(t *testing.T) {
+	broken := errors.New("git can't be run")
+	full := errors.New("the disk is full")
+	for name, tt := range map[string]struct {
+		change       func(*server)
+		world        bool // whether the world is copied, and else the terrain
+		stderrPrefix string
+		reason       error
+	}{
+		"the infra repo can't say of the terrain": {func(s *server) { s.terrainStoreErr = broken }, true, "mcsctl: the offsite copy of the terrain failed: ", broken},
+		"the terrain can't be copied":             {func(s *server) { s.terrainAway.CopyErr = full }, true, "mcsctl: the offsite copy of the terrain failed: ", full},
+		"the infra repo can't say of the world":   {func(s *server) { s.hostStoreErr = broken }, false, "mcsctl: the offsite copy failed: ", broken},
+		"the world can't be copied":               {func(s *server) { s.away.CopyErr = full }, false, "mcsctl: the offsite copy failed: ", full},
+	} {
+		o := copyingTerrain(t)
+		tt.change(o.server)
+		code, stdout, stderr := o.run("watch")
+		if code != 1 || !strings.HasPrefix(stderr, tt.stderrPrefix) || !strings.Contains(stderr, tt.reason.Error()) {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q, want exit 1, %q and %q", name, code, stdout, stderr, tt.stderrPrefix, tt.reason)
+		}
+		world := len(o.server.away.All) == 4 && len(o.server.copies.Recorded) == 1
+		if world != tt.world || hasOnlyTheNewTerrain(o) == tt.world {
+			t.Errorf("%s: the offsite stores have %+v and %+v, want only the other one copied", name, o.server.away.All, o.server.terrainAway.All)
+		}
+	}
+}
+
+func TestStatusTellsOfATerrainCopyThatWatchCouldNotMake(t *testing.T) {
+	o := copyingTerrain(t)
+	o.server.Status.Terrain = &wire.Terrain{}
+	noTerrainSettings(o)
+	code, stdout, stderr := o.run("watch")
+	why, found := strings.CutPrefix(stderr, "mcsctl: the offsite copy of the terrain failed: ")
+	if code != 1 || !found || !strings.Contains(why, "terrain-offsite-store-id") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and the settings that are missing", code, stdout, stderr)
+	}
+	if code, stdout, _ := o.run("status"); code != 1 || !strings.Contains(stdout, strings.TrimSpace(why)) {
+		t.Errorf("status: exit %d, stdout:\n%s\nwant exit 1, and in it %q", code, stdout, why)
+	}
 }
 
 func TestWatchMakesACopyAndTellsTheHost(t *testing.T) {
@@ -125,7 +218,9 @@ func TestWatchNotifiesNobody(t *testing.T) {
 		if err = errors.Join(errSample, err); err != nil {
 			t.Fatal(err)
 		}
-		return append([]string{"{}\n200", "{}\n200", string(encoded), string(sample), string(sample)}, restic...)
+		// The last answer is git's for the terrain's job, which the sample doesn't have.
+		outputs := append([]string{"{}\n200", "{}\n200", string(encoded), string(sample), string(sample)}, restic...)
+		return append(outputs, string(sample))
 	}
 	storeID := `{"id":"` + awayID + `"}`
 	backup := `[{"id":"d","time":"2026-12-22T04:00:00Z"}]`
@@ -138,7 +233,7 @@ func TestWatchNotifiesNobody(t *testing.T) {
 		report  bool // whether the last report is kept
 	}{
 		"two warnings":              {answers(t, warnings, storeID, backup), 0, "Needs attention:", "", 3, true},
-		"the copy fails":            {answers(t, well(), storeID, `[]`), 1, "Copying the backups", "the offsite copy failed", 3, true},
+		"the copy fails":            {answers(t, well(), storeID, `[]`, "{}"), 1, "Copying the backups", "the offsite copy failed", 3, true},
 		"the host can't be reached": {nil, 1, "mcsctl watch, ", "can't reach Block Party", 1, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -247,6 +342,24 @@ func TestTheStoresAreTheConfigs(t *testing.T) {
 		away, ok := stores.Offsite.(restic.Offsite)
 		if !ok || away.Location != location || away.From.Location != "sftp:block:/srv/minecraft/backups" || stores.Host != offsite.Store(away.From) {
 			t.Errorf("%s: got %+v, want a copy to it from the host's store over ssh", location, stores)
+		}
+		if (stores.FreeDisk != nil) != isFolder {
+			t.Errorf("%s: whether its free room is looked at is %v, want %v", location, stores.FreeDisk != nil, isFolder)
+		} else if isFolder {
+			if free, err := stores.FreeDisk(); err != nil || free <= 0 {
+				t.Errorf("%s: got %d, %v, want the room there is", location, free, err)
+			}
+		}
+	}
+}
+
+func TestTheTerrainStoresAreTheConfigs(t *testing.T) {
+	folder := t.TempDir()
+	for location, isFolder := range map[string]bool{folder: true, "local:" + folder: true, "sftp:sam@away:/terrain": false} {
+		stores := realOutside(&fakeRunner{}).terrainStores(config.Config{SSHName: "block", TerrainOffsiteStore: location}, "/srv/minecraft/terrain")
+		away, ok := stores.Offsite.(restic.Offsite)
+		if !ok || away.Location != location || away.From.Location != "sftp:block:/srv/minecraft/terrain" || away.From.Name != "the host's terrain store" || stores.Host != offsite.Store(away.From) {
+			t.Errorf("%s: got %+v, want a copy to it from the host's terrain store over ssh", location, stores)
 		}
 		if (stores.FreeDisk != nil) != isFolder {
 			t.Errorf("%s: whether its free room is looked at is %v, want %v", location, stores.FreeDisk != nil, isFolder)

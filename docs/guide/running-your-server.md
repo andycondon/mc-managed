@@ -23,6 +23,8 @@ How Block Party is, at Dec 22, 2026 16:30:
 
 ## What the warnings ask of you
 
+**Before a terrain backup runs, by hand or on its monthly schedule, look at the faraway view in the game.** A good run removes the backup before it. If the view is gone or has started again, that may be your only copy of the old one: don't start the job, and [put the view back](../runbooks/restore.md#from-the-terrain-backup) before the next monthly run.
+
 | It says | What to do |
 | --- | --- |
 | "the game is down", or "still starting, or stuck" | A game that is starting can show either, so look again after a few minutes. If it stays that way, see [a game that keeps crashing](../runbooks/crashing-game.md). |
@@ -32,6 +34,13 @@ How Block Party is, at Dec 22, 2026 16:30:
 | "the last backup failed" | Put right what the words after the colon say, then run `mcsctl backup`. |
 | "the last backup saved the world, but …" | That backup is good, and the next one that ends well makes up for the rest. If it says this again the next day, the [jobs' log](../runbooks/README.md#when-something-fails) says why. |
 | "the backup store is missing" | Look for the old store, such as a disk that isn't mounted. Don't make a new one in its place. See [the backup store](../runbooks/backup-store.md). |
+| "the last terrain backup failed" | Put right what the words after the colon say. If the view is as you want it, [start the terrain backup by hand](../runbooks/setup-server.md#start-the-terrain-backup-by-hand), or wait for its next month. |
+| "the last terrain backup saved the terrain, but …" | The terrain is saved, but the store wasn't cleaned up or checked. The [jobs' log](../runbooks/README.md#when-something-fails) says why. If the view is as you want it, [start it by hand](../runbooks/setup-server.md#start-the-terrain-backup-by-hand), or wait for its next month. |
+| "the terrain store is damaged", at the end of either of these | Don't start the terrain backup. Follow [the terrain's store is damaged](../runbooks/backup-store.md#the-terrains-store-is-damaged) first. |
+| "the terrain store is missing", "isn't the expected one" or "can't be read" | Look for the right store, such as on a disk that isn't mounted. Don't make a new one in its place. See [the terrain's store](../runbooks/backup-store.md#the-terrains-store). |
+| "there is no terrain backup", or "the terrain backup is overdue" | If the view is as you want it, [start the terrain backup by hand](../runbooks/setup-server.md#start-the-terrain-backup-by-hand) and put right what it reports, or wait for its next month. |
+| "the terrain's offsite copy is overdue" | On the Mac that makes the copies, run `mcsctl watch`. It makes a copy if one is due, or says why it can't. |
+| "the offsite copy of the terrain failed: …" | Put right what it says, then run `mcsctl watch` on the Mac that makes the copies. It tries again if a copy is due. |
 
 If a command fails, see [when something fails](../runbooks/README.md#when-something-fails).
 

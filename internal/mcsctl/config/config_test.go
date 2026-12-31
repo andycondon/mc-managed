@@ -10,6 +10,8 @@ import (
 
 const storeID = "4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210"
 
+const terrainID = "9b2e7d05c4a1386fe0d9c8b7a6f5e4d3c2b1a0998877665544332211ffeeddcc"
+
 // good is a config file with every setting that has to be set, and no other.
 const good = `{
   "allowed-licences": "MIT, LGPL-3.0-only",
@@ -53,6 +55,48 @@ func TestConfigReadsEverySettingAndFillsInTheDefaults(t *testing.T) {
 	}
 }
 
+// The terrain's settings are needed only by a server that backs up its terrain,
+// so a config is good with neither, one or both.
+func TestTheTerrainOffsiteStoreIsOptional(t *testing.T) {
+	const needs = "the server backs up its terrain, but "
+	const setStore = "`mcsctl config set terrain-offsite-store <location>`"
+	const setID = "`mcsctl config set terrain-offsite-store-id <ID>`"
+	for name, tt := range map[string]struct {
+		set           map[string]string
+		folder, wants string
+	}{
+		"neither": {nil, "", needs + "terrain-offsite-store isn't set and terrain-offsite-store-id isn't set: run " + setStore + " and " + setID},
+		"only the store": {map[string]string{"terrain-offsite-store": "local:/away/terrain"}, "/away/terrain",
+			needs + "terrain-offsite-store-id isn't set: run " + setID},
+		"only the ID": {map[string]string{"terrain-offsite-store-id": terrainID}, "",
+			needs + "terrain-offsite-store isn't set: run " + setStore},
+		"both": {map[string]string{"terrain-offsite-store": "sftp:sam@away:/terrain", "terrain-offsite-store-id": terrainID}, "", ""},
+	} {
+		v, _, err := decode(t, good).Fill(tt.set)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		c, err := v.Config()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if c.TerrainOffsiteStore != tt.set["terrain-offsite-store"] || c.TerrainOffsiteStoreID != tt.set["terrain-offsite-store-id"] {
+			t.Errorf("%s: got the store %q with ID %q", name, c.TerrainOffsiteStore, c.TerrainOffsiteStoreID)
+		}
+		if got := c.TerrainOffsiteFolder(); got != tt.folder {
+			t.Errorf("%s: got the folder %q, want %q", name, got, tt.folder)
+		}
+		got := ""
+		if err := c.CheckTerrainOffsite(); err != nil {
+			got = err.Error()
+		}
+		if got != tt.wants {
+			t.Errorf("%s: got %q, want %q", name, got, tt.wants)
+		}
+	}
+}
+
 func TestConfigNamesEachSettingThatIsMissing(t *testing.T) {
 	want := "ssh-name isn't set\nstack isn't set\nexchange-folder isn't set\napi-port isn't set\n" +
 		"infra-clone isn't set\ncompose-file isn't set\n" +
@@ -77,6 +121,9 @@ func TestSetTakesAGoodValue(t *testing.T) {
 		{"offsite-store", "local:/Volumes/Away Disk/store"},
 		{"offsite-store", "rest:https://away.example/store"},
 		{"offsite-store", "rclone:away:store"},
+		{"terrain-offsite-store", "local:/Volumes/Away Disk/terrain"},
+		{"terrain-offsite-store", "sftp:sam@away:/terrain"},
+		{"terrain-offsite-store-id", terrainID},
 		{"copy-interval", "1h"},
 		{"copy-interval", "36h"},
 		{"copy-interval", "30d"},
@@ -116,6 +163,8 @@ func TestABadValueIsRefusedByItsSettingsName(t *testing.T) {
 		{"offsite-store", "local:backups", "neither a folder's full path nor a restic location"},
 		{"offsite-store", "stfp:sam@away:/backups", "neither a folder's full path nor a restic location"},
 		{"offsite-store-id", "4f1c0a9b", "isn't a store's ID"},
+		{"terrain-offsite-store", "local:terrain", "neither a folder's full path nor a restic location"},
+		{"terrain-offsite-store-id", "4f1c0a9b", "isn't a store's ID"},
 		{"copy-interval", "often", "isn't a length of time"},
 		{"copy-interval", "1.5d", "isn't a length of time"},
 		{"copy-interval", "-1d", "isn't a length of time"},

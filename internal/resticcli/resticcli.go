@@ -24,6 +24,9 @@ const (
 	ProtectedOn = "protected-on=" // the day it was protected follows, as in 2026-12-22
 )
 
+// Terrain is the tag of a backup that holds the world's terrain files and nothing else.
+const Terrain = "terrain"
+
 // Trim returns the arguments of restic forget that trim a store to these counts and
 // remove no protected backup.
 func Trim(daily, weekly, monthly int) []string {

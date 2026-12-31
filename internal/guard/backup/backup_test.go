@@ -74,6 +74,16 @@ func (s lockedStore) Restore(ctx context.Context, id, folder string) error {
 	return s.Store.Restore(ctx, id, folder)
 }
 
+func (s lockedStore) Remove(ctx context.Context, backups ...wire.Snapshot) error {
+	s.wantLocked("Remove")
+	return s.Store.Remove(ctx, backups...)
+}
+
+func (s lockedStore) Prune(ctx context.Context) error {
+	s.wantLocked("Prune")
+	return s.Store.Prune(ctx)
+}
+
 func (s lockedStore) wantLocked(call string) {
 	if !s.world.Locked {
 		s.t.Errorf("%s was called without the world's lock", call)

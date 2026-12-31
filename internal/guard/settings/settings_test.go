@@ -40,6 +40,9 @@ func TestReadFillsInTheDefaults(t *testing.T) {
 		WarnIfNoBackupFor: 36 * time.Hour,
 		WarnIfNoCopyFor:   72 * time.Hour,
 		Retention:         Retention{Daily: 7, Weekly: 4, KeepReleases: 3, ProtectFor: 30 * 24 * time.Hour},
+
+		WarnIfNoTerrainBackupFor: 35 * 24 * time.Hour,
+		WarnIfNoTerrainCopyFor:   72 * time.Hour,
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
@@ -70,8 +73,11 @@ func TestReadGivesEachJobItsOwnSettings(t *testing.T) {
 		Release:           "1.21.11-20261201-1200",
 		DataVersion:       4671,
 	}
-	want := map[Job]Settings{Backup: shared, Protect: shared, Undo: shared, Status: shared, RecordCopy: shared, Restore: shared}
-	forBackup, forProtect, forUndo, forRecordCopy := shared, shared, shared, shared
+	want := map[Job]Settings{Backup: shared, Protect: shared, Undo: shared, Status: shared, RecordCopy: shared, Restore: shared, BackupTerrain: shared}
+	withTerrain := shared
+	withTerrain.WarnIfNoTerrainBackupFor, withTerrain.WarnIfNoTerrainCopyFor = 35*24*time.Hour, 72*time.Hour
+	want[Status] = withTerrain
+	forBackup, forProtect, forUndo, forRecordCopy := withTerrain, shared, shared, shared
 	forRecordCopy.ConsolePassword = "a password"
 	forBackup.Retention = Retention{Daily: 7, Weekly: 4, KeepReleases: 2, ProtectFor: 10 * 24 * time.Hour}
 	forProtect.NextRelease, forProtect.NextVersion, forProtect.NextDataVersion = "26.10-rc1-20261223-0905", "26.10-rc1", 5012
@@ -81,6 +87,26 @@ func TestReadGivesEachJobItsOwnSettings(t *testing.T) {
 	for job, want := range want {
 		if got, err := Read(job, env); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\ngot  %+v, %v\nwant %+v", job, got, err, want)
+		}
+	}
+}
+
+func TestOnlyTheBackupAndStatusJobsReadTheTerrainsSettings(t *testing.T) {
+	terrainID := strings.Repeat("9e8d", 16)
+	env := with(map[string]string{
+		"MCS_TERRAIN_STORE_ID":              terrainID,
+		"MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR": "40d",
+		"MCS_WARN_IF_NO_TERRAIN_COPY_FOR":   "1h",
+	})
+	for _, job := range []Job{Backup, Protect, Undo, Status, RecordCopy, Restore, BackupTerrain} {
+		want := Settings{}
+		if job == Backup || job == Status {
+			want = Settings{TerrainStoreID: terrainID, WarnIfNoTerrainBackupFor: 40 * 24 * time.Hour, WarnIfNoTerrainCopyFor: time.Hour}
+		}
+		s, err := Read(job, env)
+		got := Settings{TerrainStoreID: s.TerrainStoreID, WarnIfNoTerrainBackupFor: s.WarnIfNoTerrainBackupFor, WarnIfNoTerrainCopyFor: s.WarnIfNoTerrainCopyFor}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got  %+v, %v\nwant %+v", job, got, err, want)
 		}
 	}
 }
@@ -97,6 +123,12 @@ func TestABadValueIsRefusedByItsSettingsName(t *testing.T) {
 		{Backup, "MCS_WARN_IF_NO_BACKUP_FOR", "soon", `is "soon", which isn't a length of time`},
 		{Backup, "MCS_DATA_VERSION", "1.21.11", `is "1.21.11", which isn't a data version`},
 
+		{Backup, "MCS_TERRAIN_STORE_ID", "4f1c0a9b", "isn't a store's ID"},
+		{Status, "MCS_TERRAIN_STORE_ID", "4f1c0a9b", "isn't a store's ID"},
+		{Backup, "MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR", "monthly", "isn't a length of time"},
+		{Status, "MCS_WARN_IF_NO_TERRAIN_BACKUP_FOR", "59m", "use 1h or more"},
+		{Backup, "MCS_WARN_IF_NO_TERRAIN_COPY_FOR", "59m", "use 1h or more"},
+		{Status, "MCS_WARN_IF_NO_TERRAIN_COPY_FOR", "soon", "isn't a length of time"},
 		{Backup, "MCS_STORE_ID", "4f1c0a9b", "isn't a store's ID"},
 		{RecordCopy, "MCS_STORE_ID", "4f1c0a9b", "isn't a store's ID"},
 		{Backup, "MCS_SKIP_PATHS", "/data/logs", "isn't a path inside"},
@@ -184,8 +216,8 @@ func TestTheWorldsFolderCannotBeSkippedWhateverItIsCalled(t *testing.T) {
 
 func TestASettingAJobCannotDoWithoutIsMissing(t *testing.T) {
 	for setting, jobs := range map[string][]Job{
-		"MCS_STORE_ID":              {Backup, Protect, Undo, Status, Restore},
-		"MCS_MIN_FREE_DISK":         {Backup, Protect, Undo, Restore},
+		"MCS_STORE_ID":              {Backup, Protect, Undo, Status, Restore, BackupTerrain},
+		"MCS_MIN_FREE_DISK":         {Backup, Protect, Undo, Restore, BackupTerrain},
 		"MCS_WARN_IF_NO_BACKUP_FOR": {Backup, Status},
 		"MCS_WARN_IF_NO_COPY_FOR":   {Backup, Status, RecordCopy},
 		"MCS_KEEP_DAILY":            {Backup},
@@ -193,7 +225,7 @@ func TestASettingAJobCannotDoWithoutIsMissing(t *testing.T) {
 		"MCS_KEEP_MONTHLY":          {Backup},
 		"RCON_PASSWORD":             {RecordCopy},
 	} {
-		for _, job := range []Job{Backup, Protect, Undo, Status, RecordCopy, Restore} {
+		for _, job := range []Job{Backup, Protect, Undo, Status, RecordCopy, Restore, BackupTerrain} {
 			_, err := Read(job, with(map[string]string{setting: ""}))
 			switch needed := slices.Contains(jobs, job); {
 			case needed && (err == nil || err.Error() != setting+" isn't set"):

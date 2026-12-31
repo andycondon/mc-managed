@@ -254,3 +254,18 @@ func TestStatusOnlyWarnsOfAnUpdateItCannotRead(t *testing.T) {
 	}
 	golden(t, "status-well.txt", stdout)
 }
+
+func TestStatusOnlyWarnsOfAFailedTerrainCopyItCannotRead(t *testing.T) {
+	o := ready(t)
+	if err := os.MkdirAll(filepath.Dir(o.places.TerrainCopy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.places.TerrainCopy, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := o.run("status")
+	if code != 0 || !strings.Contains(stderr, o.places.TerrainCopy) || !strings.Contains(stderr, "can't be read") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	golden(t, "status-well.txt", stdout)
+}

@@ -31,9 +31,9 @@ with [Set up the server](setup-server.md). For a Mac that only plays, see
      > ~/Library/Application\ Support/mcsctl/doco-cd-api-key)
    ```
 
-7. Give it its settings. On a Mac that still works, `mcsctl config` shows them all. If the
-   offsite store is a folder on the old Mac, [move it](#move-an-offsite-store-from-the-old-mac)
-   first.
+7. Give it its settings. On a Mac that still works, `mcsctl config` shows them all. If an
+   offsite store, the world's or the terrain's, is a folder on the old Mac,
+   [move it](#move-an-offsite-store-from-the-old-mac) first.
 
    ```sh
    mcsctl install --ssh-name <ssh-name> --stack <stack> \
@@ -41,6 +41,14 @@ with [Set up the server](setup-server.md). For a Mac that only plays, see
      --infra-clone <infra-clone> --compose-file <host>/minecraft/compose.yaml \
      --allowed-licences <licences> \
      --offsite-store <offsite-store> --offsite-store-id <offsite-store-ID>
+   ```
+
+   Only when the server backs up its terrain, that is, when its compose file has a
+   `backup-terrain` service, add these two flags to that command:
+
+   ```sh
+   --terrain-offsite-store <terrain-offsite-store> \
+     --terrain-offsite-store-id <terrain-offsite-store-ID>
    ```
 
    | Value | Where to find it | In the sample |
@@ -52,6 +60,8 @@ with [Set up the server](setup-server.md). For a Mac that only plays, see
    | `<licences>` | your choice: a release refuses a mod with any other | `MIT,Apache-2.0` |
    | `<offsite-store>` | a folder's full path, or a restic location such as `sftp:` | |
    | `<offsite-store-ID>` | `id` in `restic cat config --insecure-no-password -r <offsite-store>` | |
+   | `<terrain-offsite-store>` | the terrain's own store, not the world's: a folder's full path, or a restic location | |
+   | `<terrain-offsite-store-ID>` | `id` in `restic cat config --insecure-no-password -r <terrain-offsite-store>` | |
 
 8. Run `mcsctl status`, which should show how the server is. If another Mac has made the offsite
    copies until now, [stop its job](#stop-the-offsite-job-on-the-old-mac).
@@ -61,8 +71,8 @@ step 2.
 
 ## Stop the offsite job on the old Mac
 
-`mcsctl install` also starts an hourly job that makes the offsite copy and updates `mcsctl`. Only
-one Mac should make the copy, since each trims the store by the keep counts in its own clone,
+`mcsctl install` also starts an hourly job that makes the offsite copies and updates `mcsctl`. Only
+one Mac should make them, since each trims the world's store by the keep counts in its own clone,
 which may be old. Stop the job on the old one:
 
 ```sh
@@ -73,13 +83,16 @@ rm ~/Library/LaunchAgents/mcsctl.watch.plist
 From then on, update `mcsctl` there with `mcsctl update`.
 
 **Erase that Mac before you give it away**: it holds your age key, the key to Doco-CD and an ssh
-key that the server accepts. If the offsite store is a folder on it,
-[move the store](#move-an-offsite-store-from-the-old-mac) first.
+key that the server accepts. If an offsite store, the world's or the terrain's, is a folder on
+it, [move each such store](#move-an-offsite-store-from-the-old-mac) first.
 
 ## Move an offsite store from the old Mac
 
 **Don't make a new store, and don't wipe the old Mac before this is done.** The old store may
 have backups that the server no longer has.
+
+This holds for the terrain's offsite store too, when it is a folder: if both stores are folders
+on the old Mac, move both.
 
 1. [Stop the job](#stop-the-offsite-job-on-the-old-mac) on the old Mac, so that nothing changes
    the store while you copy it.
@@ -90,6 +103,8 @@ have backups that the server no longer has.
    ```sh
    restic -r <offsite-store> --insecure-no-password check --read-data
    ```
+
+   For the terrain's store, give `<terrain-offsite-store>` in place of `<offsite-store>`.
 
 4. Go on with step 7 above, and give the folder's place on this Mac. After that, `mcsctl watch`
    should say that a copy is made or that none is due.

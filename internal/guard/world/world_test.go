@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +61,29 @@ func TestLastStopReadsTheGamesOwnLines(t *testing.T) {
 				t.Errorf("got %q, %v, want %q", got, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestTerrainFilesAreTheDistantHorizonsFilesAtAnyDepth(t *testing.T) {
+	w := world.World{Data: t.TempDir(), Name: "world"}
+	if got, err := w.TerrainFiles(); err != nil || len(got) != 0 {
+		t.Errorf("with no world: got %q, %v, want none", got, err)
+	}
+	want := []string{
+		"DistantHorizons.sqlite",
+		filepath.Join("data", "DistantHorizons.sqlite-shm"),
+		filepath.Join("data", "DistantHorizons.sqlite-wal"),
+		filepath.Join("dimensions", "minecraft", "the_end", "data", "DistantHorizons.sqlite"),
+	}
+	for _, file := range want {
+		worldtest.Write(t, "terrain", w.Folder(), file)
+	}
+	for _, other := range []string{"level.dat", "session.lock", filepath.Join("data", "old-DistantHorizons.sqlite"), filepath.Join("DistantHorizons.sqlite.d", "notes")} {
+		worldtest.Write(t, "other", w.Folder(), other)
+	}
+	worldtest.Write(t, "beside", w.Data, "DistantHorizons.sqlite")
+	if got, err := w.TerrainFiles(); err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q, %v, want %q", got, err, want)
 	}
 }
 
