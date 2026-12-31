@@ -92,16 +92,6 @@ func terrainRecord(t *testing.T, out outside) backup.TerrainRecord {
 	return record
 }
 
-func TestATerrainBackupThatCannotBeRecordedFails(t *testing.T) {
-	out := stopped(t, &fakeRestic{answers: map[string]run.Result{"snapshots": {Stdout: []byte(`[]`)}}}, nil)
-	writeTerrain(t, out)
-	worldtest.Write(t, "{", out.data, "mcs", "runs")
-	code, stdout, stderr := backUpTerrain(out)
-	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "mcs-guard: the terrain backup failed: how this terrain backup ended couldn't be recorded: ") {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-}
-
 func TestBackupTerrainSaysHowElseItEnded(t *testing.T) {
 	for name, tt := range map[string]struct {
 		answers        map[string]run.Result

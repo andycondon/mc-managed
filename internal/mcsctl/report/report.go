@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/runbook"
 	"github.com/andycondon/mc-managed/internal/wire"
 )
@@ -33,12 +34,6 @@ type unreachedError struct{ why string }
 func (e unreachedError) Error() string        { return e.why }
 func (e unreachedError) Is(target error) bool { return target == ErrUnreached }
 
-// FailedCopy is a try at an offsite copy that failed.
-type FailedCopy struct {
-	At  time.Time
-	Why string // the whole sentence, which says which copy failed
-}
-
 // Report is what is known about the host.
 type Report struct {
 	Held    bool         // the infra repo holds the game, for a release or an undo
@@ -49,7 +44,7 @@ type Report struct {
 	Err     error        // why the host gave no new Guard, or nil when it did or a job is running
 	// TerrainCopy is this Mac's last try at the terrain's offsite copy, when that
 	// failed, or nil.
-	TerrainCopy *FailedCopy
+	TerrainCopy *offsite.FailedCopy
 }
 
 // Fetch asks the host for a report. last is the newest Status kept from before,

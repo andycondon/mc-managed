@@ -363,3 +363,63 @@ func TestHost(t *testing.T, in func(t *testing.T, is Host) offsite.Host) {
 		})
 	}
 }
+
+// FailedCopies is a fake offsite.FailedCopies.
+type FailedCopies struct {
+	Kept *offsite.FailedCopy
+	// What each call fails with, or nil.
+	LastErr, KeepErr, ForgetErr error
+}
+
+// Last is offsite.FailedCopies'.
+func (f *FailedCopies) Last() (*offsite.FailedCopy, error) {
+	if f.LastErr != nil {
+		return nil, f.LastErr
+	}
+	return f.Kept, nil
+}
+
+// Keep is offsite.FailedCopies'.
+func (f *FailedCopies) Keep(failed offsite.FailedCopy) error {
+	if f.KeepErr == nil {
+		f.Kept = &failed
+	}
+	return f.KeepErr
+}
+
+// Forget is offsite.FailedCopies'.
+func (f *FailedCopies) Forget() error {
+	if f.ForgetErr == nil {
+		f.Kept = nil
+	}
+	return f.ForgetErr
+}
+
+// TestFailedCopies checks that an offsite.FailedCopies keeps its contract. in returns one
+// that has none.
+func TestFailedCopies(t *testing.T, in func(t *testing.T) offsite.FailedCopies) {
+	t.Helper()
+	copies := in(t)
+	has := func(when string, want *offsite.FailedCopy) {
+		t.Helper()
+		if got, err := copies.Last(); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, %v, want %+v", when, got, err, want)
+		}
+	}
+	forget := func() {
+		t.Helper()
+		if err := copies.Forget(); err != nil {
+			t.Error(err)
+		}
+	}
+	has("at first", nil)
+	forget()
+	for _, failed := range []offsite.FailedCopy{{At: Night(21), Why: "no room"}, {At: Night(22), Why: "it is off"}} {
+		if err := copies.Keep(failed); err != nil {
+			t.Fatal(err)
+		}
+		has("kept", &failed)
+	}
+	forget()
+	has("forgotten", nil)
+}

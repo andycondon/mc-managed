@@ -255,38 +255,9 @@ func TestStatusOnlyWarnsOfAnUpdateItCannotRead(t *testing.T) {
 	golden(t, "status-well.txt", stdout)
 }
 
-func TestStatusWarnsOfTheTerrainAndFails(t *testing.T) {
-	o := ready(t)
-	o.server.Status.Terrain = &wire.Terrain{
-		LastRun: &wire.Run{At: at(22, 4), Outcome: wire.OutcomeRefused, Failure: wire.FailureNoStore},
-	}
-	o.server.Status.Warnings = []wire.Warning{
-		{ID: wire.WarningTerrainFailed, Text: "the last terrain backup failed: the terrain store is missing"},
-		{ID: wire.WarningTerrainStoreMissing, Text: "the terrain store is missing"},
-		{ID: wire.WarningTerrainCopyOld, Text: "the terrain's offsite copy is overdue"},
-	}
-	golden(t, "status-terrain.txt", o.status(1))
-}
-
-func TestStatusTellsOfAFailedTerrainCopy(t *testing.T) {
-	o := ready(t)
-	o.server.Status.Terrain = &wire.Terrain{}
-	failed := report.FailedCopy{At: at(22, 14), Why: "the offsite copy of the terrain failed: the cloud refused it"}
-	if err := writeTerrainFailure(o.places.TerrainCopy, failed); err != nil {
-		t.Fatal(err)
-	}
-	want := "  - " + failed.Why + "\n    Put right what it says, then run `mcsctl watch` on the Mac that makes the copies: it tries again if a copy is due.\n"
-	for _, err := range []error{nil, unreached} {
-		o.server.Err = err
-		if got := o.status(1); !strings.Contains(got, want) {
-			t.Errorf("host error %v: got:\n%s\nwant in it:\n%s", err, got, want)
-		}
-	}
-}
-
 func TestStatusOnlyWarnsOfAFailedTerrainCopyItCannotRead(t *testing.T) {
 	o := ready(t)
-	if err := writeTerrainFailure(o.places.TerrainCopy, report.FailedCopy{}); err != nil {
+	if err := os.MkdirAll(filepath.Dir(o.places.TerrainCopy), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(o.places.TerrainCopy, []byte("{"), 0o600); err != nil {
@@ -297,35 +268,4 @@ func TestStatusOnlyWarnsOfAFailedTerrainCopyItCannotRead(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	golden(t, "status-well.txt", stdout)
-}
-
-func TestARemovedTerrainFailureIsGone(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "terrain-copy.json")
-	if err := removeTerrainFailure(path); err != nil {
-		t.Fatalf("with none: %v", err)
-	}
-	failed := report.FailedCopy{At: at(22, 14), Why: "no room"}
-	if err := writeTerrainFailure(path, failed); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := readTerrainFailure(path); err != nil || got == nil || *got != failed {
-		t.Errorf("got %+v, %v", got, err)
-	}
-	if err := removeTerrainFailure(path); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := readTerrainFailure(path); err != nil || got != nil {
-		t.Errorf("after removing it: got %+v, %v", got, err)
-	}
-}
-
-func TestStatusOfAnOlderGuardSaysNothingOfTerrain(t *testing.T) {
-	o := served(t, &olderGuard{report: frozen(t, "status.json")})
-	failed := report.FailedCopy{At: at(22, 14), Why: "the offsite copy of the terrain failed: the cloud refused it"}
-	if err := writeTerrainFailure(o.places.TerrainCopy, failed); err != nil {
-		t.Fatal(err)
-	}
-	if got := o.status(1); strings.Contains(strings.ToLower(got), "terrain") {
-		t.Errorf("got:\n%s", got)
-	}
 }

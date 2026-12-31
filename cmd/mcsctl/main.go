@@ -67,9 +67,7 @@ type infraRepo interface {
 	Unfinished(ctx context.Context) (hold.Unfinished, error)
 	// HostStore returns what the host's backup job is told of its store.
 	HostStore(ctx context.Context) (offsite.HostStore, error)
-	// TerrainStore returns what the job that backs up the terrain is told of its
-	// store, when the infra repo has one.
-	TerrainStore(ctx context.Context) (offsite.TerrainStore, bool, error)
+	offsite.TerrainJob
 }
 
 // outside is everything mcsctl reaches beyond its own code. Tests put stand-ins

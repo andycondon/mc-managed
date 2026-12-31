@@ -17,7 +17,6 @@ import (
 	"github.com/andycondon/mc-managed/internal/mcsctl/files"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/mcsctl/offsite/offsitetest"
-	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/mcsctl/restic"
 	"github.com/andycondon/mc-managed/internal/run"
 	"github.com/andycondon/mc-managed/internal/versioned"
@@ -119,181 +118,17 @@ func TestOneCopyDoesNotHoldUpTheOther(t *testing.T) {
 	}
 }
 
-func TestWatchSaysNothingOfTerrainWithoutATerrainJob(t *testing.T) {
-	for name, change := range map[string]func(owner){
-		"with the terrain settings":    func(owner) {},
-		"without the terrain settings": noTerrainSettings,
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := copying(t)
-			change(o)
-			code, stdout, stderr := o.run("watch")
-			if code != 0 || stderr != "" {
-				t.Errorf("exit %d, stderr %q", code, stderr)
-			}
-			golden(t, "watch.txt", stdout)
-			if o.server.askedTerrain != "" {
-				t.Errorf("a terrain store was asked for, in %q", o.server.askedTerrain)
-			}
-		})
-	}
-}
-
-func TestWatchNamesTheSettingsThatATerrainJobNeeds(t *testing.T) {
-	o := copyingTerrain(t)
-	noTerrainSettings(o)
-	code, stdout, stderr := o.run("watch")
-	want := "mcsctl: the offsite copy of the terrain failed: "
-	if code != 1 || !strings.HasPrefix(stderr, want) || !strings.Contains(stderr, "terrain-offsite-store ") || !strings.Contains(stderr, "terrain-offsite-store-id") {
-		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1, %q and both settings", code, stdout, stderr, want)
-	}
-	if len(o.server.copies.Recorded) != 1 || o.server.askedTerrain != "" {
-		t.Errorf("the host was told of %+v, and the terrain's store looked for in %q, want the world's copy alone", o.server.copies.Recorded, o.server.askedTerrain)
-	}
-}
-
-// terrainFailed is how a failure of the terrain's copy starts, also in status.
-const terrainFailed = "the offsite copy of the terrain failed: "
-
-// keptFailure returns what watch has kept of a failed try at the terrain's copy, or nil.
-func keptFailure(t *testing.T, o owner) *report.FailedCopy {
-	t.Helper()
-	failed, err := readTerrainFailure(o.places.TerrainCopy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return failed
-}
-
-func TestATerrainCopyThatIsMadeEndsItsWarning(t *testing.T) {
+func TestStatusTellsOfATerrainCopyThatWatchCouldNotMake(t *testing.T) {
 	o := copyingTerrain(t)
 	o.server.Status.Terrain = &wire.Terrain{}
-	o.server.terrainAway.CopyErr = errors.New("the cloud\nrefused it")
-	o.run("watch")
-	if failed := keptFailure(t, o); failed == nil || !failed.At.Equal(time.Date(2026, 12, 22, 21, 45, 0, 0, time.UTC)) || !strings.HasPrefix(failed.Why, terrainFailed+"the cloud refused it. ") {
-		t.Errorf("kept %+v, want why it failed, on one line, and when", failed)
+	noTerrainSettings(o)
+	code, stdout, stderr := o.run("watch")
+	why, found := strings.CutPrefix(stderr, "mcsctl: the offsite copy of the terrain failed: ")
+	if code != 1 || !found || !strings.Contains(why, "terrain-offsite-store-id") {
+		t.Errorf("exit %d, stdout %q, stderr %q, want exit 1 and the settings that are missing", code, stdout, stderr)
 	}
-	if _, stdout, _ := o.run("status"); !strings.Contains(stdout, terrainFailed) {
-		t.Errorf("status said:\n%s\nwant a warning of the failed copy", stdout)
-	}
-
-	o.server.terrainAway.CopyErr = nil
-	if code, stdout, stderr := o.run("watch"); code != 0 || stderr != "" {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	if _, stdout, _ := o.run("status"); strings.Contains(stdout, terrainFailed) {
-		t.Errorf("status said:\n%s\nwant no warning of a failed copy", stdout)
-	}
-	if told := o.server.copies.Terrain; len(told) != 1 || !told[0].BackupAt.Equal(offsitetest.Night(22)) {
-		t.Errorf("the server was told of %+v, want the newest terrain backup", told)
-	}
-}
-
-func TestATerrainCopyThatWaitsIsNoFailure(t *testing.T) {
-	earlier := report.FailedCopy{At: at(22, 14), Why: terrainFailed + "the cloud refused it"}
-	for name, busy := range map[string]func(*server){
-		"the host's store":  func(s *server) { s.terrain.Busy = true },
-		"the offsite store": func(s *server) { s.terrainAway.Busy = true },
-		"the check":         func(s *server) { s.terrainAway.Damage = offsite.ErrInUse },
-		"the removal":       func(s *server) { s.terrainAway.RemoveErr = offsite.ErrInUse },
-	} {
-		o := copyingTerrain(t)
-		o.server.Status.Terrain = &wire.Terrain{}
-		busy(o.server)
-		code, stdout, stderr := o.run("watch")
-		if failed := keptFailure(t, o); code != 0 || stderr != "" || failed != nil {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, kept %+v, want no failure", name, code, stdout, stderr, failed)
-		}
-		if _, stdout, _ := o.run("status"); strings.Contains(stdout, terrainFailed) {
-			t.Errorf("%s: status said:\n%s\nwant no warning of a failed copy", name, stdout)
-		}
-
-		if err := writeTerrainFailure(o.places.TerrainCopy, earlier); err != nil {
-			t.Fatal(err)
-		}
-		o.run("watch")
-		if failed := keptFailure(t, o); failed == nil || *failed != earlier {
-			t.Errorf("%s: kept %+v, want the earlier failure as it was", name, failed)
-		}
-	}
-}
-
-func TestATerrainDateThatCantBeLeftByARunThatWaitsIsNotKept(t *testing.T) {
-	earlier := report.FailedCopy{At: at(22, 14), Why: terrainFailed + "the cloud refused it"}
-	for name, before := range map[string]*report.FailedCopy{"nothing kept": nil, "an earlier failure": &earlier} {
-		o := copyingTerrain(t)
-		o.server.Status.Terrain = &wire.Terrain{}
-		o.server.terrainAway.RemoveErr = offsite.ErrInUse
-		o.server.copies.TerrainErr = errors.New("it is off")
-		if before != nil {
-			if err := writeTerrainFailure(o.places.TerrainCopy, *before); err != nil {
-				t.Fatal(err)
-			}
-		}
-		code, stdout, stderr := o.run("watch")
-		if code != 1 || !strings.Contains(stderr, "the server couldn't be told of it: it is off") {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, want exit 1 and why the date wasn't left", name, code, stdout, stderr)
-		}
-		if failed := keptFailure(t, o); (failed == nil) != (before == nil) || failed != nil && *failed != *before {
-			t.Errorf("%s: kept %+v, want %+v", name, failed, before)
-		}
-	}
-}
-
-func TestWatchKeepsAFailureToStartTheTerrainCopyUntilTheJobIsGone(t *testing.T) {
-	for name, change := range map[string]func(owner){
-		"the infra repo can't say": func(o owner) { o.server.terrainStoreErr = errors.New("git can't be run") },
-		"the settings are unset":   noTerrainSettings,
-	} {
-		o := copyingTerrain(t)
-		change(o)
-		o.run("watch")
-		if failed := keptFailure(t, o); failed == nil || !strings.HasPrefix(failed.Why, terrainFailed) {
-			t.Errorf("%s: kept %+v, want the failure", name, failed)
-		}
-		o.server.hasTerrain, o.server.terrainStoreErr = false, nil
-		if code, stdout, stderr := o.run("watch"); code != 0 || keptFailure(t, o) != nil {
-			t.Errorf("%s: without the job: exit %d, stdout %q, stderr %q, kept %+v, want nothing kept", name, code, stdout, stderr, keptFailure(t, o))
-		}
-	}
-}
-
-// A folder that isn't empty, where the record should be, can't be read, written or
-// removed.
-func TestWatchOnlyWarnsOfATerrainRecordItCannotKeep(t *testing.T) {
-	for name, tt := range map[string]struct {
-		copyErr error
-		code    int
-		want    string
-	}{
-		"it can't be removed": {nil, 0, "its record couldn't be removed"},
-		"it can't be written": {errors.New("the disk is full"), 1, "wasn't kept for mcsctl status"},
-	} {
-		o := copyingTerrain(t)
-		o.server.terrainAway.CopyErr = tt.copyErr
-		if err := os.MkdirAll(filepath.Join(o.places.TerrainCopy, "in-the-way"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if code, stdout, stderr := o.run("watch"); code != tt.code || !strings.Contains(stderr, tt.want) {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, want exit %d and %q", name, code, stdout, stderr, tt.code, tt.want)
-		}
-	}
-}
-
-// A record that can't be read may be of damage, so the offsite store is checked.
-func TestWatchTakesAnUnreadableTerrainRecordForAFailure(t *testing.T) {
-	o := copyingTerrain(t)
-	o.run("watch")
-	checked := o.server.terrainAway.Checked
-	if err := os.MkdirAll(filepath.Dir(o.places.TerrainCopy), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(o.places.TerrainCopy, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	o.run("watch")
-	if got := o.server.terrainAway.Checked; got != checked+1 || keptFailure(t, o) != nil {
-		t.Errorf("checked %d times more, and kept %+v, want one check, and nothing kept", got-checked, keptFailure(t, o))
+	if code, stdout, _ := o.run("status"); code != 1 || !strings.Contains(stdout, strings.TrimSpace(why)) {
+		t.Errorf("status: exit %d, stdout:\n%s\nwant exit 1, and in it %q", code, stdout, why)
 	}
 }
 

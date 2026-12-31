@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/mcsctl/job"
+	"github.com/andycondon/mc-managed/internal/mcsctl/offsite"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report"
 	"github.com/andycondon/mc-managed/internal/mcsctl/report/reporttest"
 	"github.com/andycondon/mc-managed/internal/runbook"
@@ -355,7 +356,7 @@ func TestWhenAFailedTerrainCopyIsWarnedOf(t *testing.T) {
 		"another Mac has made it since":       {copied(at.Add(time.Hour)), false},
 		"no terrain backups, or an older one": {&wire.Status{Game: wire.GameUp}, false},
 	} {
-		r := report.Report{Guard: tt.guard, TerrainCopy: &report.FailedCopy{At: at, Why: why}, Err: errors.New("lost")}
+		r := report.Report{Guard: tt.guard, TerrainCopy: &offsite.FailedCopy{At: at, Why: why}, Err: errors.New("lost")}
 		var want []report.Attention
 		if tt.want {
 			want = []report.Attention{{
