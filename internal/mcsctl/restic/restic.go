@@ -1,7 +1,7 @@
-// Package restic reads the host's backup store and keeps the offsite one, with the
+// Package restic reads a backup store on the host and keeps an offsite one, with the
 // restic on this machine. Its stores are an offsite.Store and an offsite.Offsite.
 //
-// Neither store has a password, and nothing here makes one. The slow tests prove it on
+// No store has a password, and nothing here makes one. The slow tests prove it on
 // real restic. The fast ones answer for restic only where a test can't easily bring the
 // real one to it.
 package restic
@@ -27,8 +27,8 @@ const (
 	callLimit = time.Hour
 )
 
-// lockWait is how long the steps after a copy wait for the offsite store's lock. The
-// copy itself doesn't wait: the next run makes it.
+// lockWait is how long every step but the copy itself waits for the offsite store's
+// lock. The copy doesn't wait: the next run makes it.
 const lockWait = "5m"
 
 // sshOptions keep restic from waiting for a password that nobody types, or for a host
@@ -102,6 +102,7 @@ func (s Store) Backups(ctx context.Context) ([]offsite.Backup, error) {
 			}
 		}
 		b.Protection = protection(one.Tags)
+		b.Terrain = slices.Contains(one.Tags, resticcli.Terrain)
 		all = append(all, b)
 	}
 	return all, nil
@@ -223,6 +224,23 @@ func (s Offsite) KeptByCounts(ctx context.Context, keep offsite.Retention) ([]st
 // Check is offsite.Offsite's.
 func (s Offsite) Check(ctx context.Context) error {
 	_, err := s.restic(ctx, "check", "--retry-lock="+lockWait)
+	return err
+}
+
+// Remove is offsite.Offsite's. Left to itself, restic keeps some of the data that no
+// backup uses.
+func (s Offsite) Remove(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	args := []string{"forget", "--quiet", "--retry-lock=" + lockWait, "--prune", "--max-unused=0"}
+	_, err := s.restic(ctx, append(args, ids...)...)
+	return err
+}
+
+// Prune is offsite.Offsite's. It leaves no unused data, as Remove does.
+func (s Offsite) Prune(ctx context.Context) error {
+	_, err := s.restic(ctx, "prune", "--quiet", "--retry-lock="+lockWait, "--max-unused=0")
 	return err
 }
 

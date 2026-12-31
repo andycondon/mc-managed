@@ -39,7 +39,14 @@ func backupCommand(out outside) *cli.Command {
 					Pack:   join.In(world.World{Data: out.data, Name: s.World}.Folder()),
 					Copies: exchange.In(out.exchange),
 					At:     out.now(),
-					Limits: status.Limits{Backup: s.WarnIfNoBackupFor, Copy: s.WarnIfNoCopyFor},
+					Limits: status.Limits{
+						Backup: s.WarnIfNoBackupFor, Copy: s.WarnIfNoCopyFor,
+						Terrain: s.WarnIfNoTerrainBackupFor, TerrainCopy: s.WarnIfNoTerrainCopyFor,
+					},
+				}
+				if s.TerrainStoreID != "" {
+					message.Terrain = status.TerrainOnRecord(runs.In(out.data), exchange.In(out.exchange),
+						func(line string) { env.Warnf("%s", line) })
 				}
 				store := restic.Store{Runner: out.runner, Folder: out.store}
 				err = errors.Join(err, message.AfterBackup(ctx, run, last, store, s.StoreID))

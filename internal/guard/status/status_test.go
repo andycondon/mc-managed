@@ -12,7 +12,10 @@ import (
 
 var (
 	noon   = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
-	limits = Limits{Backup: 36 * time.Hour, Copy: 72 * time.Hour}
+	limits = Limits{
+		Backup: 36 * time.Hour, Copy: 72 * time.Hour,
+		Terrain: 35 * 24 * time.Hour, TerrainCopy: 72 * time.Hour,
+	}
 )
 
 // well is what is read when nothing needs attention.

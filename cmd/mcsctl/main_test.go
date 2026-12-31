@@ -76,6 +76,14 @@ type server struct {
 	askedFolder  string            // the folder on the host that its store was looked for in
 	copies       offsitetest.Host  // what it is told of the offsite copies
 
+	// The infra repo has a job for the terrain when hasTerrain is true.
+	hasTerrain      bool
+	terrainStore    offsite.TerrainStore // what the infra repo says of the host's terrain store
+	terrainStoreErr error                // why it can't say, or nil
+	terrain         offsitetest.Store    // the host's terrain store
+	terrainAway     offsitetest.Store    // the offsite one
+	askedTerrain    string               // the folder on the host that the terrain store was looked for in
+
 	watchLogs []string // the log of each hourly watch that was set up, on the owner's machine
 	watchErr  error    // why it can't be set up, or nil
 
@@ -128,9 +136,18 @@ func (r infraOf) HostStore(context.Context) (offsite.HostStore, error) {
 	return r.hostStore, r.hostStoreErr
 }
 
+func (r infraOf) TerrainStore(context.Context) (offsite.TerrainStore, bool, error) {
+	return r.terrainStore, r.hasTerrain, r.terrainStoreErr
+}
+
 // RecordCopy is offsite.Host's.
 func (s *server) RecordCopy(ctx context.Context, copied wire.Copied) error {
 	return s.copies.RecordCopy(ctx, copied)
+}
+
+// RecordTerrainCopy is offsite.TerrainHost's.
+func (s *server) RecordTerrainCopy(ctx context.Context, copied wire.Copied) error {
+	return s.copies.RecordTerrainCopy(ctx, copied)
 }
 
 // RunJob is job.Host's. What the host answers after the job is a minute newer than
@@ -191,6 +208,10 @@ func (o owner) run(args ...string) (code int, stdout, stderr string) {
 		stores: func(_ config.Config, hostFolder string) offsite.Stores {
 			o.server.askedFolder = hostFolder
 			return offsite.Stores{Host: &o.server.backups, Offsite: &o.server.away}
+		},
+		terrainStores: func(_ config.Config, hostFolder string) offsite.Stores {
+			o.server.askedTerrain = hostFolder
+			return offsite.Stores{Host: &o.server.terrain, Offsite: &o.server.terrainAway}
 		},
 		catalog: releasetest.Known(),
 		stdin: &typed{strings.NewReader(o.server.answer), sync.OnceFunc(func() {

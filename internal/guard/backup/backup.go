@@ -3,7 +3,8 @@
 // mcs-guard undoes, putting a protected backup in the world's place, and how a backup
 // is restored beside the world, to be brought back by hand. It records how each run
 // of the backup, protect and undo jobs ended, and fails a job whose run can't be
-// recorded.
+// recorded. It also backs up the world's terrain, in a store of its own that keeps
+// only the newest backup, and records how those runs ended.
 package backup
 
 import (
@@ -39,10 +40,14 @@ type World interface {
 	// Version returns the Minecraft version that saved the world, or an ErrNoWorld when
 	// there is none.
 	Version() (wire.GameVersion, error)
+	// TerrainFiles returns the files that hold the world's Distant Horizons terrain, at
+	// any depth, as paths inside the world's folder, in a steady order. A world with
+	// none has an empty list.
+	TerrainFiles() ([]string, error)
 }
 
-// Store is the backup store. It is never made here: one that isn't there is an
-// ErrNoStore.
+// Store is a backup store: that of the world, or that of its terrain. It is never made
+// here: one that isn't there is an ErrNoStore.
 //
 // Any of its calls may come upon damage, and returns an ErrDamaged when it can tell.
 type Store interface {
@@ -71,28 +76,47 @@ type Store interface {
 	Restore(ctx context.Context, id, folder string) error
 	// Trim removes the backups that keep's counts don't keep, and no protected one.
 	Trim(ctx context.Context, keep settings.Retention) error
+	// OnlyTerrain reports whether every backup in the store is marked as terrain,
+	// which is so of an empty store. It takes no lock and writes nothing.
+	OnlyTerrain(ctx context.Context) (bool, error)
+	// Remove takes these backups out of the store, protected or not. With none it does
+	// nothing. Their data keeps its room until a Prune.
+	Remove(ctx context.Context, backups ...wire.Snapshot) error
+	// Prune frees the room of the data that no backup uses, such as that of a removed
+	// backup or of a run that was killed, though a file that such a run hadn't finished
+	// writing can stay, about one pack in size. It can be a job's first call that takes
+	// the store's lock.
+	Prune(ctx context.Context) error
 	// Check looks for damage, and returns an ErrDamaged when it finds any. It doesn't
 	// read the data of the backups, so it can miss damage there.
 	Check(ctx context.Context) error
 }
 
 // Backup is a backup to make.
+//
+// With Terrain it holds only those files, each at its place in the world, and is marked
+// as terrain. What Skip names is left out of it too.
 type Backup struct {
 	Folder  string           // the world's folder
 	Skip    []string         // the paths to leave out, each from the root of the disk
 	Version wire.GameVersion // the Minecraft that saved the world
 	Release string           // the release it was last played on, or "" before the first one
+	Terrain []string         // the terrain files to back up, as paths inside Folder
 }
 
 // Saved is the backup that now holds the world.
 type Saved struct {
 	ID  string
 	New bool // false when an earlier backup already held all of it
+	// MadeAt is when the backup was made, as the store lists it, or zero when that
+	// isn't known. Only the terrain job fills it in.
+	MadeAt time.Time
 }
 
-// Problem is why a job refused. It has changed nothing.
+// Problem is why a job refused. It has changed no backup and nothing in the world,
+// though a terrain job may have freed unused room in its store first.
 type Problem struct {
-	Failure wire.Failure // empty for a refusal that only a restore has, as it keeps no record
+	Failure wire.Failure // empty when no name fits: a restore's own refusals
 	Err     error
 }
 
@@ -124,6 +148,14 @@ func Ended(at time.Time, saved Saved, err error) wire.Run {
 	return run
 }
 
+// What a wrong-store message calls the setting that holds the ID the store must have.
+const (
+	WorldStoreSetting = "MCS_STORE_ID"
+	// The terrain job's MCS_STORE_ID only repeats the terrain's setting, so changing it
+	// there would leave the setting with the old ID.
+	TerrainStoreSetting = "MCS_TERRAIN_STORE_ID, which the terrain job's MCS_STORE_ID repeats,"
+)
+
 // Maker makes the backups of one world in one store.
 type Maker struct {
 	World       World
@@ -134,11 +166,13 @@ type Maker struct {
 	Skip        []string              // the paths to leave out, each from the root of the disk
 	Release     string                // the release the world was last played on, or ""
 	MinFreeDisk int64                 // the room a backup must leave, in bytes
+	forTerrain  bool                  // set by Terrain: the store is the terrain's own
 }
 
-// CheckStore checks that the store is there and has the ID want. It returns a Problem
-// when it isn't or hasn't, and any other error when that can't be told.
-func CheckStore(ctx context.Context, store Store, want string) error {
+// CheckStore checks that the store is there and has the ID want, which is held by what
+// its message calls setting. It returns a Problem when the store isn't there or has
+// another ID, and any other error when that can't be told.
+func CheckStore(ctx context.Context, store Store, want, setting string) error {
 	id, err := store.ID(ctx)
 	switch {
 	case errors.Is(err, ErrNoStore):
@@ -146,7 +180,7 @@ func CheckStore(ctx context.Context, store Store, want string) error {
 	case err != nil:
 		return err
 	case id != want:
-		return refuse(wire.FailureWrongStore, "the store isn't the expected one: its ID is %s, and MCS_STORE_ID is %s. Put the right store back, and change the setting only if you mean to change stores", id, want)
+		return refuse(wire.FailureWrongStore, "the store isn't the expected one: its ID is %s, and %s is %s. Put the right store back, and change the setting only if you mean to change stores", id, setting, want)
 	}
 	return nil
 }
@@ -168,7 +202,11 @@ func (m Maker) Ready(ctx context.Context) (unlock func(), err error) {
 // open takes the world's lock as lockWorld does and reads how the last stop ended. It
 // holds the lock until unlock is called.
 func (m Maker) open(ctx context.Context) (unlock func(), stop wire.StopKind, err error) {
-	unlock, err = lockWorld(ctx, m.Store, m.StoreID, m.World)
+	setting := WorldStoreSetting
+	if m.forTerrain {
+		setting = TerrainStoreSetting
+	}
+	unlock, err = lockWorld(ctx, m.Store, m.StoreID, setting, m.World)
 	if err != nil {
 		return nil, "", err
 	}
@@ -182,8 +220,8 @@ func (m Maker) open(ctx context.Context) (unlock func(), stop wire.StopKind, err
 
 // lockWorld checks that the store is the expected one and that the game is stopped,
 // and holds the world's lock until unlock is called.
-func lockWorld(ctx context.Context, store Store, storeID string, world World) (unlock func(), err error) {
-	if err := CheckStore(ctx, store, storeID); err != nil {
+func lockWorld(ctx context.Context, store Store, storeID, setting string, world World) (unlock func(), err error) {
+	if err := CheckStore(ctx, store, storeID, setting); err != nil {
 		return nil, err
 	}
 	unlock, err = world.Lock()
@@ -228,7 +266,11 @@ func (m Maker) Make(ctx context.Context) (Saved, error) {
 	if err != nil {
 		return Saved{}, err
 	}
-	b := Backup{Folder: m.Folder, Skip: m.Skip, Version: version, Release: m.Release}
+	return m.save(ctx, Backup{Folder: m.Folder, Skip: m.Skip, Version: version, Release: m.Release})
+}
+
+// save makes the backup b, and refuses when there isn't room for it.
+func (m Maker) save(ctx context.Context, b Backup) (Saved, error) {
 	free, err := m.FreeDisk()
 	if err != nil {
 		return Saved{}, err

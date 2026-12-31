@@ -29,6 +29,9 @@ func fetchReport(ctx context.Context, env *cli.Env, out outside, c config.Config
 	last, lastErr := readLastReport(places.LastReport)
 	r := report.Fetch(ctx, out.host(c, key), last, keeper(env, places.LastReport))
 	r.Held, r.HeldErr = out.infra(c).Held(ctx)
+	if r.TerrainCopy, err = readTerrainFailure(places.TerrainCopy); err != nil {
+		env.Warnf("the failed offsite copy of the terrain, in %s, can't be read, and deleting that file stops this warning: %v", places.TerrainCopy, err)
+	}
 	if !r.New && lastErr != nil {
 		env.Warnf("the last report, in %s, can't be read, and the next new one replaces it: %v", places.LastReport, lastErr)
 	}

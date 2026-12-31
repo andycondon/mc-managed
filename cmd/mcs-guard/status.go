@@ -34,8 +34,17 @@ func statusCommand(out outside) *cli.Command {
 					Runs:        runs.In(out.data),
 					FreeDisk:    disk.Free,
 					Exchange:    exchange.In(out.exchange),
-					Limits:      status.Limits{Backup: s.WarnIfNoBackupFor, Copy: s.WarnIfNoCopyFor},
-					Say:         func(line string) { fmt.Fprintln(env.Stdout, line) },
+					Limits: status.Limits{
+						Backup: s.WarnIfNoBackupFor, Copy: s.WarnIfNoCopyFor,
+						Terrain: s.WarnIfNoTerrainBackupFor, TerrainCopy: s.WarnIfNoTerrainCopyFor,
+					},
+					Say: func(line string) { fmt.Fprintln(env.Stdout, line) },
+				}
+				if s.TerrainStoreID != "" {
+					job.Terrain = &status.TerrainJob{
+						Store:   restic.Store{Runner: out.runner, Folder: out.hostTerrainStore, Terrain: true},
+						StoreID: s.TerrainStoreID,
+					}
 				}
 				if err := job.Run(context.Background()); err != nil {
 					return err

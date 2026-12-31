@@ -136,3 +136,78 @@ func TestTheLimitsOfWhichBackupsTheHostKeeps(t *testing.T) {
 		})
 	}
 }
+
+func TestTheTerrainsStoreIsTheTerrainJobs(t *testing.T) {
+	sample, err := os.ReadFile("testdata/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		next  = "  protect:\n"
+		long  = "- {type: bind, source: /srv/minecraft/terrain-backups, target: /backups, bind: {create_host_path: false}}"
+		own   = "MCS_STORE_ID: 9e8d"
+		mount = "has to mount the store at /backups from a folder on the host, written as its full path"
+		noID  = "doesn't set MCS_STORE_ID"
+		of    = "the backup-terrain service in the game's compose file in the infra repo "
+		job   = `  backup-terrain:
+    <<: *job
+    command: [backup-terrain]
+    environment:
+      <<: *job-settings
+      ` + own + `
+    volumes:
+      - *world
+      ` + long + "\n\n"
+	)
+	if !strings.Contains(string(sample), next) {
+		t.Fatalf("the sample has no %s", next)
+	}
+	with := strings.Replace(string(sample), next, job+next, 1)
+	of1 := func(compose string) *fakeGit { return &fakeGit{result: run.Result{Stdout: []byte(compose)}} }
+	want := offsite.TerrainStore{Folder: "/srv/minecraft/terrain-backups", ID: "9e8d"}
+	for name, tt := range map[string]struct{ before, after, fails string }{
+		"mounted by the long form":  {"", "", ""},
+		"mounted by the short form": {long, "- /srv/minecraft/terrain-backups:/backups:rw", ""},
+		"not mounted":               {long, "- /srv/minecraft/terrain-backups:/elsewhere", of + mount},
+		"mounted by a variable":     {long, "- ${STORE}:/backups", of + mount},
+		"an empty ID":               {own, `MCS_STORE_ID: ""`, of + noID},
+		"an ID with no value":       {own, "MCS_STORE_ID:", of + noID},
+	} {
+		if !strings.Contains(job, tt.before) {
+			t.Fatalf("%s: the terrain job has no %s", name, tt.before)
+		}
+		compose := strings.Replace(with, job, strings.Replace(job, tt.before, tt.after, 1), 1)
+		got, found, err := repo(of1(compose)).TerrainStore(t.Context())
+		if tt.fails == "" && (err != nil || !found || got != want) {
+			t.Errorf("%s: got %+v, %v, %v, want %+v", name, got, found, err, want)
+		}
+		if tt.fails != "" && (err == nil || err.Error() != tt.fails) {
+			t.Errorf("%s: got %+v, %v, %v, want %s", name, got, found, err, tt.fails)
+		}
+	}
+
+	// An ID that is set nowhere: the shared settings have the world's.
+	const shared = "MCS_STORE_ID: 4f1c"
+	if !strings.Contains(with, shared) {
+		t.Fatalf("the sample has no %s", shared)
+	}
+	unset := strings.Replace(strings.Replace(with, own, "", 1), shared, "MCS_OTHER_ID: 4f1c", 1)
+	if got, found, err := repo(of1(unset)).TerrainStore(t.Context()); err == nil || err.Error() != of+noID {
+		t.Errorf("no ID: got %+v, %v, %v, want %s", got, found, err, of+noID)
+	}
+
+	if got, found, err := repo(of1(string(sample))).TerrainStore(t.Context()); err != nil || found || got != (offsite.TerrainStore{}) {
+		t.Errorf("no terrain job: got %+v, %v, %v, want none found", got, found, err)
+	}
+	if got, found, err := repo(of1("services: [")).TerrainStore(t.Context()); err == nil || found {
+		t.Errorf("a file that can't be read: got %+v, %v, %v, want an error", got, found, err)
+	}
+
+	before, err := repo(of1(string(sample))).HostStore(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after, err := repo(of1(with)).HostStore(t.Context()); err != nil || after != before {
+		t.Errorf("with the terrain job the host's store is %+v, %v, want %+v", after, err, before)
+	}
+}

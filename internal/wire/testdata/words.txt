@@ -2,6 +2,7 @@ Failure cut-short
 Failure damaged
 Failure newer
 Failure no-store
+Failure no-terrain
 Failure no-world
 Failure not-asked
 Failure nothing-to-undo
@@ -26,3 +27,7 @@ WarningID backup-failed
 WarningID backup-old
 WarningID copy-old
 WarningID store-missing
+WarningID terrain-copy-old
+WarningID terrain-failed
+WarningID terrain-old
+WarningID terrain-store-missing

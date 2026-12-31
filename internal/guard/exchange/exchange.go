@@ -36,7 +36,18 @@ func (f Folder) Report(s wire.Status) error {
 
 // Copied returns the newest offsite copy, or nil when there has never been one.
 func (f Folder) Copied() (*wire.Copied, error) {
-	path := filepath.Join(f.path, exchangefile.Copied)
+	return f.readCopied(exchangefile.Copied, "the newest offsite copy")
+}
+
+// TerrainCopied returns the newest offsite copy of the terrain, or nil when there has
+// never been one.
+func (f Folder) TerrainCopied() (*wire.Copied, error) {
+	return f.readCopied(exchangefile.TerrainCopied, "the newest offsite copy of the terrain")
+}
+
+// readCopied reads the record that file holds, of the copy that of names.
+func (f Folder) readCopied(file, of string) (*wire.Copied, error) {
+	path := filepath.Join(f.path, file)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -46,7 +57,7 @@ func (f Folder) Copied() (*wire.Copied, error) {
 		err = versioned.Decode(data, wire.CopiedFormat, &copied)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the record of the newest offsite copy, %s, can't be read: %w", path, err)
+		return nil, fmt.Errorf("the record of %s, %s, can't be read: %w", of, path, err)
 	}
 	return &copied, nil
 }

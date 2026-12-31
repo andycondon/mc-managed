@@ -4,10 +4,12 @@ package restic_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,6 +114,7 @@ func TestAResticStoreKeepsTheContract(t *testing.T) {
 			r.run(t, "backup", ".")
 			r.damage(t)
 		}
+		worldtest.Write(t, "far", r.world.Folder, "DistantHorizons.sqlite")
 		return r.Store, r.id, r.world
 	})
 }
@@ -179,6 +182,91 @@ func TestABackupHasItsTagsAndNothingThatIsSkipped(t *testing.T) {
 		if strings.Contains(held, `"path":"`+path+`"`) != want {
 			t.Errorf("the backup holds %s: %t, want %t", path, !want, want)
 		}
+	}
+}
+
+func TestATerrainBackupHoldsOnlyItsFilesAndGivesUpTheirRoom(t *testing.T) {
+	t.Parallel()
+	r := newReal(t)
+	// noise is data that doesn't compress.
+	noise := func() string {
+		data := make([]byte, 1<<20)
+		_, _ = rand.Read(data) // it never fails
+		return string(data)
+	}
+	// One name starts as a flag does.
+	files := []string{"-DistantHorizons.sqlite", "DIM-1/data/DistantHorizons.sqlite"}
+	held := map[string]string{}
+	write := func() {
+		for _, file := range files {
+			held[file] = noise()
+			worldtest.Write(t, held[file], r.world.Folder, filepath.FromSlash(file))
+		}
+	}
+	write()
+	worldtest.Write(t, "beside", r.world.Folder, "DIM-1", "data", "raids.dat")
+	terrain := r.world
+	terrain.Terrain = files
+	first, err := r.Save(t.Context(), terrain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.snapshots(t)
+	want := []string{"version=1.21.11", "data-version=4671", "release=1.21.11-20261201-1200", "terrain"}
+	if len(got) != 1 || got[0].ID != first.ID || !slices.Equal(got[0].Tags, want) {
+		t.Errorf("got %+v, want %s with the tags %q", got, first.ID, want)
+	}
+	folder := filepath.Join(t.TempDir(), "restored")
+	if err := r.Restore(t.Context(), first.ID, folder); err != nil {
+		t.Fatal(err)
+	}
+	restored := map[string]string{}
+	if err := fs.WalkDir(os.DirFS(folder), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(filepath.Join(folder, path))
+		restored[path] = string(data)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(restored, held) {
+		t.Errorf("restored the files %q, want %q as they were", slices.Collect(maps.Keys(restored)), files)
+	}
+
+	write()
+	if _, err := r.Save(t.Context(), terrain); err != nil {
+		t.Fatal(err)
+	}
+	size := func() (total int64) {
+		if err := filepath.WalkDir(r.Folder, func(_ string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			info, err := entry.Info()
+			if err == nil {
+				total += info.Size()
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return total
+	}
+	both := size()
+	all, err := r.Snapshots(t.Context())
+	if err != nil || len(all) != 2 {
+		t.Fatalf("got %+v, %v, want 2 backups", all, err)
+	}
+	if err := r.Remove(t.Context(), all[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if left := size(); left > both*3/5 {
+		t.Errorf("the store takes %d bytes, and took %d with both backups", left, both)
 	}
 }
 

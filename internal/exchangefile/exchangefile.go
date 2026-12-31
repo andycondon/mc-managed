@@ -5,4 +5,6 @@ package exchangefile
 const (
 	Status = "status" // a wire.Status, which mcs-guard writes
 	Copied = "copied" // a wire.Copied, which mcsctl writes
+
+	TerrainCopied = "terrain-copied" // a wire.Copied of the terrain's copy, which mcsctl writes
 )

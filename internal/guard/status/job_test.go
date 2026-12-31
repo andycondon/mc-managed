@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/andycondon/mc-managed/internal/exchangefile"
+	"github.com/andycondon/mc-managed/internal/guard/backup"
 	"github.com/andycondon/mc-managed/internal/guard/backup/backuptest"
 	"github.com/andycondon/mc-managed/internal/guard/exchange"
 	"github.com/andycondon/mc-managed/internal/guard/runs"
@@ -198,12 +200,15 @@ type deadlines struct {
 	t *testing.T
 	*backuptest.Store
 	calls int
+	last  time.Time // the deadline of the last call
 }
 
 func (d *deadlines) check(ctx context.Context) {
 	d.t.Helper()
 	d.calls++
-	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 20*time.Second {
+	deadline, ok := ctx.Deadline()
+	d.last = deadline
+	if !ok || time.Until(deadline) > 20*time.Second {
 		d.t.Error("a call to the store should have to end within 20s")
 	}
 }
@@ -220,10 +225,124 @@ func (d *deadlines) Snapshots(ctx context.Context) ([]wire.Snapshot, error) {
 
 func TestBackupsGivesTheStoreADeadline(t *testing.T) {
 	store := &deadlines{t: t, Store: &backuptest.Store{StoreID: "ab12"}}
-	if _, err := Backups(context.Background(), store, "ab12"); err != nil {
+	if _, err := Backups(context.Background(), store, "ab12", backup.WorldStoreSetting); err != nil {
 		t.Fatal(err)
 	}
 	if store.calls != 2 {
 		t.Errorf("the store was called %d times, want 2", store.calls)
+	}
+}
+
+// terrain gives j a terrain store that holds one backup, two days old.
+func (j *job) terrain() *backuptest.Store {
+	store := &backuptest.Store{StoreID: "cd34", Backups: []wire.Snapshot{{ID: "7e44a111", Time: ago(2 * day)}}}
+	j.Terrain = &TerrainJob{Store: store, StoreID: "cd34"}
+	return store
+}
+
+func TestTheJobReadsTheTerrain(t *testing.T) {
+	j := newJob(t)
+	j.terrain()
+	run := wire.Run{At: ago(day), Outcome: wire.OutcomeFailed, Failure: wire.FailureOther}
+	if err := runs.In(j.data).RecordTerrain(backup.TerrainRecord{LastRun: &run}); err != nil {
+		t.Fatal(err)
+	}
+	copied := wire.Copied{At: ago(time.Hour), BackupAt: ago(3 * day)}
+	data, err := versioned.Encode(wire.CopiedFormat, copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(j.exchanged, exchangefile.TerrainCopied), string(data))
+
+	s := j.run(t)
+	if want := (&wire.Terrain{LastRun: &run, Copy: &copied}); !reflect.DeepEqual(s.Terrain, want) {
+		t.Errorf("got the terrain %+v, want %+v", s.Terrain, want)
+	}
+	if !warns(s, wire.Warning{ID: wire.WarningTerrainFailed, Text: "the last terrain backup failed: its log says why"}) {
+		t.Errorf("got the warnings %q", s.Warnings)
+	}
+	if warns(s, wire.Warning{ID: wire.WarningTerrainOld, Text: "there is no terrain backup"}) {
+		t.Errorf("the terrain's store wasn't read: got %q", s.Warnings)
+	}
+}
+
+func TestATerrainCopyThatCannotBeReadStillGetsAReport(t *testing.T) {
+	j := newJob(t)
+	j.terrain()
+	write(t, filepath.Join(j.exchanged, exchangefile.TerrainCopied), "{")
+	s := j.run(t)
+	if s.Terrain == nil || s.Terrain.Copy != nil || len(j.said) != 1 || !strings.HasPrefix(j.said[0], "The terrain's offsite copy isn't known: ") {
+		t.Errorf("got the terrain %+v and the lines %q", s.Terrain, j.said)
+	}
+}
+
+func TestATerrainStoreThatIsMissingIsSaidAndWarnedOf(t *testing.T) {
+	j := newJob(t)
+	j.terrain().StoreID = ""
+	s := j.run(t)
+	if !warns(s, wire.Warning{ID: wire.WarningTerrainStoreMissing, Text: "the terrain store is missing"}) {
+		t.Errorf("got the warnings %q", s.Warnings)
+	}
+	if len(j.said) != 1 || !strings.HasPrefix(j.said[0], "The terrain's backups aren't known: ") {
+		t.Errorf("got the lines %q", j.said)
+	}
+}
+
+func TestATerrainStoreWithAnotherIDIsSaidWithTheTerrainsSetting(t *testing.T) {
+	j := newJob(t)
+	j.terrain().StoreID = "9e04"
+	j.run(t)
+	want := "The terrain's backups aren't known: the store isn't the expected one: its ID is 9e04, and MCS_TERRAIN_STORE_ID, which the terrain job's MCS_STORE_ID repeats, is cd34. "
+	if len(j.said) != 1 || !strings.HasPrefix(j.said[0], want) {
+		t.Errorf("got the lines %q, want one that starts %q", j.said, want)
+	}
+}
+
+func TestBothStoresAreReadWithinTheOneLimit(t *testing.T) {
+	j := newJob(t)
+	of := &deadlines{t: t, Store: j.store}
+	ofTerrain := &deadlines{t: t, Store: j.terrain()}
+	j.Store, j.Terrain.Store = of, ofTerrain
+	j.run(t)
+	if of.calls != 2 || ofTerrain.calls != 2 {
+		t.Fatalf("the stores were called %d and %d times, want 2 each", of.calls, ofTerrain.calls)
+	}
+	if !of.last.Equal(ofTerrain.last) {
+		t.Errorf("the terrain's store had until %v, the world's until %v", ofTerrain.last, of.last)
+	}
+}
+
+// stuck is a store that answers nothing until its time is up.
+type stuck struct{ *backuptest.Store }
+
+func (stuck) ID(ctx context.Context) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestATerrainStoreThatThereIsNoTimeForCountsAsNotAsked(t *testing.T) {
+	j := newJob(t)
+	j.Terrain = &TerrainJob{Store: stuck{j.terrain()}, StoreID: "cd34"}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := j.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(j.reportFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s wire.Status
+	if err := versioned.Decode(data, wire.StatusFormat, &s); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range s.Warnings {
+		if w.ID == wire.WarningTerrainStoreMissing {
+			t.Errorf("got the warning %q", w)
+		}
+	}
+	want := "The terrain's backups aren't known: there was no time left to read its store."
+	if !slices.Contains(j.said, want) {
+		t.Errorf("got the lines %q, want %q", j.said, want)
 	}
 }

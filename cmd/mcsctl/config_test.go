@@ -26,6 +26,8 @@ var installArgs = []string{
 	"--infra-clone", "/home/sam/infra",
 	"--compose-file", "hosts/block/minecraft/compose.yaml",
 	"--allowed-licences", "MIT,LGPL-3.0-only",
+	"--terrain-offsite-store", "/home/sam/away/terrain",
+	"--terrain-offsite-store-id", "9b2e7d05c4a1386fe0d9c8b7a6f5e4d3c2b1a0998877665544332211ffeeddcc",
 	"--offsite-store", "/home/sam/away/store",
 	"--offsite-store-id", "4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210",
 	"--copy-interval", "36h",
@@ -143,6 +145,32 @@ func TestInstallRefusesABadValueAndWritesNothing(t *testing.T) {
 	}
 }
 
+// An owner whose server doesn't back up its terrain gives no store for it, and
+// a config written before there were these settings is as good.
+func TestInstallDoesNotAskForTheTerrainsStore(t *testing.T) {
+	var args []string
+	for i := 0; i < len(installArgs); i++ {
+		if strings.HasPrefix(installArgs[i], "--terrain-") {
+			i++ // its value too
+			continue
+		}
+		args = append(args, installArgs[i])
+	}
+	o := newOwner(t)
+	if code, _, stderr := o.run(args...); code != 0 || stderr != "" {
+		t.Fatalf("install: exit %d, stderr %q", code, stderr)
+	}
+	code, stdout, stderr := o.run("config")
+	if code != 0 || stderr != "" {
+		t.Errorf("config: exit %d, stderr %q", code, stderr)
+	}
+	for _, want := range []string{"\nterrain-offsite-store      (not set)\n", "\nterrain-offsite-store-id   (not set)\n"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout %q, want it to have %q", stdout, want)
+		}
+	}
+}
+
 func TestInstallingAgainKeepsWhatTheOwnerChanged(t *testing.T) {
 	o := installed(t)
 	o.run("config", "set", "copy-interval", "3d")
@@ -151,7 +179,7 @@ func TestInstallingAgainKeepsWhatTheOwnerChanged(t *testing.T) {
 		t.Fatalf("the change wasn't made:\n%s", want)
 	}
 	const kept = "mcsctl: already set, and left as they are: allowed-licences, api-port, compose-file, copy-interval, display-name, " +
-		"exchange-folder, infra-clone, offsite-store, offsite-store-id, ssh-name, stack; change one with `mcsctl config set <key> <value>`\n"
+		"exchange-folder, infra-clone, offsite-store, offsite-store-id, ssh-name, stack, terrain-offsite-store, terrain-offsite-store-id; change one with `mcsctl config set <key> <value>`\n"
 	for _, tt := range []struct {
 		args []string
 		says string
@@ -224,7 +252,7 @@ func TestConfigShowsWhatIsNotSet(t *testing.T) {
 	o := installed(t)
 	o.edit("  \"ssh-name\": \"block\",\n", "")
 	code, stdout, stderr := o.run("config")
-	if code != 1 || !strings.HasPrefix(stdout, "ssh-name           (not set)\n") || !strings.HasSuffix(stderr, "\nssh-name isn't set\n") {
+	if code != 1 || !strings.HasPrefix(stdout, "ssh-name                   (not set)\n") || !strings.HasSuffix(stderr, "\nssh-name isn't set\n") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

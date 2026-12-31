@@ -55,6 +55,8 @@ func edit(t *testing.T, clone, file, before, after string) {
 const (
 	sampleCompose = "server/minecraft/compose.yaml"
 	sampleDeploy  = "server/minecraft/.doco-cd.yaml"
+	// terrainStore is the terrain job's mount of its store.
+	terrainStore = "source: /srv/minecraft/terrain-backups, target: /backups, bind: {create_host_path: false}"
 )
 
 func TestTheSampleInfraReposCheckRefuses(t *testing.T) {
@@ -66,6 +68,12 @@ func TestTheSampleInfraReposCheckRefuses(t *testing.T) {
 		"a start before the first release":      {sampleCompose, "replicas: 0", "replicas: 1", "has no Minecraft version yet"},
 		"a store that Docker would make":        {sampleCompose, "bind: {create_host_path: false}", "bind: {create_host_path: true}", "backup has to mount /backups"},
 		"a store with Docker's own way to make": {sampleCompose, ", bind: {create_host_path: false}", "", "backup has to mount /backups"},
+		"a terrain store that Docker would make": {
+			sampleCompose, terrainStore, strings.Replace(terrainStore, "false", "true", 1), "backup-terrain has to mount /backups",
+		},
+		"a terrain store with Docker's own way to make": {
+			sampleCompose, terrainStore, strings.TrimSuffix(terrainStore, ", bind: {create_host_path: false}"), "backup-terrain has to mount /backups",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -76,6 +84,24 @@ func TestTheSampleInfraReposCheckRefuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An owner without Distant Horizons deletes the terrain job.
+func TestTheSampleInfraReposCheckLetsTheTerrainJobBeLeftOut(t *testing.T) {
+	t.Parallel()
+	clone := sampleClone(t)
+	compose, err := os.ReadFile(filepath.Join(clone, sampleCompose))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const start, next = "\n  backup-terrain:\n", "\n  status:\n"
+	_, rest, found := strings.Cut(string(compose), start)
+	job, _, ends := strings.Cut(rest, next)
+	if !found || !ends {
+		t.Fatalf("%s has no terrain job before the status job", sampleCompose)
+	}
+	edit(t, clone, sampleCompose, start+job, "")
+	inClone(t, clone, "make", "check")
 }
 
 func TestTheSampleInfraReposCheckRefusesASecretInTheOpen(t *testing.T) {

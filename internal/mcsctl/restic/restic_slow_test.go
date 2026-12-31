@@ -4,9 +4,11 @@ package restic_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -261,5 +263,108 @@ func TestARealCopyThatMeetsALockIsLeftForTheNextRun(t *testing.T) {
 				t.Errorf("the offsite store has %+v, %v, want none", there, err)
 			}
 		})
+	}
+}
+
+// backUpNoise backs up a file of its own into the store in folder, with those flags. The
+// file has that many bytes, which don't compress.
+func backUpNoise(t *testing.T, folder string, size int, flags ...string) {
+	t.Helper()
+	data := make([]byte, size)
+	_, _ = rand.Read(data) // it never fails
+	file := filepath.Join(t.TempDir(), "noise")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRestic(folder, append(append([]string{"backup", "--quiet", "--group-by="}, flags...), file)...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// bytesIn returns how many bytes the files of the store in folder have together.
+func bytesIn(t *testing.T, folder string) int64 {
+	t.Helper()
+	var all int64
+	err := filepath.WalkDir(folder, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		all += info.Size()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// terrain returns the store's backups that are read as terrain, and fails the test when it
+// doesn't have that many backups in all.
+func terrain(t *testing.T, s offsite.Store, all int) []offsite.Backup {
+	t.Helper()
+	got, err := s.Backups(t.Context())
+	if err != nil || len(got) != all {
+		t.Fatalf("got the backups %+v, %v, want %d", got, err, all)
+	}
+	return slices.DeleteFunc(got, func(b offsite.Backup) bool { return !b.Terrain })
+}
+
+func TestARealTerrainBackupIsReadCopiedAndRemoved(t *testing.T) {
+	t.Parallel()
+	const size = 1 << 20
+	from, to, _ := real(t, &offsitetest.Store{StoreID: "any"}, &offsitetest.Store{StoreID: "any"})
+	backUpNoise(t, from.Location, size, "--tag="+resticcli.Terrain)
+	marked := terrain(t, from, 5)
+	if len(marked) != 1 {
+		t.Fatalf("the host's store has the terrain backups %+v, want one", marked)
+	}
+	all, err := from.Backups(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := all[slices.IndexFunc(all, func(b offsite.Backup) bool { return !b.Terrain })]
+	if err := to.Copy(t.Context(), []string{marked[0].ID, other.ID}); err != nil {
+		t.Fatal(err)
+	}
+	copied := terrain(t, to, 2)
+	if len(copied) != 1 || copied[0].Origin != marked[0].ID {
+		t.Fatalf("the offsite store has the terrain backups %+v, want the copy of %+v", copied, marked[0])
+	}
+
+	before := bytesIn(t, to.Location)
+	if err := to.Remove(t.Context(), []string{copied[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if left := terrain(t, to, 1); len(left) != 0 {
+		t.Errorf("the offsite store still has %+v", left)
+	}
+	if after := bytesIn(t, to.Location); before-after < size {
+		t.Errorf("removing it took the store from %d bytes to %d, want %d less", before, after, size)
+	}
+
+	// Forgetting a backup without pruning leaves its data used by none.
+	backUpNoise(t, to.Location, size, "--tag=unused")
+	all, err = to.Backups(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The one just made is the only one that wasn't copied.
+	unused := all[slices.IndexFunc(all, func(b offsite.Backup) bool { return b.Origin == b.ID })]
+	if err := runRestic(to.Location, "forget", "--quiet", unused.ID); err != nil {
+		t.Fatal(err)
+	}
+	before = bytesIn(t, to.Location)
+	if err := to.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if after := bytesIn(t, to.Location); before-after < size {
+		t.Errorf("pruning took the store from %d bytes to %d, want %d less", before, after, size)
+	}
+	if err := to.Check(t.Context()); err != nil {
+		t.Errorf("checking it: %v", err)
 	}
 }

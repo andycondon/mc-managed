@@ -62,7 +62,7 @@ func TestABadSettingStopsEachJobBeforeItStarts(t *testing.T) {
 	bad := maps.Clone(good)
 	bad["MCS_STORE_ID"], bad["MCS_MIN_FREE_DISK"] = "mine", "lots"
 	// restore needs its backup to get as far as its settings.
-	for _, args := range [][]string{{"backup"}, {"protect"}, {"undo"}, {"status"}, {"record-copy"}, {"restore", "1f0c2d3e"}} {
+	for _, args := range [][]string{{"backup"}, {"protect"}, {"undo"}, {"status"}, {"record-copy"}, {"restore", "1f0c2d3e"}, {"backup-terrain"}} {
 		job := args[0]
 		code, stdout, stderr := mcsGuard(t, bad, args...)
 		if code != 2 || stdout != "" {

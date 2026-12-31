@@ -33,7 +33,7 @@ type fakeRestic struct {
 }
 
 func (r *fakeRestic) Run(_ context.Context, c run.Command) (run.Result, error) {
-	for _, command := range []string{"cat", "unlock", "backup", "snapshots", "forget", "check", "tag", "stats", "restore"} {
+	for _, command := range []string{"cat", "unlock", "backup", "snapshots", "forget", "check", "tag", "stats", "restore", "prune"} {
 		if !slices.Contains(c.Args, command) {
 			continue
 		}
@@ -230,6 +230,52 @@ func TestTheJoinMessageNamesAnOldOffsiteCopy(t *testing.T) {
 	}
 }
 
+func TestTheJoinMessageTellsOfAFailedTerrainBackup(t *testing.T) {
+	restic := &fakeRestic{answers: map[string]run.Result{"snapshots": {Stdout: []byte(terrainBackups)}}}
+	out := stopped(t, restic, map[string]string{"MCS_TERRAIN_STORE_ID": strings.Repeat("7e", 32)})
+	offsiteCopy(t, out, night.Add(-24*time.Hour))
+	writeTerrain(t, out)
+	if code, _, stderr := backUpTerrain(out); code != 0 {
+		t.Fatalf("a good terrain backup: exit %d, stderr %q", code, stderr)
+	}
+	if err := os.Remove(filepath.Join(out.data, "worlds", "main", "data", "DistantHorizons.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := backUpTerrain(out); code != 1 {
+		t.Fatalf("a terrain backup with no terrain: exit %d, stderr %q", code, stderr)
+	}
+	// Late enough that a terrain limit that didn't reach the message would be passed.
+	out.now = func() time.Time { return night.Add(time.Hour) }
+
+	const (
+		world = "Last backup: Dec 22. Offsite copy: Dec 21."
+		told  = world + " The last terrain backup failed: the world has no terrain files."
+	)
+	wantMessage := func(out outside, want, warning string) {
+		t.Helper()
+		code, _, stderr := backUp(out)
+		if code != 0 || !strings.HasPrefix(stderr, warning) || (warning == "") != (stderr == "") {
+			t.Errorf("exit %d, stderr %q, want exit 0 and %q", code, stderr, warning)
+		}
+		if got := joined(t, out); got != want {
+			t.Errorf("a player is shown %q, want %q", got, want)
+		}
+	}
+	wantMessage(out, told, "")
+
+	without := out
+	without.getenv = func(name string) string {
+		if name == "MCS_TERRAIN_STORE_ID" {
+			return ""
+		}
+		return out.getenv(name)
+	}
+	wantMessage(without, world, "")
+
+	worldtest.Write(t, "{", out.exchange, "terrain-copied")
+	wantMessage(out, told, "mcs-guard: warning: The terrain's offsite copy isn't known: ")
+}
+
 func TestABackupWhoseJoinMessageCannotBeWrittenFails(t *testing.T) {
 	out := stopped(t, &fakeRestic{}, nil)
 	worldtest.Write(t, `{"format": 99}`, out.exchange, "copied")
@@ -285,8 +331,8 @@ func TestTheRoomIsReadOnTheStoresDisk(t *testing.T) {
 
 func TestTheRealFoldersAreWhereTheHostMountsThem(t *testing.T) {
 	out := realOutside(&fakeRestic{})
-	got := []string{out.data, out.store, out.hostStore, out.exchange}
-	if want := []string{"/data", "/backups", "/host/backups", "/exchange"}; !slices.Equal(got, want) {
+	got := []string{out.data, out.store, out.hostStore, out.hostTerrainStore, out.exchange}
+	if want := []string{"/data", "/backups", "/host/backups", "/host/terrain-backups", "/exchange"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

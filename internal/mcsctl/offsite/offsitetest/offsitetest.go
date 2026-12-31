@@ -25,9 +25,14 @@ type Store struct {
 	CopyErr error  // what Copy fails with, or nil
 	Damage  error  // what Check finds, or nil
 	KeptErr error  // what KeptByCounts fails with, or nil
+	// RemoveErr is what Remove fails with when it has IDs, or nil.
+	RemoveErr error
 
 	Trims   []offsite.Retention // what each trim was to keep
 	Checked int                 // how often it was checked
+	// Calls are the calls of Copy, Check, Remove and Prune, in order, as "copy", "check",
+	// "remove" and "prune". A Remove with no IDs is none.
+	Calls []string
 }
 
 // ID is offsite.Store's.
@@ -51,6 +56,7 @@ func (s *Store) Size(_ context.Context, ids []string) (int64, error) {
 
 // Copy is offsite.Offsite's. A copy gets an ID of its own.
 func (s *Store) Copy(_ context.Context, ids []string) error {
+	s.Calls = append(s.Calls, "copy")
 	if s.CopyErr != nil {
 		return s.CopyErr
 	}
@@ -106,7 +112,29 @@ func (s *Store) KeptByCounts(_ context.Context, keep offsite.Retention) ([]strin
 // Check is offsite.Offsite's.
 func (s *Store) Check(context.Context) error {
 	s.Checked++
+	s.Calls = append(s.Calls, "check")
 	return s.Damage
+}
+
+// Remove is offsite.Offsite's.
+func (s *Store) Remove(_ context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	s.Calls = append(s.Calls, "remove")
+	if s.RemoveErr != nil {
+		return s.RemoveErr
+	}
+	s.All = slices.DeleteFunc(slices.Clone(s.All), func(b offsite.Backup) bool {
+		return slices.Contains(ids, b.ID)
+	})
+	return nil
+}
+
+// Prune is offsite.Offsite's. The fake has no data that no backup uses.
+func (s *Store) Prune(context.Context) error {
+	s.Calls = append(s.Calls, "prune")
+	return nil
 }
 
 // Protection is the Protection of a backup that was protected on a day, as in
@@ -131,6 +159,15 @@ func Backups() []offsite.Backup {
 		{ID: "b2", Origin: "b", Time: Night(20), Protection: Protection("2026-12-20"), Release: "1.21.11-20261210-1200"},
 		{ID: "c", Origin: "c", Time: Night(21), Release: "1.21.11-20261220-1200"},
 		{ID: "d", Origin: "d", Time: Night(22), Release: "1.21.11-20261221-1200"},
+	}
+}
+
+// TerrainBackups returns what the host's terrain store has in the tests: two backups, the
+// oldest first, neither protected. Each was last played on a release of its own.
+func TerrainBackups() []offsite.Backup {
+	return []offsite.Backup{
+		{ID: "t1", Origin: "t1", Time: Night(1), Release: "1.21.10-20261101-1200", Terrain: true},
+		{ID: "t2", Origin: "t2", Time: Night(22), Release: "1.21.11-20261221-1200", Terrain: true},
 	}
 }
 
@@ -246,12 +283,54 @@ func TestStores(t *testing.T, in func(t *testing.T, host, away *Store) (offsite.
 			t.Errorf("checking it: %v", err)
 		}
 	})
+	t.Run("backups are removed and the store pruned", func(t *testing.T) {
+		t.Parallel()
+		host, away, _ := stores(t, func(_, _ *Store) {})
+		here := oldest(t, host, 4)
+		if err := away.Copy(t.Context(), []string{here[0].ID, here[2].ID, here[3].ID}); err != nil {
+			t.Fatalf("copying three: %v", err)
+		}
+		before := oldest(t, away, 3)
+		if err := away.Remove(t.Context(), nil); err != nil {
+			t.Errorf("removing none: %v", err)
+		}
+		if after := oldest(t, away, 3); !reflect.DeepEqual(after, before) {
+			t.Errorf("removing none changed the store from %+v to %+v", before, after)
+		}
+		// The first is protected, which saves it from a trim and not from this.
+		if err := away.Remove(t.Context(), []string{before[0].ID, before[1].ID}); err != nil {
+			t.Fatalf("removing two: %v", err)
+		}
+		for _, when := range []string{"removing", "pruning"} {
+			if after, want := oldest(t, away, 1), before[2:]; !reflect.DeepEqual(after, want) {
+				t.Errorf("after %s the store has %+v, want %+v", when, after, want)
+			}
+			if err := away.Prune(t.Context()); err != nil {
+				t.Errorf("pruning it: %v", err)
+			}
+		}
+		if err := away.Check(t.Context()); err != nil {
+			t.Errorf("checking it: %v", err)
+		}
+		oldest(t, host, 4)
+	})
 }
 
 // Host is a fake offsite.Host.
 type Host struct {
 	Err      error         // what RecordCopy fails with, or nil; with a NotTold it has the date all the same
 	Recorded []wire.Copied // the copies it was told of
+	// TerrainErr is what RecordTerrainCopy fails with, or nil.
+	TerrainErr error
+	Terrain    []wire.Copied // the copies of the terrain it was told of
+}
+
+// RecordTerrainCopy is offsite.TerrainHost's.
+func (h *Host) RecordTerrainCopy(_ context.Context, copied wire.Copied) error {
+	if h.TerrainErr == nil {
+		h.Terrain = append(h.Terrain, copied)
+	}
+	return h.TerrainErr
 }
 
 // RecordCopy is offsite.Host's.

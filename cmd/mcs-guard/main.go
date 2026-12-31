@@ -29,11 +29,12 @@ type outside struct {
 	runner run.Runner                      // runs restic
 	ping   func(ctx context.Context) error // asks the game for an answer, and returns why there was none
 	// console runs a command on the game's console, and returns its reply.
-	console   func(ctx context.Context, password, command string) (string, error)
-	data      string // the folder that holds the world
-	store     string // the backup store's folder
-	hostStore string // the same folder as the status job sees it, which is given the one above
-	exchange  string // the exchange folder
+	console          func(ctx context.Context, password, command string) (string, error)
+	data             string // the folder that holds the world
+	store            string // the backup store's folder
+	hostStore        string // the same folder as the status job sees it, which is given the one above
+	hostTerrainStore string // the terrain's store, as the status job sees it
+	exchange         string // the exchange folder
 }
 
 // realOutside is the real thing, with runner to run restic. The folders are where
@@ -46,6 +47,7 @@ func realOutside(runner run.Runner) outside {
 			return console.Run(ctx, "minecraft:25575", password, command)
 		},
 		data: "/data", store: "/backups", hostStore: "/host/backups", exchange: "/exchange",
+		hostTerrainStore: "/host/terrain-backups",
 	}
 }
 
@@ -59,6 +61,7 @@ func newApp(out outside) *cli.App {
 		NeedsCommand: true,
 		Commands: []*cli.Command{
 			backupCommand(out),
+			backupTerrainCommand(out),
 			protectCommand(out),
 			undoCommand(out),
 			statusCommand(out),

@@ -54,6 +54,42 @@ func TestRecordCopyLeavesTheDateThenRunsTheJob(t *testing.T) {
 	}
 }
 
+// The script that RecordTerrainCopy runs on the host, in full.
+const writeTerrain = `umask 022 && printf %s '{
+  "format": 1,
+  "body": {
+    "at": "2026-12-22T16:45:00-05:00",
+    "backupAt": "2026-12-22T04:00:00Z"
+  }
+}
+' > '/srv/sam'\''s exchange/terrain-copied.new' && mv '/srv/sam'\''s exchange/terrain-copied.new' '/srv/sam'\''s exchange/terrain-copied'`
+
+func TestRecordTerrainCopyLeavesTheDateAndRunsNoJob(t *testing.T) {
+	ssh := &fakeSSH{t: t, answers: []answer{{}}}
+	if err := newHost(ssh).RecordTerrainCopy(t.Context(), copied); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ssh.scripts, []string{writeTerrain}) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(ssh.scripts, "\n"), writeTerrain)
+	}
+}
+
+func TestRecordTerrainCopySaysWhatWentWrong(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer answer
+		want   string
+	}{
+		"ssh can't connect":       {answer{exit: 255}, "ssh can't connect"},
+		"the folder is read-only": {answer{exit: 1}, "can't write in its exchange folder"},
+	} {
+		err := newHost(&fakeSSH{t: t, answers: []answer{tt.answer}}).RecordTerrainCopy(t.Context(), copied)
+		var notTold *offsite.NotTold
+		if err == nil || !strings.Contains(err.Error(), tt.want) || errors.As(err, &notTold) {
+			t.Errorf("%s: got %v, want %q, with no date there", name, err, tt.want)
+		}
+	}
+}
+
 func TestRecordCopySaysWhatWentWrong(t *testing.T) {
 	for name, tt := range map[string]struct {
 		answers []answer

@@ -109,6 +109,10 @@ func TestStatusArrivesAsItWasSent(t *testing.T) {
 		Warnings: []wire.Warning{
 			{ID: wire.WarningBackupFailed, Text: "The last undo refused: there is nothing to undo."},
 		},
+		Terrain: &wire.Terrain{
+			LastRun: &wire.Run{At: at(1, 5), Outcome: wire.OutcomeRefused, Failure: wire.FailureNoTerrain},
+			Copy:    &wire.Copied{At: at(1, 11), BackupAt: at(1, 5)},
+		},
 	}
 	if got := arrives(t, "testdata/status.json", wire.StatusFormat, sent); !reflect.DeepEqual(got, sent) {
 		t.Errorf("got  %+v\nsent %+v", got, sent)

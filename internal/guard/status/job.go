@@ -27,12 +27,14 @@ type World interface {
 // Runs is the record of the last runs.
 type Runs interface {
 	Last() (map[wire.RunKind]wire.Run, error)
+	Terrain() (backup.TerrainRecord, error)
 }
 
-// Exchange is the exchange folder: where the record of the newest offsite copy is left
-// and the report goes.
+// Exchange is the exchange folder: where the records of the newest offsite copies are
+// left and the report goes.
 type Exchange interface {
 	Copied() (*wire.Copied, error)
+	TerrainCopied() (*wire.Copied, error)
 	Report(s wire.Status) error
 }
 
@@ -46,8 +48,9 @@ type Job struct {
 	Ping        func(ctx context.Context) error
 	World       World
 	Store       backup.Store
-	StoreID     string // the ID that the store should have
-	StoreFolder string // the store's folder, as this job sees it
+	StoreID     string      // the ID that the store should have
+	StoreFolder string      // the store's folder, as this job sees it
+	Terrain     *TerrainJob // nil when the server makes no terrain backups
 	Runs        Runs
 	FreeDisk    func(folder string) (int64, error)
 	Exchange    Exchange
@@ -90,11 +93,17 @@ func (j Job) look(ctx context.Context) (Facts, error) {
 	} else {
 		facts.World.Version = &version
 	}
-	if facts.Snapshots, facts.StoreErr = Backups(ctx, j.Store, j.StoreID); facts.StoreErr != nil {
+	// Both stores are read within the one limit, the world's first.
+	reading, cancel := context.WithTimeout(ctx, storeLimit)
+	defer cancel()
+	if facts.Snapshots, facts.StoreErr = Backups(reading, j.Store, j.StoreID, backup.WorldStoreSetting); facts.StoreErr != nil {
 		j.say("The backups aren't known: %v.", facts.StoreErr)
 	}
 	if facts.LastRun, err = j.Runs.Last(); err != nil {
 		return facts, err
+	}
+	if j.Terrain != nil {
+		facts.Terrain = j.terrain(reading)
 	}
 	if facts.FreeDisk, err = j.FreeDisk(j.StoreFolder); errors.Is(err, fs.ErrNotExist) {
 		facts.FreeDisk, err = j.FreeDisk(filepath.Dir(j.StoreFolder)) // where the store should be
@@ -106,13 +115,30 @@ func (j Job) look(ctx context.Context) (Facts, error) {
 	return facts, err
 }
 
+// terrain reads what the report says of the terrain's backups. A store that there was
+// no time left to read counts as not asked.
+func (j Job) terrain(ctx context.Context) *Terrain {
+	terrain := TerrainOnRecord(j.Runs, j.Exchange, j.Say)
+	terrain.Snapshots, terrain.StoreErr = Backups(ctx, j.Terrain.Store, j.Terrain.StoreID, backup.TerrainStoreSetting)
+	switch {
+	case terrain.StoreErr == nil:
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		terrain.StoreErr = ErrStoreNotAsked
+		j.say("The terrain's backups aren't known: there was no time left to read its store.")
+	default:
+		j.say("The terrain's backups aren't known: %v.", terrain.StoreErr)
+	}
+	return terrain
+}
+
 func (j Job) say(format string, args ...any) { j.Say(fmt.Sprintf(format, args...)) }
 
-// Backups returns the backups in store, when it is the one with the ID want.
-func Backups(ctx context.Context, store backup.Store, want string) ([]wire.Snapshot, error) {
+// Backups returns the backups in store, when it is the one with the ID want. setting
+// is what backup.CheckStore calls the setting that holds it.
+func Backups(ctx context.Context, store backup.Store, want, setting string) ([]wire.Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, storeLimit)
 	defer cancel()
-	if err := backup.CheckStore(ctx, store, want); err != nil {
+	if err := backup.CheckStore(ctx, store, want, setting); err != nil {
 		return nil, err
 	}
 	return store.Snapshots(ctx)

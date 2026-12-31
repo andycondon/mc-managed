@@ -63,6 +63,30 @@ func TestACopyThatMeetsALockDoesNotWaitForIt(t *testing.T) {
 	}
 }
 
+// A lock that is let go while restic waits is too short a moment for a slow test to hit.
+func TestRemoveAndPruneWaitForTheLock(t *testing.T) {
+	for name, call := range map[string]func(context.Context, restic.Offsite) error{
+		"remove": func(ctx context.Context, s restic.Offsite) error { return s.Remove(ctx, []string{"1f0c"}) },
+		"prune":  func(ctx context.Context, s restic.Offsite) error { return s.Prune(ctx) },
+	} {
+		a := &answer{}
+		if err := call(t.Context(), stores(a)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !slices.Contains(a.ran.Args, "--retry-lock=5m") {
+			t.Errorf("%s ran restic %q, which doesn't wait for the lock", name, a.ran.Args)
+		}
+	}
+}
+
+// With no ID, restic forget would have nothing but its flags to go by.
+func TestRemovingNoBackupRunsNothing(t *testing.T) {
+	a := &answer{}
+	if err := stores(a).Remove(t.Context(), nil); err != nil || a.ran.Name != "" {
+		t.Errorf("got %v after running %s %q, want nothing run", err, a.ran.Name, a.ran.Args)
+	}
+}
+
 func TestTheHostsStoreIsReadOverSSHWithoutAskingForAPassword(t *testing.T) {
 	a := &answer{}
 	if err := stores(a).Copy(t.Context(), []string{"1f0c", "2e3d"}); err != nil {

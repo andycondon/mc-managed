@@ -39,7 +39,7 @@ Each host runs [Doco-CD](https://github.com/kimdre/doco-cd), one small container
 
 A service that needs steps around a deploy has its own tool make the commit. The Minecraft server's `mcsctl` makes two for each release: a hold that stops the game, then the new release (see [Release](mcsctl.md#release)). Other services take plain commits.
 
-The record of the last runs has a format number, and an `mcs-guard` image refuses a record in a newer format than it knows. The format is now 2, and images from before the `no-world` refusal know only format 1. Once a newer image has recorded a `backup`, `protect` or `undo`, reverting to one of those breaks the jobs: `status` fails, so `mcsctl` gets no new report, and the other three can't record how they ended, so they exit as failed even when their work was done. Nothing checks for this before the commit. The way out is to commit the newer image again, which can read the record.
+The record of the last runs has a format number, and an `mcs-guard` image refuses a record in a newer format than it knows. The format is now 3, and images from before the terrain backup know only format 2 or 1. Once a newer image has recorded a `backup`, `protect`, `undo` or `backup-terrain`, reverting to one of those breaks the jobs: `status` fails, so `mcsctl` gets no new report, and `backup`, `protect` and `undo` can't record how they ended, so they exit as failed even when their work was done. `backup-terrain` fails too, because those images don't have that command. Nothing checks for this before the commit. The way out is to commit the newer image again, which can read the record.
 
 ## Checks
 
@@ -52,7 +52,7 @@ A commit that changes the Minecraft version is refused unless the commit before 
 Three settings protect the Minecraft world, and the check names the one to fix when a commit breaks its rule:
 - the game's `stop_grace_period` is longer than `STOP_SERVER_ANNOUNCE_DELAY` plus `STOP_DURATION`;
 - Doco-CD's `restart_timeout` is longer than that `stop_grace_period`;
-- the `backup`, `protect` and `undo` jobs mount the store with `create_host_path: false`.
+- the `backup`, `protect`, `undo` and `backup-terrain` jobs mount their store with `create_host_path: false`.
 
 A secrets file that isn't encrypted is refused too, because a pushed secret can't be taken back.
 

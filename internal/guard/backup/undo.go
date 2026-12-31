@@ -59,7 +59,7 @@ func (u Undo) Run(ctx context.Context) (Undone, error) {
 	if done {
 		return Undone{}, nil
 	}
-	unlock, err := lockWorld(ctx, u.Store, u.StoreID, u.World)
+	unlock, err := lockWorld(ctx, u.Store, u.StoreID, WorldStoreSetting, u.World)
 	if err != nil {
 		return Undone{}, err
 	}

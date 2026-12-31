@@ -23,6 +23,9 @@ type Message struct {
 	Copies Copies
 	At     time.Time // when the message is written
 	Limits status.Limits
+	// Terrain is what is on record of the terrain's backups, or nil on a server that
+	// makes none. Only AfterBackup says anything of it.
+	Terrain *status.Terrain
 }
 
 // AfterBackup writes what the message says once a backup has ended as run. last is
@@ -31,13 +34,13 @@ type Message struct {
 // found another one, since the run says that already. After any other run it is asked
 // for its backups, and a failure to answer while ctx has ended isn't held against it.
 // When the record of the copy can't be read, the backup's part is still written and
-// the copy's stays as it was.
+// the copy's stays as it was. The terrain's warnings are in the backup's part.
 func (m Message) AfterBackup(ctx context.Context, run wire.Run, last map[wire.RunKind]wire.Run, store backup.Store, storeID string) error {
 	copied, copyErr := m.Copies.Copied()
 	now := map[wire.RunKind]wire.Run{}
 	maps.Copy(now, last)
 	now[wire.RunBackup] = run
-	facts := status.Facts{At: m.At, LastRun: now, OffsiteCopy: copied}
+	facts := status.Facts{At: m.At, LastRun: now, OffsiteCopy: copied, Terrain: m.Terrain}
 	switch {
 	case run.Outcome == wire.OutcomeDone:
 		// A good backup may add none to an unchanged world, and has just proved the store.
@@ -45,7 +48,7 @@ func (m Message) AfterBackup(ctx context.Context, run wire.Run, last map[wire.Ru
 	case run.Failure == wire.FailureNoStore || run.Failure == wire.FailureWrongStore:
 		facts.StoreErr = status.ErrStoreNotAsked // why the run failed says it already
 	default:
-		facts.Snapshots, facts.StoreErr = status.Backups(ctx, store, storeID)
+		facts.Snapshots, facts.StoreErr = status.Backups(ctx, store, storeID, backup.WorldStoreSetting)
 		if facts.StoreErr != nil && ctx.Err() != nil {
 			facts.StoreErr = status.ErrStoreNotAsked // the job is being stopped, which is no fault of the store
 		}

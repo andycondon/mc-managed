@@ -1,5 +1,6 @@
 // Package offsite is the offsite copy: every backup in the host's store, brought over to
-// a store that is left when the host is lost.
+// a store that is left when the host is lost, and the newest terrain backup, brought over
+// to a store of its own.
 package offsite
 
 import (
@@ -27,6 +28,7 @@ type Backup struct {
 	Time       time.Time // when it was made
 	Protection Protection
 	Release    string // the release it was last played on, or "" when the store doesn't say
+	Terrain    bool   // it is marked as terrain: it holds the world's terrain files and nothing else
 }
 
 // Protection says whether a backup is protected from every trim. The zero one says it isn't.
@@ -78,6 +80,12 @@ type Offsite interface {
 	KeptByCounts(ctx context.Context, keep Retention) (ids []string, err error)
 	// Check looks for damage. It is an error when there is any.
 	Check(ctx context.Context) error
+	// Remove takes the backups with those IDs out of this store, protected or not, and
+	// frees the room that only they used. With none it does nothing.
+	Remove(ctx context.Context, ids []string) error
+	// Prune frees the room of data that no backup uses, such as what a copy or a removal
+	// that was cut off left behind.
+	Prune(ctx context.Context) error
 }
 
 // Retention is how many backups a trim keeps.
@@ -92,6 +100,12 @@ type HostStore struct {
 	// ProtectFor is for how long.
 	KeepReleases int
 	ProtectFor   time.Duration
+}
+
+// TerrainStore is what the host's terrain job is told of its store.
+type TerrainStore struct {
+	Folder string // where it is on the host, a full path
+	ID     string // the ID it must have
 }
 
 // Stores are the two stores of a copy.
@@ -149,7 +163,7 @@ func (c Copier) Copy(ctx context.Context) (Made, error) {
 		}
 	}
 	if len(lacking) > 0 {
-		err := c.room(ctx, shared, lacking)
+		err := c.room(ctx, "the offsite store", shared, lacking)
 		if err == nil {
 			err = c.Offsite.Copy(ctx, lacking)
 		}
@@ -263,30 +277,30 @@ func (c Copier) look(ctx context.Context) (here, there []Backup, err error) {
 	return found[1], found[0], nil
 }
 
-// room is a Waiting error when the offsite store's disk has less room than the copy
+// room is a Waiting error, which calls the offsite store name, when that store's disk has less room than the copy
 // needs: what the lacking backups take up on the host, less what they share with those
 // that the offsite store has.
-func (c Copier) room(ctx context.Context, shared, lacking []string) error {
-	if c.FreeDisk == nil {
+func (s Stores) room(ctx context.Context, name string, shared, lacking []string) error {
+	if s.FreeDisk == nil {
 		return nil
 	}
-	need, err := c.Host.Size(ctx, slices.Concat(shared, lacking))
+	need, err := s.Host.Size(ctx, slices.Concat(shared, lacking))
 	if err != nil {
 		return err
 	}
 	if len(shared) > 0 {
-		already, err := c.Host.Size(ctx, shared)
+		already, err := s.Host.Size(ctx, shared)
 		if err != nil {
 			return err
 		}
 		need -= already
 	}
-	free, err := c.FreeDisk()
+	free, err := s.FreeDisk()
 	if err != nil {
 		return err
 	}
 	if free < need {
-		return &Waiting{fmt.Sprintf("the offsite store's disk has %.1f GB free, and the copy needs %.1f GB, so free room on it", float64(free)/1e9, float64(need)/1e9)}
+		return &Waiting{fmt.Sprintf("%s's disk has %.1f GB free, and the copy needs %.1f GB, so free room on it", name, float64(free)/1e9, float64(need)/1e9)}
 	}
 	return nil
 }

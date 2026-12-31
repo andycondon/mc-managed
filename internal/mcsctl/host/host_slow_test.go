@@ -135,16 +135,21 @@ func TestRecordCopyWorksWithARealShell(t *testing.T) {
 	if err := h.RecordCopy(t.Context(), copied); !errors.As(err, &notTold) {
 		t.Errorf("got %v, want a NotTold", err)
 	}
-	file := filepath.Join(folder, "copied")
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
+	if err := h.RecordTerrainCopy(t.Context(), copied); err != nil {
+		t.Errorf("the terrain's: %v", err)
 	}
-	var got wire.Copied
-	if err := versioned.Decode(data, wire.CopiedFormat, &got); err != nil || !got.At.Equal(copied.At) || !got.BackupAt.Equal(copied.BackupAt) {
-		t.Errorf("the host has %+v, %v, want %+v", got, err, copied)
-	}
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o644 {
-		t.Errorf("got %v, %v, want a file that everyone may read", info, err)
+	for _, name := range []string{"copied", "terrain-copied"} {
+		file := filepath.Join(folder, name)
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got wire.Copied
+		if err := versioned.Decode(data, wire.CopiedFormat, &got); err != nil || !got.At.Equal(copied.At) || !got.BackupAt.Equal(copied.BackupAt) {
+			t.Errorf("the host has %+v in %s, %v, want %+v", got, name, err, copied)
+		}
+		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o644 {
+			t.Errorf("%s: got %v, %v, want a file that everyone may read", name, info, err)
+		}
 	}
 }

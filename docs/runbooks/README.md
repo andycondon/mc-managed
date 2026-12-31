@@ -4,13 +4,16 @@ Each page here is for one job. This one has what they share.
 
 ## Names in the commands
 
-`mcsctl config` shows the values of `<ssh-name>`, `<stack>`, `<infra-clone>` and
-`<offsite-store>`, and of `<compose-file>`, which is a path inside the clone. The
-compose file has the rest:
+`mcsctl config` shows the values of `<ssh-name>`, `<stack>`, `<infra-clone>`,
+`<offsite-store>` and `<terrain-offsite-store>`, and of `<compose-file>`, which is a path inside
+the clone. The compose file has the rest:
 
 - `<world-folder>` is the folder on the host that is mounted at `/data`.
 - `<LEVEL>` is the world's own folder in it, the value of `LEVEL`.
-- `<store-folder>` is the folder on the host that is mounted at `/backups`.
+- `<store-folder>` is the folder on the host that the `backup` job mounts at `/backups`.
+- `<terrain-store-folder>` is the folder on the host that the `backup-terrain` job mounts at
+  `/backups`.
+- `<terrain-store-ID>` is the value of `MCS_TERRAIN_STORE_ID`.
 
 ## When something fails
 

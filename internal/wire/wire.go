@@ -13,7 +13,7 @@ import "time"
 
 // The format each message is written in, and the newest its reader knows.
 const (
-	StatusFormat = 2
+	StatusFormat = 3
 	CopiedFormat = 1
 )
 
@@ -28,6 +28,14 @@ type Status struct {
 	FreeDisk    int64           `json:"freeDisk"`              // in bytes
 	OffsiteCopy *Copied         `json:"offsiteCopy,omitempty"` // the newest one; nil when there is none
 	Warnings    []Warning       `json:"warnings,omitempty"`
+	Terrain     *Terrain        `json:"terrain,omitempty"` // nil when the server makes no terrain backups
+}
+
+// Terrain is how the backups of the terrain are, Distant Horizons' files, which
+// have a store of their own.
+type Terrain struct {
+	LastRun *Run    `json:"lastRun,omitempty"` // how the last terrain backup ended; nil when none ran
+	Copy    *Copied `json:"copy,omitempty"`    // the newest offsite copy of it that mcs-guard was told of
 }
 
 // Copied tells mcs-guard of the newest offsite copy.
@@ -115,6 +123,7 @@ const (
 	FailureUnknown       Failure = "unknown"         // the world's version can't be read or isn't known
 	FailureNewer         Failure = "newer"           // a newer Minecraft saved the world
 	FailureNoWorld       Failure = "no-world"        // there is no world, though the server has had a release
+	FailureNoTerrain     Failure = "no-terrain"      // the world has no terrain files
 	FailureNothingToUndo Failure = "nothing-to-undo" // the release to go back to has no protected backup
 	FailureOutOfRoom     Failure = "out-of-room"     // it would leave too little free disk
 	FailureDamaged       Failure = "damaged"         // the store is damaged
@@ -137,4 +146,9 @@ const (
 	WarningStoreMissing WarningID = "store-missing" // the host's store is missing, isn't the expected one, or can't be read
 	WarningBackupOld    WarningID = "backup-old"    // there is no backup, or the newest is too old
 	WarningCopyOld      WarningID = "copy-old"      // there is no offsite copy, or the newest is too old
+
+	WarningTerrainFailed       WarningID = "terrain-failed"        // the last terrain backup refused or failed
+	WarningTerrainStoreMissing WarningID = "terrain-store-missing" // the terrain's store is missing, isn't the expected one, or can't be read
+	WarningTerrainOld          WarningID = "terrain-old"           // there is no terrain backup, or the last good run is too long ago
+	WarningTerrainCopyOld      WarningID = "terrain-copy-old"      // the newest terrain backup has waited too long for its offsite copy
 )

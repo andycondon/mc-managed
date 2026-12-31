@@ -1,5 +1,5 @@
-// Package restic keeps the backups of the world in a restic store. It is a
-// backup.Store.
+// Package restic keeps the backups of the world, or those of its terrain, in a restic
+// store. It is a backup.Store.
 //
 // The store is a folder with no password. Nothing here makes one.
 //
@@ -56,6 +56,9 @@ const exitSkipped = 3
 type Store struct {
 	Runner run.Runner
 	Folder string
+	// Terrain says that the store is the terrain's own, not the world's. It decides what
+	// the owner is told to do when the store is damaged.
+	Terrain bool
 }
 
 // ID is backup.Store's. It takes no lock, so it never waits for one.
@@ -64,7 +67,7 @@ func (s Store) ID(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := failure("cat config", got); err != nil {
+	if err := s.failure("cat config", got); err != nil {
 		return "", err
 	}
 	return resticcli.ID(got.Stdout)
@@ -74,20 +77,9 @@ func (s Store) ID(ctx context.Context) (string, error) {
 // it works on a store that can only be read, and never waits. What a backup's tags don't
 // say, as when another program made it, is left empty.
 func (s Store) Snapshots(ctx context.Context) ([]wire.Snapshot, error) {
-	got, err := s.restic(ctx, "", "snapshots", "--no-lock")
+	listed, err := s.list(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if err := failure("snapshots", got); err != nil {
-		return nil, err
-	}
-	var listed []struct {
-		ID   string    `json:"id"`
-		Time time.Time `json:"time"`
-		Tags []string  `json:"tags"`
-	}
-	if err := json.Unmarshal(got.Stdout, &listed); err != nil {
-		return nil, errors.New("the backups that restic snapshots lists can't be read")
 	}
 	var all []wire.Snapshot
 	for _, one := range listed {
@@ -110,6 +102,39 @@ func (s Store) Snapshots(ctx context.Context) ([]wire.Snapshot, error) {
 	}
 	slices.SortStableFunc(all, func(a, b wire.Snapshot) int { return a.Time.Compare(b.Time) })
 	return all, nil
+}
+
+// listing is a backup as restic snapshots lists it.
+type listing struct {
+	ID   string    `json:"id"`
+	Time time.Time `json:"time"`
+	Tags []string  `json:"tags"`
+}
+
+// list returns every backup in the store as restic lists it. It takes no lock.
+func (s Store) list(ctx context.Context) ([]listing, error) {
+	got, err := s.restic(ctx, "", "snapshots", "--no-lock")
+	if err != nil {
+		return nil, err
+	}
+	if err := s.failure("snapshots", got); err != nil {
+		return nil, err
+	}
+	var listed []listing
+	if err := json.Unmarshal(got.Stdout, &listed); err != nil {
+		return nil, errors.New("the backups that restic snapshots lists can't be read")
+	}
+	return listed, nil
+}
+
+// OnlyTerrain is backup.Store's.
+func (s Store) OnlyTerrain(ctx context.Context) (bool, error) {
+	listed, err := s.list(ctx)
+	if err != nil {
+		return false, err
+	}
+	other := func(one listing) bool { return !slices.Contains(one.Tags, resticcli.Terrain) }
+	return !slices.ContainsFunc(listed, other), nil
 }
 
 // Protect is backup.Store's.
@@ -150,7 +175,7 @@ func (s Store) Size(ctx context.Context, id string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := failure("stats", got); err != nil {
+	if err := s.failure("stats", got); err != nil {
 		return 0, err
 	}
 	var stats struct {
@@ -171,7 +196,7 @@ func (s Store) Restore(ctx context.Context, id, folder string) error {
 	if err != nil {
 		return err
 	}
-	failed := failure("restore", got)
+	failed := s.failure("restore", got)
 	if failed == nil {
 		return nil
 	}
@@ -182,7 +207,7 @@ func (s Store) Restore(ctx context.Context, id, folder string) error {
 	}
 	err = fmt.Errorf("%w: %s", failed, first)
 	if saysDamage(first) {
-		return damaged(err)
+		return s.damaged(err)
 	}
 	return err
 }
@@ -193,15 +218,15 @@ func (s Store) Growth(ctx context.Context, b backup.Backup) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := failure("backup --dry-run", got); err != nil {
+	if err := s.failure("backup --dry-run", got); err != nil {
 		return 0, err
 	}
 	sum, err := summaryOf("backup --dry-run", got)
 	return sum.Added, err
 }
 
-// Save is backup.Store's. It is the first call of a job that takes the store's lock, so
-// it clears the locks of killed runs. A backup that lacks files that couldn't be read is
+// Save is backup.Store's. It can be the first call of a job that takes the store's lock,
+// so it clears the locks of killed runs. A backup that lacks files that couldn't be read is
 // taken back out of the store, since it would pass for a whole one.
 func (s Store) Save(ctx context.Context, b backup.Backup) (backup.Saved, error) {
 	if err := s.unlock(ctx); err != nil {
@@ -211,7 +236,7 @@ func (s Store) Save(ctx context.Context, b backup.Backup) (backup.Saved, error) 
 	if err != nil {
 		return backup.Saved{}, err
 	}
-	failed := failure("backup", got)
+	failed := s.failure("backup", got)
 	if failed != nil && got.ExitCode != exitSkipped {
 		return backup.Saved{}, failed
 	}
@@ -235,18 +260,44 @@ func (s Store) Trim(ctx context.Context, keep settings.Retention) error {
 	return s.forget(ctx, resticcli.Trim(keep.Daily, keep.Weekly, keep.Monthly)...)
 }
 
+// Remove is backup.Store's.
+func (s Store) Remove(ctx context.Context, backups ...wire.Snapshot) error {
+	if len(backups) == 0 {
+		return nil
+	}
+	ids := make([]string, len(backups))
+	for i, b := range backups {
+		ids[i] = b.ID
+	}
+	return s.forget(ctx, ids...)
+}
+
+// Prune is backup.Store's. It clears the locks of killed runs first, as Save does.
+// Left to itself, restic keeps some of the data that no backup uses.
+func (s Store) Prune(ctx context.Context) error {
+	if err := s.unlock(ctx); err != nil {
+		return err
+	}
+	got, err := s.restic(ctx, "", "prune", "--quiet", "--retry-lock="+lockWait, "--max-unused=0")
+	if err != nil {
+		return err
+	}
+	return s.failure("prune", got)
+}
+
 // Check is backup.Store's.
 func (s Store) Check(ctx context.Context) error {
 	got, err := s.restic(ctx, "", "check", "--retry-lock="+lockWait)
 	if err != nil {
 		return err
 	}
-	return failure("check", got)
+	return s.failure("check", got)
 }
 
-// backup runs restic backup. It runs in the world's folder and backs up ".", so that
-// the backup holds nothing of the folders above, whose times change though the world
-// doesn't. The newest backup of all is the one to compare with.
+// backup runs restic backup. It runs in the world's folder and backs up ".", or the
+// terrain files by their paths from there, so that the backup holds nothing of the folders
+// above, whose times change though the world doesn't. The newest backup of all is the one
+// to compare with.
 func (s Store) backup(ctx context.Context, b backup.Backup, more ...string) (run.Result, error) {
 	args := []string{"backup", "--quiet", "--retry-lock=" + lockWait, "--host=" + host, "--group-by=", "--skip-if-unchanged"}
 	for _, tag := range worldTags(b.Version, b.Release) {
@@ -255,7 +306,13 @@ func (s Store) backup(ctx context.Context, b backup.Backup, more ...string) (run
 	for _, skip := range b.Skip {
 		args = append(args, "--exclude="+literal.Replace(filepath.Clean(skip)))
 	}
-	return s.restic(ctx, b.Folder, append(append(args, more...), ".")...)
+	args = append(args, more...)
+	if len(b.Terrain) == 0 {
+		return s.restic(ctx, b.Folder, append(args, ".")...)
+	}
+	// After "--", a path that starts with "-" is no flag.
+	args = append(args, "--tag="+resticcli.Terrain, "--")
+	return s.restic(ctx, b.Folder, append(args, b.Terrain...)...)
 }
 
 // worldTags are the tags that say what a backup holds. A release of "" has none.
@@ -275,7 +332,7 @@ func (s Store) tag(ctx context.Context, ids []string, args ...string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	if err := failure("tag", got); err != nil {
+	if err := s.failure("tag", got); err != nil {
 		return nil, err
 	}
 	var changed []string
@@ -309,7 +366,7 @@ func (s Store) unlock(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return failure("unlock", got)
+	return s.failure("unlock", got)
 }
 
 // forget runs restic forget.
@@ -318,7 +375,7 @@ func (s Store) forget(ctx context.Context, args ...string) error {
 	if err != nil {
 		return err
 	}
-	return failure("forget", got)
+	return s.failure("forget", got)
 }
 
 // newest returns the ID of the newest backup.
@@ -327,7 +384,7 @@ func (s Store) newest(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := failure("snapshots", got); err != nil {
+	if err := s.failure("snapshots", got); err != nil {
 		return "", err
 	}
 	var snapshots []struct {
@@ -360,7 +417,7 @@ func saysDamage(message string) bool {
 }
 
 // failure returns why restic failed at what it was doing, or nil when it didn't.
-func failure(doing string, got run.Result) error {
+func (s Store) failure(doing string, got run.Result) error {
 	switch got.ExitCode {
 	case 0:
 		return nil
@@ -374,13 +431,18 @@ func failure(doing string, got run.Result) error {
 	why := resticcli.Said(got.Stderr)
 	err := fmt.Errorf("restic %s failed with exit code %d: %s", doing, got.ExitCode, why)
 	if saysDamage(why) {
-		return damaged(err)
+		return s.damaged(err)
 	}
 	return err
 }
 
-// damaged is the error of a store in which restic found damage, as err says.
-func damaged(err error) error {
+// damaged is the error of a store in which restic found damage, as err says. For the
+// terrain's store it warns off another run of the job, since the next offsite copy could
+// then replace the last good backup.
+func (s Store) damaged(err error) error {
+	if s.Terrain {
+		return fmt.Errorf("%w: %w. Keep its offsite copy as it is, and don't run this job again before you have followed \"The terrain's store is damaged\" in %s", backup.ErrDamaged, err, runbook.BackupStore)
+	}
 	return fmt.Errorf("%w: %w. Keep the offsite copy as it is until you know how bad it is: see %s", backup.ErrDamaged, err, runbook.BackupStore)
 }
 

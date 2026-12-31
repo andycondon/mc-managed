@@ -9,5 +9,7 @@
   "offsite-store": "/home/sam/away/store",
   "offsite-store-id": "4f1c0a9be2d37586b0c1d2e3f4a5968778695a4b3c2d1e0ffedcba9876543210",
   "ssh-name": "block",
-  "stack": "minecraft"
+  "stack": "minecraft",
+  "terrain-offsite-store": "/home/sam/away/terrain",
+  "terrain-offsite-store-id": "9b2e7d05c4a1386fe0d9c8b7a6f5e4d3c2b1a0998877665544332211ffeeddcc"
 }

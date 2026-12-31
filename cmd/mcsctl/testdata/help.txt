@@ -8,7 +8,7 @@ Commands:
   undo      go back one release, or to the named one, with the world as it was then
   backup    back up the world now
   status    show how the server is, and what needs attention
-  watch     update mcsctl, and make the offsite copy if it's due; run about hourly
+  watch     update mcsctl, and make the offsite copies that are due; run about hourly
   config    show the settings, or change one with `config set <key> <value>`
   install   write the first config, and set up the hourly watch
   update    bring mcsctl to the newest version

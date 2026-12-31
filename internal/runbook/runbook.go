@@ -7,4 +7,5 @@ const (
 	CrashingGame = "docs/runbooks/crashing-game.md in the mc-managed repo"
 	StuckHold    = "docs/runbooks/stuck-hold.md in the mc-managed repo"
 	Restore      = "docs/runbooks/restore.md in the mc-managed repo"
+	SetupServer  = "docs/runbooks/setup-server.md in the mc-managed repo"
 )

@@ -37,12 +37,15 @@ type Facts struct {
 	LastRun     map[wire.RunKind]wire.Run
 	FreeDisk    int64        // in bytes
 	OffsiteCopy *wire.Copied // the newest one, or nil
+	Terrain     *Terrain     // nil on a server that makes no terrain backups
 }
 
 // Limits is how old things may get before the report warns.
 type Limits struct {
-	Backup time.Duration // the newest backup
-	Copy   time.Duration // the newest offsite copy
+	Backup      time.Duration // the newest backup
+	Copy        time.Duration // the newest offsite copy
+	Terrain     time.Duration // the last good terrain backup
+	TerrainCopy time.Duration // a terrain backup that waits for its offsite copy
 }
 
 // Report returns the report of the facts. While the game has its world open, its log is
@@ -53,10 +56,14 @@ func Report(f Facts, l Limits) wire.Status {
 	if f.Game != wire.GameDown {
 		f.World.LastStop = ""
 	}
-	return wire.Status{
+	s := wire.Status{
 		At: f.At, Game: f.Game, World: f.World, Snapshots: f.Snapshots, LastRun: f.LastRun,
 		FreeDisk: f.FreeDisk, OffsiteCopy: f.OffsiteCopy, Warnings: warnings(f, l),
 	}
+	if t := f.Terrain; t != nil {
+		s.Terrain = &wire.Terrain{LastRun: t.Record.LastRun, Copy: t.Copy}
+	}
+	return s
 }
 
 // warnings returns what needs attention.
@@ -88,6 +95,9 @@ func warnings(f Facts, l Limits) []wire.Warning {
 		warn(wire.WarningCopyOld, "there is no offsite copy")
 	} else if f.At.Sub(f.OffsiteCopy.At) > l.Copy {
 		warn(wire.WarningCopyOld, "the newest offsite copy is too old")
+	}
+	if f.Terrain != nil {
+		all = append(all, terrainWarnings(*f.Terrain, f.At, l)...)
 	}
 	return all
 }

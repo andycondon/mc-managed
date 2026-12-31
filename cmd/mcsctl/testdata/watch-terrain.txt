@@ -1,0 +1,5 @@
+mcsctl watch, Dec 22, 2026 16:45
+Copying the backups on Block Party to the offsite store. This can take a while.
+The offsite copy is made, with 3 more in the offsite store. The newest backup there was made at Dec 21, 2026 23:00.
+Copying the terrain backup on Block Party, made at Dec 21, 2026 23:00, to the terrain's offsite store. This can take a while.
+The terrain backup made at Dec 21, 2026 23:00 is now offsite.

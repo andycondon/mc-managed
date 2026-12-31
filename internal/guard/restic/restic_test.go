@@ -70,6 +70,43 @@ func TestEachCallThatTakesTheLockWaitsForIt(t *testing.T) {
 	}
 }
 
+func TestRemoveAndPruneWaitForTheLock(t *testing.T) {
+	runner := &answers{left: []run.Result{{}, {}, {}}}
+	store := restic.Store{Runner: runner, Folder: "/backups"}
+	if err := store.Remove(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if err := store.Remove(t.Context(), wire.Snapshot{ID: "1f0c"}, wire.Snapshot{ID: "2e3d"}); err != nil {
+		t.Error(err)
+	}
+	if err := store.Prune(t.Context()); err != nil {
+		t.Error(err)
+	}
+	want := [][]string{
+		resticArgs("forget", "--quiet", "--retry-lock=5m", "1f0c", "2e3d"),
+		resticArgs("unlock"),
+		resticArgs("prune", "--quiet", "--retry-lock=5m", "--max-unused=0"),
+	}
+	var got [][]string
+	for _, ran := range runner.ran {
+		got = append(got, ran.Args)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("restic was run with %q, want %q", got, want)
+	}
+}
+
+func TestOnlyTerrainTakesNoLock(t *testing.T) {
+	runner := &answers{left: []run.Result{{Stdout: []byte(`[{"id":"1f0c","tags":["terrain"]},{"id":"2e3d"}]`)}}}
+	only, err := restic.Store{Runner: runner, Folder: "/backups"}.OnlyTerrain(t.Context())
+	if err != nil || only {
+		t.Errorf("got %t, %v, want a store that holds more than terrain", only, err)
+	}
+	if got, want := runner.ran[0].Args, resticArgs("snapshots", "--no-lock"); !slices.Equal(got, want) {
+		t.Errorf("restic was run with %q, want %q", got, want)
+	}
+}
+
 func TestAFailureSaysWhatResticSaidInOneLine(t *testing.T) {
 	for name, tt := range map[string]struct {
 		answer run.Result
@@ -209,6 +246,30 @@ func TestAFailedRestoreSaysWhichFileFailed(t *testing.T) {
 				t.Errorf("got damaged %t, want %t", got, tt.damaged)
 			}
 		})
+	}
+}
+
+func TestADamagedTerrainStoreGetsAdviceOfItsOwn(t *testing.T) {
+	const advice = ". Keep its offsite copy as it is, and don't run this job again before you have followed \"The terrain's store is damaged\" in docs/runbooks/backup-store.md in the mc-managed repo"
+	check := failed(1, `{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
+	err := restic.Store{Runner: &answers{left: []run.Result{check}}, Terrain: true}.Check(t.Context())
+	want := "the store is damaged: restic check failed with exit code 1: Fatal: repository contains errors" + advice
+	if !errors.Is(err, backup.ErrDamaged) || err.Error() != want {
+		t.Errorf("a failed check: got %v, want %q", err, want)
+	}
+
+	restore := failed(1, `{"message_type":"error","error":{"message":"ciphertext verification failed"},"during":"restore"}`+"\n"+
+		`{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
+	err = restic.Store{Runner: &answers{left: []run.Result{{}, restore}}, Terrain: true}.Restore(t.Context(), "1f0c", "/data/copy")
+	want = "the store is damaged: restic restore failed with exit code 1: Fatal: There were 1 errors: ciphertext verification failed" + advice
+	if !errors.Is(err, backup.ErrDamaged) || err.Error() != want {
+		t.Errorf("a failed restore: got %v, want %q", err, want)
+	}
+
+	err = restic.Store{Runner: &answers{left: []run.Result{check}}}.Check(t.Context())
+	want = "the store is damaged: restic check failed with exit code 1: Fatal: repository contains errors. Keep the offsite copy as it is until you know how bad it is: see docs/runbooks/backup-store.md in the mc-managed repo"
+	if err == nil || err.Error() != want {
+		t.Errorf("the world's store: got %v, want %q", err, want)
 	}
 }
 

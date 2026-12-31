@@ -37,7 +37,7 @@ type Restore struct {
 // Run restores, and returns the folder that holds the backup's files. A restore that
 // fails leaves no folder, so that a part of a backup never passes for a whole one.
 func (r Restore) Run(ctx context.Context) (folder string, err error) {
-	if err := CheckStore(ctx, r.Store, r.StoreID); err != nil {
+	if err := CheckStore(ctx, r.Store, r.StoreID, WorldStoreSetting); err != nil {
 		return "", err
 	}
 	id, err := r.find(ctx)

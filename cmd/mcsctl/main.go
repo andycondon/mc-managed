@@ -51,6 +51,7 @@ type gameHost interface {
 	report.Host
 	job.Host
 	offsite.Host
+	offsite.TerrainHost
 }
 
 // infraRepo is all that mcsctl asks of the infra repo.
@@ -66,21 +67,26 @@ type infraRepo interface {
 	Unfinished(ctx context.Context) (hold.Unfinished, error)
 	// HostStore returns what the host's backup job is told of its store.
 	HostStore(ctx context.Context) (offsite.HostStore, error)
+	// TerrainStore returns what the job that backs up the terrain is told of its
+	// store, when the infra repo has one.
+	TerrainStore(ctx context.Context) (offsite.TerrainStore, bool, error)
 }
 
 // outside is everything mcsctl reaches beyond its own code. Tests put stand-ins
 // in it. Each function is called only when a command needs it, so --help and
 // --version work without a home folder.
 type outside struct {
-	places  func() (files.Places, error)
-	host    func(c config.Config, apiKey string) gameHost
-	infra   func(c config.Config) infraRepo
-	packs   func() (pack.Packs, error)                              // reads mcplay's packs on this Mac
-	stores  func(c config.Config, hostFolder string) offsite.Stores // the host's store is in hostFolder there
-	catalog release.Catalog                                         // knows the newest versions
-	stdin   io.Reader                                               // the owner's answers
-	now     func() time.Time
-	zone    *time.Location // the time zone to show times in
+	places func() (files.Places, error)
+	host   func(c config.Config, apiKey string) gameHost
+	infra  func(c config.Config) infraRepo
+	packs  func() (pack.Packs, error)                              // reads mcplay's packs on this Mac
+	stores func(c config.Config, hostFolder string) offsite.Stores // the host's store is in hostFolder there
+	// terrainStores is stores for the terrain's backups.
+	terrainStores func(c config.Config, hostFolder string) offsite.Stores
+	catalog       release.Catalog // knows the newest versions
+	stdin         io.Reader       // the owner's answers
+	now           func() time.Time
+	zone          *time.Location // the time zone to show times in
 	// setUpWatch sets up the hourly job that runs "mcsctl watch", with its output
 	// going to log.
 	setUpWatch func(ctx context.Context, log string) error
@@ -113,12 +119,12 @@ func realOutside(runner run.Runner) outside {
 			return infra.Repo{Runner: runner, Clone: c.InfraClone, ComposeFile: c.ComposeFile}
 		},
 		stores: func(c config.Config, hostFolder string) offsite.Stores {
+			return storesOf(runner, restic.OnHost(runner, c.SSHName, hostFolder), c.OffsiteStore, c.OffsiteFolder())
+		},
+		terrainStores: func(c config.Config, hostFolder string) offsite.Stores {
 			from := restic.OnHost(runner, c.SSHName, hostFolder)
-			stores := offsite.Stores{Host: from, Offsite: restic.Offsite{Store: restic.Store{Runner: runner, Location: c.OffsiteStore}, From: from}}
-			if folder := c.OffsiteFolder(); folder != "" {
-				stores.FreeDisk = func() (int64, error) { return disk.Free(folder) }
-			}
-			return stores
+			from.Name = "the host's terrain store"
+			return storesOf(runner, from, c.TerrainOffsiteStore, c.TerrainOffsiteFolder())
 		},
 		catalog: catalog.Sites{Client: http.DefaultClient},
 		stdin:   os.Stdin,
@@ -169,4 +175,14 @@ func newApp(out outside) *cli.App {
 			updateCommand(out),
 		},
 	}
+}
+
+// storesOf returns the host's store from and the offsite store at location. folder is
+// the folder on this machine that location names, or empty when it names none.
+func storesOf(runner run.Runner, from restic.Store, location, folder string) offsite.Stores {
+	stores := offsite.Stores{Host: from, Offsite: restic.Offsite{Store: restic.Store{Runner: runner, Location: location}, From: from}}
+	if folder != "" {
+		stores.FreeDisk = func() (int64, error) { return disk.Free(folder) }
+	}
+	return stores
 }

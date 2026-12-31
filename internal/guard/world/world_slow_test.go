@@ -29,6 +29,9 @@ func TestAWorldKeepsTheContract(t *testing.T) {
 		} else if !is.Missing {
 			worldtest.Write(t, "damaged", data, "world", "level.dat")
 		}
+		for _, file := range is.Terrain {
+			worldtest.Write(t, "terrain", data, "world", file)
+		}
 		switch is.Stop {
 		case wire.StopClean:
 			worldtest.Write(t, worldtest.Stopping+worldtest.Saved, data, "logs", "latest.log")

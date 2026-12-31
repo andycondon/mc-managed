@@ -16,18 +16,22 @@ type Places struct {
 	Config     string // the owner's settings; only `install` and `config set` write it
 	LastReport string // the last report from the host, a record mcsctl writes as it works
 	LastUpdate string // the last update that watch made, a record mcsctl writes
-	APIKey     string // Doco-CD's API key, a secret the owner puts there; mcsctl never writes it
-	Log        string // the hourly watch's log, which launchd writes; mcsctl only cuts it down
+	// TerrainCopy is the last try at the terrain's offsite copy that failed, a record
+	// mcsctl writes.
+	TerrainCopy string
+	APIKey      string // Doco-CD's API key, a secret the owner puts there; mcsctl never writes it
+	Log         string // the hourly watch's log, which launchd writes; mcsctl only cuts it down
 }
 
 // In returns the places in mcsctl's own folder. It touches no file.
 func In(folder string) Places {
 	return Places{
-		Config:     filepath.Join(folder, "config.json"),
-		LastReport: filepath.Join(folder, "records", "last-report.json"),
-		LastUpdate: filepath.Join(folder, "records", "last-update.json"),
-		APIKey:     filepath.Join(folder, "doco-cd-api-key"),
-		Log:        filepath.Join(folder, "watch.log"),
+		Config:      filepath.Join(folder, "config.json"),
+		LastReport:  filepath.Join(folder, "records", "last-report.json"),
+		LastUpdate:  filepath.Join(folder, "records", "last-update.json"),
+		TerrainCopy: filepath.Join(folder, "records", "terrain-copy.json"),
+		APIKey:      filepath.Join(folder, "doco-cd-api-key"),
+		Log:         filepath.Join(folder, "watch.log"),
 	}
 }
 
