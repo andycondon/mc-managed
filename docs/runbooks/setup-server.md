@@ -236,12 +236,14 @@ game down and held, with no backup and no offsite copy.
 
 This is for a server with Distant Horizons that has no `backup-terrain` service yet.
 
-1. Make the folder for the terrain's store, then the store, and show its `id`:
+1. From your Mac, make the folder for the terrain's store, then the store, and show its `id`.
+   `<ssh-name>` has to log in as user 1000, as in step 3 of [the host](#the-host): the login that
+   makes the store owns its files, and the jobs run as user 1000.
 
    ```sh
    ssh -t <ssh-name> sudo install -d -o 1000 -g 1000 /srv/minecraft/terrain-backups
-   ssh <ssh-name> restic init --insecure-no-password -r /srv/minecraft/terrain-backups
-   ssh <ssh-name> restic cat config --insecure-no-password -r /srv/minecraft/terrain-backups
+   restic init --insecure-no-password -r sftp:<ssh-name>:/srv/minecraft/terrain-backups
+   restic cat config --insecure-no-password -r sftp:<ssh-name>:/srv/minecraft/terrain-backups
    ```
 
    The store needs about twice the size of the terrain files, for while both the old and the new
