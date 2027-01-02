@@ -114,7 +114,7 @@ gone or damaged, [bring it back](backup-store.md#bring-the-terrains-store-back).
    With another version, the files may not fit, and the view may have to start again.
 
 2. On the host, restore it beside the world. It needs room for the terrain on the world's
-   disk:
+   disk, and `<min-free-disk>` has to stay free on top of that:
 
    ```sh
    sudo docker run --rm \
@@ -144,8 +144,9 @@ gone or damaged, [bring it back](backup-store.md#bring-the-terrains-store-back).
    sudo find <LEVEL>-restored-<start-of-ID> -name 'DistantHorizons.sqlite*' | grep -q . &&
      sudo find <LEVEL> -name 'DistantHorizons.sqlite*' -delete
    sudo find <LEVEL>-restored-<start-of-ID> -name 'DistantHorizons.sqlite*' -printf '%P\0' |
-     sudo -u '#1000' xargs -0 -I{} sh -c 'mkdir -p "$(dirname "$2")" && mv -T "$1" "$2"' sh \
-       <LEVEL>-restored-<start-of-ID>/{} <LEVEL>/{}
+     sudo setpriv --reuid=1000 --regid=1000 --clear-groups \
+       xargs -0 -I{} sh -c 'mkdir -p "$(dirname "$2")" && mv -T "$1" "$2"' sh \
+         <LEVEL>-restored-<start-of-ID>/{} <LEVEL>/{}
    ```
 
    **If the move stops partway, run only the second command again.** The first one would
